@@ -155,8 +155,12 @@ The RTSP side (`rtsp_handlers.c`) drives it:
   T" on timeline `networkTimeTimelineID`.  rate=0 is pause (fade out).
 - **FLUSHBUFFERED immediate** (no `flushFrom*`): a seek or skip.  It always
   carries `flushUntilSeq`/`flushUntilTS`; the first packet of the new
-  position has `seq == flushUntilSeq` (a 36-byte odd one), real audio
-  starts at `until+1`.
+  position has `seq == flushUntilSeq` and no payload: 36 bytes = 12-byte
+  header (SSRC 0; audio packets have `16000000`) + tag + nonce, its
+  timestamp the start of the track.  A session opens with one too, and
+  Music sends one ahead of the next track before it flushes to it.  Real
+  audio starts at `until+1`.  The decoder task skips it (2026-11-11); fed
+  to the AAC decoder it gave `error:20` and a decoder reopen.
 - **FLUSHBUFFERED deferred** (`flushFrom*` + `flushUntil*`): "discard the
   packets in [fromSeq, untilSeq)".  Sent on pause (and alongside the
   immediate flush of a seek).  Measured on the iPhone: the range starts
@@ -414,9 +418,9 @@ envelope: ear test.
 
 60-70 ms holes of digital silence between audible audio, 3 in 2.5 min with the
 iPhone as sender (capture run `phone2`), 0 in 20 Mac seeks.  One came ~110 ms
-after a seek's `Acquired`, one ~1.2 s after a re-acquire.  Suspects: the AAC
-decoder reset on the 36-byte packet at `untilSeq` (every seek logs one decode
-error), or a quick start with only 1-2 frames buffered starving.  To capture:
+after a seek's `Acquired`, one ~1.2 s after a re-acquire.  Suspects: a quick
+start with only 1-2 frames buffered starving.  (The AAC decoder reset on the
+empty packet at `untilSeq` took under 10 ms and is gone since 2026-11-11.)  To capture:
 board on the Mac's USB, `CAPTURE=1 python3 run.py phoneN esp listen30` while
 Edward plays from the phone, then `python3 holes.py $FABLE_RUNS/phoneN`.
 
@@ -536,10 +540,8 @@ jump).  Watch for `Master timescale stepped` right *after* an `Anchor:`.
 ### Smaller
 
 - Found by the 2026-09-26/27 stress campaign, all inaudible so far: the
-  `gaps` counter can be bumped by a deferred-flush/seek race; every seek logs
-  one AAC decode error on the 36-byte packet at `untilSeq` (may relate to the
-  iPhone dropouts); a grandmaster change mid-play once gave `Anchor 12242 ms in
-  the future`; the first acquisition after a rapid reconnect can be off by up
+  `gaps` counter can be bumped by a deferred-flush/seek race; a grandmaster
+  change mid-play once gave `Anchor 12242 ms in the future`; the first acquisition after a rapid reconnect can be off by up
   to -7.7 ms (corrected by the next re-acquire).  (The ~1 s each disconnect
   blocked on the event port is fixed, 2026-11-11.)
 - NVS writes that still happen at once, also during playback: LED
