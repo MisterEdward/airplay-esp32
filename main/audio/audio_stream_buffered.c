@@ -34,7 +34,6 @@
 #include <netinet/in.h>
 #include <stdbool.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -247,40 +246,6 @@ static ssize_t read_exact(audio_stream_t *stream, audio_receiver_state_t *state,
 /*  Decoder task                                                       */
 /* ------------------------------------------------------------------ */
 
-// Diagnostic: a small packet (the odd first packet of a session or seek,
-// which sometimes fails to decode).  Its RTP header and payload, so the
-// journal says what it is.  At most a few a minute.
-static void log_small_packet(const buffered_slot_t *slot,
-                             const uint8_t *payload, int payload_len,
-                             bool queued) {
-  static int64_t window_us;
-  static int in_window;
-  if (payload_len < 0 || payload_len > 48) {
-    return;
-  }
-  int64_t now_us = esp_timer_get_time();
-  if (now_us - window_us > 60000000LL) {
-    window_us = now_us;
-    in_window = 0;
-  }
-  if (++in_window > 6) {
-    return;
-  }
-  char hex[2 * 48 + 1];
-  for (int i = 0; i < payload_len; i++) {
-    snprintf(hex + 2 * i, 3, "%02x", payload[i]);
-  }
-  hex[2 * payload_len] = '\0';
-  const uint8_t *h = slot->data;
-  ESP_LOGI(TAG,
-           "Small packet %s: seq=%" PRIu32 " rtp=%" PRIu32
-           " packet=%u B payload=%d B hdr=%02x%02x%02x%02x %02x%02x%02x%02x "
-           "%02x%02x%02x%02x data=%s",
-           queued ? "queued" : "not queued", slot->seq_no, slot->timestamp,
-           slot->packet_len, payload_len, h[0], h[1], h[2], h[3], h[4], h[5],
-           h[6], h[7], h[8], h[9], h[10], h[11], hex);
-}
-
 static void buffered_decoder_task(void *pvParameters) {
   audio_stream_t *stream = (audio_stream_t *)pvParameters;
   audio_receiver_state_t *state = audio_stream_state(stream);
@@ -410,8 +375,14 @@ static void buffered_decoder_task(void *pvParameters) {
     state->blocks_read_in_sequence++;
 
     uint32_t generation_before = state->buffered_generation;
-    bool queued = audio_stream_process_accepted_frame(
-        state, slot->timestamp, decrypted, (size_t)decrypted_len);
+    // A packet with no payload (12-byte header with SSRC 0, tag and nonce:
+    // 36 bytes) opens a session and every new position; its timestamp is
+    // the start of the track.  It still counts as a block, but there is
+    // nothing to decode: the AAC decoder fails on an empty frame (error 20)
+    // and had to be reopened each time.
+    bool queued = decrypted_len > 0 &&
+                  audio_stream_process_accepted_frame(
+                      state, slot->timestamp, decrypted, (size_t)decrypted_len);
     if (generation_before != state->buffered_generation) {
       // A seek raced this decode.  We are the only producer, so flushing
       // the ring again cannot discard anything from the new generation.
@@ -421,7 +392,6 @@ static void buffered_decoder_task(void *pvParameters) {
     if (queued) {
       state->buffered_decoder_progress_ms = rx_now_ms();
     }
-    log_small_packet(slot, decrypted, decrypted_len, queued);
     if (!queued) {
       state->stats.packets_dropped++;
     } else if (logged_generation != generation_before) {
