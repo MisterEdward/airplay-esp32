@@ -447,12 +447,43 @@ But the re-acquire is not always exact: once on schedule (-36 us), once
 decoder is still catching up is the lead; the same may be behind the
 iPhone's 60-70 ms holes above.
 
-Also seen there: a pause from Music within ~2 s of a track change arrives as
-`FLUSHBUFFERED immediate` plus 25 packets of the next track, with no rate=0
-and no anchor.  Eight seconds later the anchor timeout plays those 0.6 s
-unscheduled (`No anchor 8007 ms after the flush`, `domain=local`): sound
-while paused.  And at a gapless track change the playout error stepped to
--15 ms and the servo engaged; the pause came 1.5 s later, so not followed up.
+**2026-11-16, the sender stopped sending (journal
+`~/fable-runs/journals/bug-seek-1116-080435.log`).**  iPhone, 07:59: a seek
+to 1:54 of a 3:23 track (`anchor-first=5012686`), acquired at -7 us; the
+phone sent 242 packets (5.6 s) in ~2 s and then nothing for 83.5 s, until
+the track's own end, when the next track arrived on the same connection 16
+ms after its flush with `0 old packets` in front.  During the silence
+`audio_rxmon` says: `rx=0 B/s reader=recv free=900 tcp wnd=24576 ann=24538
+ooseq=0 in=0 B/s`, PTP `lock=1 age=39`, and RTSP answered 50 requests.  So
+the window was open, the link was up, and nothing was queued in the phone's
+socket: the phone had no more audio to send for that track and let its
+timeline run on (no rate=0).  Nothing for the speaker to play.  Not
+reproduced with Music on the Mac (a backward seek 2-5 s into a session
+refills the ring every time).  In the minutes before, the same phone took
+5.4-5.5 s to anchor after two skips (usually 0.3-0.6 s), ended one session by
+itself after two flushes without an anchor, and Edward's seeks landed four
+times within 0.4 s of the same track position (2:02) from three different
+starts: something was wrong with that track on the phone.  The speaker's
+ping was also 250-370 ms that morning (median 13 ms on 2026-11-10).
+
+**Sound while paused (fixed 2026-11-16).**  The anchor fallback
+(`No anchor 8009 ms after the flush: playing the held segment unscheduled`)
+fired into a pause: an iPhone pause is rate=0, `FLUSHBUFFERED immediate`
+70 ms later (which cancels the pause fade, so `playing` stays set) and then
+~8 s of audio for the resume; the fallback played them.  Music on the Mac
+does the same when a seek is followed by pause within ~0.2 s, and once sent
+a second flush and no rate=0 at all.  Now the fallback waits while the
+sender's last word is rate=0 (`sender_paused`), and fires only if a packet
+arrived in the last second (a sender that plays keeps sending; a paused one
+has gone quiet).  Measured with Music: before, unscheduled playback 8.0 s
+into the pause; after, silence for 13-15 s and the resume acquired at -1 and
+-13 us.  The no-rate=0 variant was not reproduced again, so the second
+condition is untested on the board.
+
+At a gapless track change the playout error stepped to -15 ms and the servo
+engaged (2026-11-10); on 2026-11-16 one came out as `Acquired … err=-7164 us
+silence=10710 trimmed=315 dropped=4 … re-acquire` 11 s after the next
+track's first packets, i.e. when the playhead crossed into it.  Open.
 
 ### Session start: where the time goes (2026-11-11)
 
@@ -496,6 +527,9 @@ whole first boot, the Wi-Fi watchdog restarted after 180 s, and the second
 boot joined at its 11th attempt, ~150 s in, both times.  The reboots before
 and the one after joined in 13-43 s.  Looks like the access point holding
 the station off; not investigated.  The watchdog did its job.
+2026-11-16 08:17, after an OTA: the same, joined at attempt 11, 156 s after
+boot (reasons 2, 205, 202, 4).  Attempt 11 at ~150 s three times out of
+three points at a fixed hold-off on the access point's side.
 
 ### Music's idle-timeout disconnect (sender side)
 
