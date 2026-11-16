@@ -323,6 +323,7 @@ cleanup:
   // instead of a truncated waveform.
   audio_output_resume();
   audio_receiver_stop();
+  audio_receiver_end_session();
   audio_output_flush();
   ntp_clock_stop();
   slot->audio_released = true;

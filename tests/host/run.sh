@@ -22,6 +22,8 @@ fi
 $CC $FLAGS -D_DEFAULT_SOURCE -Wno-unused-function -Wno-unused-parameter -I tests/host/fakes_ptp -I main/network \
   tests/host/test_ptp.c -o "$out/test_ptp"
 "$out/test_ptp"
+# Engine v2 scheduler (from upstream, with its own harness).
+python3 tests/audio_scheduler/run.py
 # SRP pair-setup: needs the software mbedtls bignum from the IDF tree.
 MBEDTLS="${MBEDTLS_DIR:-$HOME/.platformio/packages/framework-espidf/components/mbedtls/mbedtls}"
 if [ -f "$MBEDTLS/library/bignum.c" ]; then

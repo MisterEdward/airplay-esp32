@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 airplay-esp32 contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #pragma once
 
 #include "esp_err.h"
@@ -59,71 +62,24 @@ typedef struct {
   uint32_t last_timestamp;
 } audio_stats_t;
 
-/** Live diagnostics for the status API. */
-typedef struct {
-  const char *sync_domain; // "ptp" / "ntp" / "local"
-  bool anchor_valid;
-  bool playing;
-  bool acquired;
-  int64_t acquire_err_us;
-  int64_t servo_err_us;
-  bool servo_engaged;
-  uint32_t servo_trims;
-  int buffered_frames;
-  uint32_t gaps;
-  uint32_t late_frames;
-  uint32_t packets_received;
-  uint32_t packets_dropped;
-  uint32_t decrypt_errors;
-} audio_receiver_diag_t;
-
-void audio_receiver_get_diag(audio_receiver_diag_t *out);
-
-/** Receive-side diagnostics for the status API: what a dropout needs.
- *  Ages are in ms, UINT32_MAX = never. */
-typedef struct {
-  const char *stream; // "buffered", "realtime" or "none"
-  bool data_connected;
-  int ring_frames;
-  uint32_t last_packet_age_ms;
-  uint32_t last_byte_age_ms; // buffered: last recv() that returned data
-  uint32_t bytes_received;   // buffered, off the socket; wraps
-  uint32_t rx_bytes_per_s;
-  const char *reader;      // idle, recv, slot_wait, debug_stall
-  const char *decoder;     // idle, hold_anchor, ring_full, decoding
-  uint32_t decoder_age_ms; // since the last frame went into the PCM ring
-  int free_slots;          // -1 = no buffered stream
-  int ready_packets;
-  uint32_t late_frames;
-  uint32_t stall_timeouts;
-  uint32_t debug_stalls;
-  uint32_t debug_stall_left_ms;
-  // TCP receive side of the buffered data connection, sampled once a second.
-  bool tcp_valid;
-  uint32_t tcp_rcv_wnd;
-  uint32_t tcp_ann_wnd;
-  uint32_t tcp_ooseq_segs; // out-of-order segments waiting for a hole
-  uint32_t tcp_ooseq_bytes;
-  bool tcp_refused; // data lwIP could not hand to the socket yet
-  uint32_t tcp_bytes_per_s;
-  // Episodes: the PCM ring low or dry while playing.
-  uint32_t episodes;
-  uint32_t dry_episodes;
-  bool episode_active;
-  uint32_t last_episode_ms;
-  uint32_t last_dry_ms;
-} audio_rx_diag_t;
-
-void audio_receiver_get_rx_diag(audio_rx_diag_t *out);
-
-/** Test knob: the buffered reader stops reading the data socket for `ms`
- *  (capped at 30 s); 0 cancels.  Returns the time left in ms. */
-uint32_t audio_receiver_debug_stall(int ms);
-
 /**
  * Initialize audio receiver
  */
 esp_err_t audio_receiver_init(void);
+
+/**
+ * Called when an AirPlay session takes the audio path and again when it lets
+ * go, so the arbitration in main.c can stand the other inputs down.
+ */
+typedef void (*audio_receiver_activity_cb_t)(bool active);
+void audio_receiver_set_activity_callback(audio_receiver_activity_cb_t cb);
+
+/**
+ * Give up the claim on the audio path. Called on a full TEARDOWN and when the
+ * RTSP connection goes away -- not on audio_receiver_stop(), which also runs
+ * for a stream-level teardown, and that is a pause.
+ */
+void audio_receiver_end_session(void);
 
 /**
  * Set audio format from ANNOUNCE SDP
@@ -165,13 +121,6 @@ void audio_receiver_get_stats(audio_stats_t *stats);
 size_t audio_receiver_read(int16_t *buffer, size_t samples);
 
 /**
- * Like audio_receiver_read(), and reports whether the block is real media
- * (true) or scheduled silence (false) so the output can shape fades only
- * around actual audio.
- */
-size_t audio_receiver_read_ex(int16_t *buffer, size_t max_frames, bool *media);
-
-/**
  * Check if audio data is available
  */
 bool audio_receiver_has_data(void);
@@ -183,70 +132,31 @@ void audio_receiver_flush(void);
 
 /**
  * Flush audio buffer for a mid-stream seek (FLUSH / immediate FLUSHBUFFERED).
- * Identical to audio_receiver_flush() but also sets timing.post_flush so
- * that audio_timing_read plays frames immediately after the seek instead of
- * silencing them during the phone's pre-buffer window (which can be several
- * seconds with AirPlay 2 buffered streams).  Mirrors shairport-sync's
- * first_packet_timestamp==0 behaviour: post-flush frames play unconditionally
- * until the anchor reports on-time (early_us < TIMING_THRESHOLD_US).
+ * Identical to audio_receiver_flush(): the timeline re-prerolls from whatever
+ * anchor the sender supplies next, so the seek costs no more than the new
+ * stream's own lead time.
  */
 void audio_receiver_seek_flush(void);
 
 /**
- * Immediate FLUSHBUFFERED with flushUntilSeq/flushUntilTS: the seek flush,
- * plus the sequence number where the new position starts, so the reader can
- * tell old backlog from new audio without waiting for the anchor.
+ * Flush for a plain RTSP FLUSH.  On the realtime stream only audio from
+ * before the flush point is stale, so packets arriving after it are kept
+ * rather than discarded until the next anchor.  until_rtp, when valid, is
+ * the flush point from the request's RTP-Info.  On the buffered stream this
+ * is audio_receiver_seek_flush().
  */
-void audio_receiver_seek_flush_until(uint32_t until_seq, uint32_t until_ts);
+void audio_receiver_realtime_flush(bool until_valid, uint32_t until_rtp);
 
 /**
- * Diagnostic: what to do with new-position packets that arrive before the
- * anchor.  0 = drop them at the socket (b198d85), 1 = hold them.
- */
-void audio_receiver_set_seek_hold_mode(int mode);
-int audio_receiver_get_seek_hold_mode(void);
-
-/**
- * Diagnostic: audioBufferSize advertised in SETUP for buffered streams.  The
- * sender runs this many bytes ahead; more than we can hold ends up queued
- * in the sender's socket, where a seek has to wait for it to drain.
- */
-void audio_receiver_set_advertised_buffer_bytes(uint32_t bytes);
-uint32_t audio_receiver_get_advertised_buffer_bytes(void);
-
-/**
- * The RTSP layer could not hand a reply to the sender: its receive window
- * stayed shut past the socket's send timeout.  A sender that will not read
- * our reply is not about to send SETRATEANCHORTIME either, so the decoder
- * uses this to stop waiting for an anchor sooner than the blind deadline.
- */
-void audio_receiver_note_sender_unresponsive(void);
-int64_t audio_receiver_sender_unresponsive_since(void);
-void audio_receiver_note_sender_responsive(void);
-
-/**
- * Deferred FLUSHBUFFERED (flushFromSeq/flushUntilSeq present): the packets
- * with sequence numbers in [from_seq, until_seq) must not be played.
- * Everything else, before and after, plays on the current anchor.
+ * Arm a deferred flush for AirPlay 2 FLUSHBUFFERED with flushFromSeq.
  *
- * Applied by sequence number, as shairport-sync does: the reader drops the
- * range at the socket and the decoder drops any of it already queued.  The
- * sender typically names packets it has not sent yet (the next track it had
- * prepared, invalidated by a pause) and re-sends that audio later under new
- * sequence numbers with the same timestamps, so any timestamp-based skip
- * would throw the re-sent audio away too.  An immediate flush cancels all
- * pending ranges.
+ * Instead of discarding the buffer immediately, the decode task keeps queueing
+ * normally until it sees a frame whose rtp_timestamp >= flush_until_ts, at
+ * which point it drops what is held and starts a fresh epoch.
+ *
+ * @param flush_until_ts  RTP timestamp boundary from flushUntilTS plist key.
  */
-void audio_receiver_set_deferred_flush(uint32_t from_seq, uint32_t from_ts,
-                                       uint32_t until_seq, uint32_t until_ts);
-
-/**
- * Diagnostic: log where playback, the PCM ring and the compressed queue stand
- * when a deferred FLUSHBUFFERED arrives, and trace what the sender sends
- * after it.  No behaviour change.
- */
-void audio_receiver_trace_deferred_flush(uint32_t from_seq, uint32_t from_ts,
-                                         uint32_t until_seq, uint32_t until_ts);
+void audio_receiver_set_deferred_flush(uint32_t flush_until_ts);
 
 /**
  * Pause playback while preserving the timing anchor.
@@ -358,3 +268,42 @@ void audio_receiver_stop_buffered_only(void);
  * Set the stream type (realtime vs buffered)
  */
 void audio_receiver_set_stream_type(audio_stream_type_t type);
+
+/* ---- Fork additions (not in upstream) ---- */
+
+void audio_receiver_note_sender_unresponsive(void);
+int64_t audio_receiver_sender_unresponsive_since(void);
+void audio_receiver_note_sender_responsive(void);
+
+/** audioBufferSize advertised in SETUP for buffered streams (bytes). */
+void audio_receiver_set_advertised_buffer_bytes(uint32_t bytes);
+uint32_t audio_receiver_get_advertised_buffer_bytes(void);
+
+/**
+ * Like audio_receiver_read(), for this fork's render loop: at most one
+ * scheduler block, and whether it is scheduled media (false: silence while
+ * waiting, paused or idle).
+ */
+size_t audio_receiver_read_ex(int16_t *buffer, size_t max_frames, bool *media);
+
+/** Engine state for /api/status. */
+typedef struct {
+  const char *state;      // scheduler state name
+  const char *wait;       // why it is not playing
+  bool playing;           // sender says play
+  bool scheduled;         // scheduler is PLAYING
+  int32_t err_us;         // filtered playout error
+  int32_t raw_err_us;     // last raw playout error
+  int32_t drift_ppm;      // estimated crystal offset
+  uint32_t trims;         // drift servo trims this epoch
+  uint32_t steps;         // large errors made up in one step
+  uint32_t buffered_blocks;
+  uint32_t conceal_events;
+  uint32_t concealed_ms;
+  uint32_t start_attempts;
+  uint32_t packets_received;
+  uint32_t packets_dropped;
+  uint32_t decrypt_errors;
+} audio_receiver_diag_t;
+
+void audio_receiver_get_diag(audio_receiver_diag_t *out);

@@ -20,6 +20,29 @@
 
 #include <string.h>
 
+#include "esp_timer.h"
+
+// Scheduling jitter and the resampler's group delay between the render call
+// and the samples reaching the backend.  1500 us is what this fork's old
+// timing engine used (PIPELINE_LATENCY_US): its output reports the held
+// look-ahead block as part of the pipeline, so less is left to model than in
+// upstream (5000 us).  Keeps the measured offset against other speakers.
+#define OUTPUT_PIPELINE_LATENCY_US 1500
+
+// When the block being rendered now will reach the DAC, in local time (ns).
+// Uses the live queue depth when the backend has a completion cursor, else
+// the modelled hardware latency.
+int64_t audio_output_get_next_playout_time_ns(int64_t now_us) {
+  int64_t sampled_us = 0;
+  uint32_t pipeline_us = 0;
+  if (!audio_output_get_pipeline_us(&sampled_us, &pipeline_us)) {
+    sampled_us = now_us;
+    pipeline_us = audio_output_get_hardware_latency_us();
+  }
+  return (sampled_us + (int64_t)pipeline_us + OUTPUT_PIPELINE_LATENCY_US) *
+         1000LL;
+}
+
 __attribute__((weak)) bool audio_output_get_pipeline_us(int64_t *now_us,
                                                         uint32_t *pipeline_us) {
   (void)now_us;

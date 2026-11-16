@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 airplay-esp32 contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #pragma once
 
 #include <stdbool.h>
@@ -6,60 +9,32 @@
 
 #include "lwip/sockets.h"
 
-#include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "audio_buffer.h"
+#include "audio_decode_worker.h"
 #include "audio_decoder.h"
+#include "audio_engine_v2.h"
+#include "audio_packet.h"
 #include "audio_receiver.h"
 #include "audio_stream.h"
 #include "audio_timing.h"
+#include "rtp_resend.h"
 
 #define MAX_RTP_PACKET_SIZE 2048
 
-// Pending deferred FLUSHBUFFERED ranges (shairport-sync keeps the same few).
-#define DEFERRED_FLUSH_SLOTS 4
+/* Task stacks and ordinary malloc() need byte-addressable internal RAM.
+ * MALLOC_CAP_INTERNAL on its own also counts the leftover IRAM that is added
+ * to the heap, which is 32-bit access only, so it reports headroom no stack
+ * can ever use. */
+#define AUDIO_DRAM_CAPS (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
 
-typedef struct {
-  volatile bool in_use; // written last by the RTSP task
-  uint32_t from_seq;    // 23-bit
-  uint32_t until_seq;   // 23-bit, exclusive
-  uint32_t from_ts;
-  uint32_t until_ts;
-  uint32_t dropped;
-  int64_t armed_us;
-} deferred_flush_t;
-
-// Signed distance a - b in the sender's 23-bit sequence space.
-static inline int32_t seq23_diff(uint32_t a, uint32_t b) {
-  return (int32_t)(((a - b) & 0x7FFFFF) << 9) >> 9;
-}
-
-// What the buffered reader and decoder tasks are doing right now.
-typedef enum {
-  BUFFERED_READER_IDLE = 0,    // no data connection
-  BUFFERED_READER_RECV,        // in recv(): the TCP window is ours to fill
-  BUFFERED_READER_SLOT_WAIT,   // no free slot: the TCP window is closing
-  BUFFERED_READER_DEBUG_STALL, // /api/debug/stall
-} buffered_reader_state_t;
-
-typedef enum {
-  BUFFERED_DECODER_IDLE = 0,    // ready queue empty
-  BUFFERED_DECODER_HOLD_ANCHOR, // post-seek packet, waiting for the anchor
-  BUFFERED_DECODER_RING_FULL,   // PCM ring full: normal back-pressure
-  BUFFERED_DECODER_DECODING,
-} buffered_decoder_state_t;
-
-// Milliseconds since boot, 32-bit (wraps after 49 days; compare by
-// subtraction).  0 is reserved for "never".
-static inline uint32_t rx_now_ms(void) {
-  uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000LL);
-  return ms ? ms : 1;
-}
-
-typedef struct {
+// Singleton; fields are grouped by purpose, not size.
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
+typedef struct audio_receiver_state {
   audio_stream_t *stream;
   audio_stream_t *realtime_stream;
   audio_stream_t *buffered_stream;
@@ -67,6 +42,40 @@ typedef struct {
   audio_decoder_t *decoder;
   audio_buffer_t buffer;
   audio_timing_t timing;
+
+  // AirPlay 2 buffered path only.  Realtime (AirPlay 1) keeps using
+  // buffer + timing above; the two are mutually exclusive at runtime.
+  //
+  // The engine owns ~790 KB of PSRAM, so it is created lazily on the first
+  // buffered SETUP and then kept: tearing it down would race the playback
+  // task that calls audio_engine_v2_render() on every I2S refill, and a
+  // device that only ever serves AirPlay 1 never pays for it.
+  audio_engine_v2_t engine_v2;
+  bool engine_v2_ready;
+  audio_decode_worker_t *decode_worker;
+  // Serialises the stateful AAC decoder between the decode worker task and
+  // audio_receiver_set_format()/stop(), which destroy and recreate it.
+  SemaphoreHandle_t decoder_mutex;
+
+  // AAC RTP continuity diagnostic for the buffered path: consecutive frames
+  // must advance by exactly AUDIO_TIMELINE_FRAME_SAMPLES.
+  uint32_t aac_diag_epoch;
+  uint32_t aac_diag_last_rtp;
+  bool aac_diag_rtp_valid;
+  // Buffered frames still to be silenced after a break in the RTP sequence.
+  uint8_t aac_prime_left;
+
+  // Last SETRATEANCHORTIME, kept in the sender's PTP domain so it can be
+  // re-armed once the PTP clock locks.  An anchor that arrives while the
+  // offset is still 0 maps to a wrapped RTP position and must not be used.
+  bool engine_v2_anchor_pending;
+  // Which clock the anchor above is expressed in, taken from the timeline ID
+  // the sender supplied.  PTP and NTP are unrelated absolute timelines, so
+  // reading the offset from the other one puts the anchor decades away.
+  bool engine_v2_anchor_uses_ptp;
+  uint32_t engine_v2_anchor_rtp;
+  uint64_t engine_v2_anchor_network_ns;
+  int64_t engine_v2_playout_offset_ns;
 
   audio_stats_t stats;
 
@@ -80,94 +89,8 @@ typedef struct {
   int buffered_listen_socket;
   int buffered_client_socket;
   uint16_t buffered_port;
-  TaskHandle_t buffered_task_handle;         // TCP reader
-  TaskHandle_t buffered_decoder_task_handle; // decrypt + decode
+  TaskHandle_t buffered_task_handle;
   uint8_t *buffered_recv_buffer;
-  // Compressed-packet hand-off between the reader and the decoder.  Slots
-  // live in PSRAM; the queues carry slot indices.  A generation counter,
-  // bumped by audio_receiver_seek_flush(), lets the decoder tell packets
-  // that were already in flight before a seek from packets that belong to
-  // the new position — the former are dropped, the latter are HELD until the
-  // anchor arrives and then gated by RTP timestamp.  Holding instead of
-  // discarding is what makes a seek start ~0.5 s sooner: the sender's first
-  // burst after FLUSHBUFFERED usually lands before SETRATEANCHORTIME.
-  void *buffered_packet_pool;
-  QueueHandle_t buffered_free_queue;
-  QueueHandle_t buffered_ready_queue;
-  volatile uint32_t buffered_generation;
-  // Diagnostics
-  uint32_t buffered_connections;
-  uint32_t buffered_stall_timeouts;
-  uint32_t buffered_held_packets;     // packets held for an anchor (total)
-  uint32_t buffered_generation_drops; // packets dropped as pre-seek
-  uint32_t buffered_pre_anchor_drops; // hold queue full before anchor
-  int64_t buffered_last_packet_us;
-  int64_t buffered_flush_us; // when the last seek flush happened
-  // Dropout diagnostics, read from other tasks (audio_rx_monitor.c): 32-bit
-  // so a read is never torn.  Times are rx_now_ms().
-  volatile uint8_t buffered_reader_state;         // buffered_reader_state_t
-  volatile uint8_t buffered_decoder_state;        // buffered_decoder_state_t
-  volatile uint32_t buffered_bytes_received;      // off the socket; wraps
-  volatile uint32_t buffered_last_byte_ms;        // last recv() with data
-  volatile uint32_t buffered_last_packet_ms;      // last complete packet
-  volatile uint32_t buffered_decoder_progress_ms; // last frame into the ring
-  // /api/debug/stall: the reader does not call recv() until this time
-  // (rx_now_ms(); 0 = off).  Test knob, never set by the firmware itself.
-  volatile uint32_t buffered_debug_stall_until_ms;
-  uint32_t buffered_debug_stalls;
-
-  // Immediate FLUSHBUFFERED names the first sequence number of the new
-  // position (flushUntilSeq).  Everything below it is old backlog still in
-  // flight and can be dropped at the socket; everything from it on is the
-  // new position.  23-bit sequence space, as the sender numbers it.
-  uint32_t flush_until_seq;
-  uint32_t flush_until_ts;
-  volatile bool flush_until_active;
-
-  // Seek trace: what the sender sends between an immediate flush and the
-  // anchor.  Written by the reader, logged by the reader and the RTSP task.
-  struct {
-    bool active;        // until the anchor (RTSP task logs)
-    bool reader_active; // until the first new-position packet
-    uint32_t old_min_rtp;
-    uint32_t old_max_rtp;
-    uint32_t old_packets;
-    uint32_t new_packets;
-    uint32_t old_bytes;
-    uint32_t new_bytes;
-    uint32_t recycled;
-    int64_t first_packet_us;
-    int64_t last_old_us;
-    int64_t first_new_us;
-    int64_t last_packet_us;
-    uint32_t first_new_seq;
-    uint32_t first_new_rtp;
-    int64_t last_report_us;
-  } seek_trace;
-
-  // Deferred-flush trace: what arrives after a FLUSHBUFFERED with
-  // flushFrom*/flushUntil*, split by sequence number against [from, until).
-  // Written by the reader; diagnostic only.
-  struct {
-    bool active;
-    uint32_t from_seq;
-    uint32_t until_seq;
-    uint32_t from_ts;
-    uint32_t until_ts;
-    int64_t started_us;
-    int64_t last_report_us;
-    uint32_t below;  // seq < from
-    uint32_t inside; // from <= seq < until
-    uint32_t above;  // seq >= until
-    uint32_t inside_min_rtp;
-    uint32_t inside_max_rtp;
-    uint32_t above_first_rtp;
-    uint32_t above_first_seq;
-    int64_t above_first_us;
-  } deferred_trace;
-  volatile uint32_t deferred_last_seq; // last seq the reader saw (23-bit)
-  volatile uint32_t decoded_last_seq;  // last seq the decoder queued (23-bit)
-  deferred_flush_t deferred_flushes[DEFERRED_FLUSH_SLOTS];
 
   uint8_t *decrypt_buffer;
   size_t decrypt_buffer_size;
@@ -179,10 +102,20 @@ typedef struct {
   struct sockaddr_in client_control_addr; // Client's control address for NACKs
   bool retransmit_enabled;                // True when client address is set
   int64_t last_resend_error_time_us;      // Backoff timer on sendto failure
-  bool rtp_sequence_valid;
-  uint16_t resend_window_first;
-  uint64_t resend_missing_mask;
-  int64_t resend_last_request_time_us;
+  // The realtime stream's missing packets, owned by its receive task.  Other
+  // tasks reset it by bumping resend_generation, and the receive task does
+  // the reset itself before it next touches the tracker.
+  rtp_resend_t resend;
+  uint32_t resend_generation;
+  uint32_t resend_generation_seen;
+  // For the receive task's status line: when it last reported, and since
+  // then the most bytes it found still queued on the socket after a read, the
+  // time it spent sending resend requests, and decoded packets the timeline
+  // turned away.
+  int64_t resend_report_us;
+  uint32_t resend_queue_max;
+  uint32_t resend_send_us;
+  uint32_t resend_rejected;
 
   // Post-seek RTP gates: together they form a window [discard_before_rtp,
   // discard_above_rtp] around the new anchor.  Frames outside the window are
@@ -208,17 +141,17 @@ typedef struct {
   // seek: flush empties buffer before anchor arrives, so seek detection in
   // set_anchor_time would otherwise find no oldest_rtp and skip arming).
   bool arm_gate_on_next_anchor;
-  // Set by audio_receiver_seek_flush() to reject ALL incoming frames until
-  // the next SETRATEANCHORTIME provides a valid anchor.  Without this, stale
-  // TCP data (from the old track still draining the socket buffer) fills the
-  // ring buffer between FLUSHBUFFERED and the anchor, causing a second flush
-  // and doubling the startup delay.
-  bool discard_all_until_anchor;
-  // Set when an RTSP reply could not be handed to the sender because its
-  // receive window stayed shut past the socket's send timeout.  Cleared as
-  // soon as it reads again.  A sender that will not read our reply is not
-  // about to anchor either.
-  volatile int64_t sender_unresponsive_us;
+  // Set by audio_receiver_seek_flush(): after an immediate FLUSHBUFFERED an
+  // iPhone first drains several seconds of the old position from its own send
+  // queue, then starts the new position.  The backlog carries on the RTP
+  // sequence from the last frame before the flush, so it is dropped frame by
+  // frame until the sequence breaks, before it is decrypted or decoded.
+  bool seek_backlog_valid;
+  uint32_t seek_backlog_next_rtp;
+  uint32_t seek_backlog_dropped;
+  // Set when that gate saw the sequence break, so the newest frame read is on
+  // the new position.  A realtime flush clears seek_backlog_valid without one.
+  bool seek_backlog_ended;
 
   // Snapshot of the expected RTP position taken the moment the sender signals
   // PAUSE (SETRATEANCHORTIME rate=0).  Path B in audio_receiver_set_anchor_time
@@ -241,19 +174,20 @@ bool audio_stream_process_accepted_frame(audio_receiver_state_t *state,
                                          const uint8_t *audio_data,
                                          size_t audio_len);
 
+// True when the next decoded AAC frame is a post-seek/resume priming frame and
+// must be silenced.  Read where the block counters are advanced, because the
+// buffered path advances them on the TCP reader and decodes elsewhere.
+bool audio_stream_aac_prime_mute_wanted(const audio_receiver_state_t *state);
+
+// Buffered path: decode one encoded access unit and publish the PCM into the
+// engine timeline.  Runs on the decode worker task.
+bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
+                                        const audio_encoded_packet_t *packet);
+
 // Convenience entry point for realtime paths: gate, then decode and queue.
 bool audio_stream_process_frame(audio_receiver_state_t *state,
                                 uint32_t timestamp, const uint8_t *audio_data,
                                 size_t audio_len);
-
-// Slots in the buffered free and ready queues; false when there are none
-// (no buffered stream).  Safe against a concurrent stream stop.
-bool audio_stream_buffered_queue_depths(audio_receiver_state_t *state,
-                                        int *free_slots, int *ready);
-
-// Dropout monitor (audio_rx_monitor.c): logs when the PCM ring runs low or
-// dry while playing, and backs audio_receiver_get_rx_diag().
-void audio_rx_monitor_start(audio_receiver_state_t *state);
 
 static inline audio_receiver_state_t *
 audio_stream_state(audio_stream_t *stream) {

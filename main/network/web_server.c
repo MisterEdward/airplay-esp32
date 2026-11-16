@@ -1185,44 +1185,18 @@ static esp_err_t pc_config_post_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
-/* Diagnostic: GET /api/debug/seek_mode[?m=0|1] */
+/* Diagnostic: GET /api/debug/seek_mode[?kb=N]
+ * kb = audioBufferSize advertised in the next SETUP, in KiB. */
 static esp_err_t seek_mode_handler(httpd_req_t *req) {
   char query[32] = {0};
   char value[8] = {0};
   if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-      httpd_query_key_value(query, "m", value, sizeof(value)) == ESP_OK) {
-    audio_receiver_set_seek_hold_mode(atoi(value));
-  }
-  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
       httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
     audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
   }
-  char body[80];
-  snprintf(body, sizeof(body), "{\"seek_hold_mode\":%d,\"audio_buffer_kb\":%u}",
-           audio_receiver_get_seek_hold_mode(),
-           (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U));
-  httpd_resp_set_type(req, "application/json");
-  return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);
-}
-
-/* Test knob: GET /api/debug/stall[?ms=N]
- * The buffered reader stops reading the AirPlay data socket for N ms (at most
- * 30000; 0 cancels), as a stuck reader would: a reproducible dropout.  Without
- * ms it only reports the time left. */
-static esp_err_t debug_stall_handler(httpd_req_t *req) {
-  char query[32] = {0};
-  char value[12] = {0};
-  int ms = -1;
-  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-      httpd_query_key_value(query, "ms", value, sizeof(value)) == ESP_OK) {
-    ms = atoi(value);
-    if (ms < 0) {
-      ms = 0;
-    }
-  }
   char body[48];
-  snprintf(body, sizeof(body), "{\"stall_left_ms\":%u}",
-           (unsigned)audio_receiver_debug_stall(ms));
+  snprintf(body, sizeof(body), "{\"audio_buffer_kb\":%u}",
+           (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U));
   httpd_resp_set_type(req, "application/json");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);
 }
@@ -1806,7 +1780,6 @@ esp_err_t web_server_start(uint16_t port) {
   config.max_uri_handlers += 1; // debug seek mode
 #endif
   config.max_uri_handlers += 1; // debug capture / DAC mute
-  config.max_uri_handlers += 1; // debug stall
   config.max_uri_handlers += 1; // debug srp
 #ifdef CONFIG_AUDIO_PEQ
   config.max_uri_handlers += 4; // speaker EQ page, get, set, REW import
@@ -1936,11 +1909,6 @@ esp_err_t web_server_start(uint16_t port) {
                                .method = HTTP_GET,
                                .handler = seek_mode_handler};
   httpd_register_uri_handler(s_server, &seek_mode_uri);
-
-  httpd_uri_t debug_stall_uri = {.uri = "/api/debug/stall",
-                                 .method = HTTP_GET,
-                                 .handler = debug_stall_handler};
-  httpd_register_uri_handler(s_server, &debug_stall_uri);
 
   httpd_uri_t debug_srp_uri = {.uri = "/api/debug/srp",
                                .method = HTTP_GET,

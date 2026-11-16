@@ -176,64 +176,27 @@ cJSON *device_status_build_json(void) {
   }
   cJSON_AddItemToObject(root, "now_playing", np);
 
-  // ---- Timing / sync ----------------------------------------------------
+  // ---- Timing / sync (engine v2) -----------------------------------------
   audio_receiver_diag_t diag;
   audio_receiver_get_diag(&diag);
   cJSON *timing = cJSON_CreateObject();
-  cJSON_AddStringToObject(timing, "domain", diag.sync_domain);
-  cJSON_AddBoolToObject(timing, "anchor_valid", diag.anchor_valid);
+  cJSON_AddStringToObject(timing, "state", diag.state);
+  cJSON_AddStringToObject(timing, "wait", diag.wait);
   cJSON_AddBoolToObject(timing, "playing", diag.playing);
-  cJSON_AddBoolToObject(timing, "acquired", diag.acquired);
-  cJSON_AddNumberToObject(timing, "acquire_err_us",
-                          (double)diag.acquire_err_us);
-  cJSON_AddNumberToObject(timing, "servo_err_us", (double)diag.servo_err_us);
-  cJSON_AddBoolToObject(timing, "servo_engaged", diag.servo_engaged);
-  cJSON_AddNumberToObject(timing, "servo_trims", diag.servo_trims);
-  cJSON_AddNumberToObject(timing, "buffered_frames", diag.buffered_frames);
-  cJSON_AddNumberToObject(timing, "gaps", diag.gaps);
-  cJSON_AddNumberToObject(timing, "late_frames", diag.late_frames);
+  cJSON_AddBoolToObject(timing, "scheduled", diag.scheduled);
+  cJSON_AddNumberToObject(timing, "err_us", diag.err_us);
+  cJSON_AddNumberToObject(timing, "raw_err_us", diag.raw_err_us);
+  cJSON_AddNumberToObject(timing, "drift_ppm", diag.drift_ppm);
+  cJSON_AddNumberToObject(timing, "trims", diag.trims);
+  cJSON_AddNumberToObject(timing, "steps", diag.steps);
+  cJSON_AddNumberToObject(timing, "buffered_blocks", diag.buffered_blocks);
+  cJSON_AddNumberToObject(timing, "conceal_events", diag.conceal_events);
+  cJSON_AddNumberToObject(timing, "concealed_ms", diag.concealed_ms);
+  cJSON_AddNumberToObject(timing, "start_attempts", diag.start_attempts);
   cJSON_AddNumberToObject(timing, "packets_received", diag.packets_received);
   cJSON_AddNumberToObject(timing, "packets_dropped", diag.packets_dropped);
   cJSON_AddNumberToObject(timing, "decrypt_errors", diag.decrypt_errors);
   cJSON_AddItemToObject(root, "timing", timing);
-
-  // ---- Receive side: what a dropout needs (audio_rx_monitor.c) ----------
-  audio_rx_diag_t rx;
-  audio_receiver_get_rx_diag(&rx);
-  cJSON *rxo = cJSON_CreateObject();
-  cJSON_AddStringToObject(rxo, "stream", rx.stream);
-  cJSON_AddBoolToObject(rxo, "data_connected", rx.data_connected);
-  // Ages: -1 = never.
-  cJSON_AddNumberToObject(rxo, "last_packet_age_ms",
-                          (double)(int32_t)rx.last_packet_age_ms);
-  cJSON_AddNumberToObject(rxo, "last_byte_age_ms",
-                          (double)(int32_t)rx.last_byte_age_ms);
-  cJSON_AddNumberToObject(rxo, "bytes", rx.bytes_received);
-  cJSON_AddNumberToObject(rxo, "bytes_per_s", rx.rx_bytes_per_s);
-  cJSON_AddStringToObject(rxo, "reader", rx.reader);
-  cJSON_AddNumberToObject(rxo, "free_slots", rx.free_slots);
-  cJSON_AddNumberToObject(rxo, "ready_packets", rx.ready_packets);
-  cJSON_AddStringToObject(rxo, "decoder", rx.decoder);
-  cJSON_AddNumberToObject(rxo, "decoder_age_ms",
-                          (double)(int32_t)rx.decoder_age_ms);
-  cJSON_AddNumberToObject(rxo, "stall_timeouts", rx.stall_timeouts);
-  cJSON_AddNumberToObject(rxo, "debug_stalls", rx.debug_stalls);
-  cJSON_AddNumberToObject(rxo, "debug_stall_left_ms", rx.debug_stall_left_ms);
-  cJSON *tcp = cJSON_CreateObject();
-  cJSON_AddBoolToObject(tcp, "valid", rx.tcp_valid);
-  cJSON_AddNumberToObject(tcp, "rcv_wnd", rx.tcp_rcv_wnd);
-  cJSON_AddNumberToObject(tcp, "ann_wnd", rx.tcp_ann_wnd);
-  cJSON_AddNumberToObject(tcp, "ooseq_segs", rx.tcp_ooseq_segs);
-  cJSON_AddNumberToObject(tcp, "ooseq_bytes", rx.tcp_ooseq_bytes);
-  cJSON_AddBoolToObject(tcp, "refused", rx.tcp_refused);
-  cJSON_AddNumberToObject(tcp, "bytes_per_s", rx.tcp_bytes_per_s);
-  cJSON_AddItemToObject(rxo, "tcp", tcp);
-  cJSON_AddNumberToObject(rxo, "episodes", rx.episodes);
-  cJSON_AddNumberToObject(rxo, "dry_episodes", rx.dry_episodes);
-  cJSON_AddBoolToObject(rxo, "episode_active", rx.episode_active);
-  cJSON_AddNumberToObject(rxo, "last_episode_ms", rx.last_episode_ms);
-  cJSON_AddNumberToObject(rxo, "last_dry_ms", rx.last_dry_ms);
-  cJSON_AddItemToObject(root, "rx", rxo);
 
   ptp_stats_t ps;
   ptp_clock_get_stats(&ps);

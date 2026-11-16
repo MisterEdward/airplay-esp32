@@ -190,6 +190,11 @@ uint32_t audio_output_get_hardware_latency_us(void);
  */
 bool audio_output_get_pipeline_us(int64_t *now_us, uint32_t *pipeline_us);
 
+/**
+ * Local time (ns since boot) at which the block rendered now will play.
+ */
+int64_t audio_output_get_next_playout_time_ns(int64_t now_us);
+
 /** Number of DMA underrun episodes since boot. */
 uint32_t audio_output_get_underruns(void);
 

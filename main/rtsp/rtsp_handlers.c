@@ -1813,15 +1813,50 @@ static void handle_pause(int socket, rtsp_conn_t *conn,
   rtsp_send_ok(socket, conn, req->cseq);
 }
 
+// The flush point from a FLUSH's "RTP-Info: seq=...;rtptime=..." header.
+static bool parse_flush_rtptime(const uint8_t *raw, size_t raw_len,
+                                uint32_t *rtptime) {
+  static const char key[] = "rtptime=";
+  const size_t key_len = sizeof(key) - 1;
+  if (!raw) {
+    return false;
+  }
+  const uint8_t *end = rtsp_find_header_end(raw, raw_len);
+  size_t len = end ? (size_t)(end - raw) : raw_len;
+  for (size_t i = 0; i + key_len < len; i++) {
+    if (strncasecmp((const char *)raw + i, key, key_len) != 0) {
+      continue;
+    }
+    uint64_t value = 0;
+    size_t j = i + key_len;
+    if (j >= len || raw[j] < '0' || raw[j] > '9') {
+      return false;
+    }
+    for (; j < len && raw[j] >= '0' && raw[j] <= '9'; j++) {
+      value = value * 10 + (uint64_t)(raw[j] - '0');
+      if (value > UINT32_MAX) {
+        return false;
+      }
+    }
+    *rtptime = (uint32_t)value;
+    return true;
+  }
+  return false;
+}
+
 static void handle_flush(int socket, rtsp_conn_t *conn,
                          const rtsp_request_t *req, const uint8_t *raw,
                          size_t raw_len) {
-  (void)raw;
-  (void)raw_len;
-
-  // Plain AirPlay 1 FLUSH — always immediate.
-  ESP_LOGI(TAG, "sid=%" PRIu32 " FLUSH (immediate)", conn->sid);
-  audio_receiver_seek_flush();
+  // Plain FLUSH: AirPlay 1, and AirPlay 2 realtime.  Always immediate.
+  uint32_t until_rtp = 0;
+  bool until_valid = parse_flush_rtptime(raw, raw_len, &until_rtp);
+  if (until_valid) {
+    ESP_LOGI(TAG, "sid=%" PRIu32 " FLUSH (immediate, rtptime=%" PRIu32 ")",
+             conn->sid, until_rtp);
+  } else {
+    ESP_LOGI(TAG, "sid=%" PRIu32 " FLUSH (immediate)", conn->sid);
+  }
+  audio_receiver_realtime_flush(until_valid, until_rtp);
   audio_output_flush();
   rtsp_send_ok(socket, conn, req->cseq);
 }
@@ -1865,14 +1900,12 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
                "FLUSHBUFFERED deferred: fromSeq=%" PRId64 " fromTS=%" PRId64
                " untilSeq=%" PRId64 " untilTS=%" PRId64,
                flush_from_seq, flush_from_ts, flush_until_seq, flush_until_ts);
-      // Arm the deferred flush.  Do NOT flush the audio output: only the
-      // named sequence range is dropped, as it arrives or from the queue.
-      audio_receiver_trace_deferred_flush(
-          (uint32_t)flush_from_seq, (uint32_t)flush_from_ts,
-          (uint32_t)flush_until_seq, (uint32_t)flush_until_ts);
-      audio_receiver_set_deferred_flush(
-          (uint32_t)flush_from_seq, (uint32_t)flush_from_ts,
-          (uint32_t)flush_until_seq, (uint32_t)flush_until_ts);
+      // Nothing is armed for it.  Measured on the iPhone (docs/FABLE-GUIDE.md
+      // section 3): the range [fromSeq, untilSeq) names packets the sender
+      // never sends, and the next track arrives at flushFromTS, contiguous.
+      // Upstream's engine arms a cut at flushUntilTS instead
+      // (audio_receiver_set_deferred_flush), which would land seconds into
+      // the next track; the engine's RTP-phase handling covers the boundary.
     } else {
       has_until = got_until_seq && got_until_ts;
       immediate_until_seq = flush_until_seq;
@@ -1888,8 +1921,11 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
   if (!has_deferred) {
     // Immediate flush: discard everything and reset now.
     if (has_until) {
-      audio_receiver_seek_flush_until((uint32_t)immediate_until_seq,
-                                      (uint32_t)immediate_until_ts);
+      // The engine tells old backlog from the new position by the break in
+      // the RTP sequence (audio_receiver_seek_flush), not by flushUntilSeq.
+      (void)immediate_until_seq;
+      (void)immediate_until_ts;
+      audio_receiver_seek_flush();
     } else {
       audio_receiver_seek_flush();
     }
@@ -1950,6 +1986,7 @@ static void handle_teardown(int socket, rtsp_conn_t *conn,
   if (!has_streams) {
     // Full teardown — server cleanup will emit RTSP_EVENT_DISCONNECTED
     // when the TCP connection closes.
+    audio_receiver_end_session();
     // For v1 sessions, keep the DACP session alive across teardown so the
     // grace period can probe mDNS to differentiate pause from real
     // disconnect. v2 sessions clear immediately.
