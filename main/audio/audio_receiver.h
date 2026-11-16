@@ -220,6 +220,12 @@ uint32_t audio_receiver_get_advertised_buffer_bytes(void);
  * our reply is not about to send SETRATEANCHORTIME either, so the decoder
  * uses this to stop waiting for an anchor sooner than the blind deadline.
  */
+/**
+ * The sender paused (SETRATEANCHORTIME rate=0) or is playing again.  While
+ * it is paused, packets held for an anchor after a flush stay held: the
+ * no-anchor fallback would play them into the pause.
+ */
+void audio_receiver_set_sender_paused(bool paused);
 void audio_receiver_note_sender_unresponsive(void);
 int64_t audio_receiver_sender_unresponsive_since(void);
 void audio_receiver_note_sender_responsive(void);

@@ -619,6 +619,7 @@ void audio_receiver_stop(void) {
   memset(&receiver.client_control_addr, 0,
          sizeof(receiver.client_control_addr));
   audio_receiver_reset_resend_state();
+  receiver.sender_paused = false; // belongs to the stream that just ended
 
   audio_receiver_flush();
 }
@@ -714,6 +715,10 @@ void audio_receiver_flush(void) {
   receiver.seek_trace.active = false;
   receiver.seek_trace.reader_active = false;
   receiver.deferred_trace.active = false;
+}
+
+void audio_receiver_set_sender_paused(bool paused) {
+  receiver.sender_paused = paused;
 }
 
 void audio_receiver_note_sender_unresponsive(void) {

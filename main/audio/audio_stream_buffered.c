@@ -82,8 +82,12 @@
 // for.  A healthy sender's replies leave in microseconds, so this cannot
 // fire on the path that makes multiroom sync instant.
 #define BUFFERED_ANCHOR_WAIT_DEAF_US (1200 * 1000)
-#define BUFFERED_STALL_TIMEOUT_S     8
-#define BUFFERED_HOLD_POLL_MS        2
+// A sender that plays keeps sending; one that paused sends the lead for its
+// resume and goes quiet.  The fallback above is for the first kind only: a
+// packet must have arrived this recently.
+#define BUFFERED_ANCHOR_WAIT_STREAMING_MS 1000
+#define BUFFERED_STALL_TIMEOUT_S          8
+#define BUFFERED_HOLD_POLL_MS             2
 // Old backlog after a flush is at most the sender's lead plus what is in
 // flight, a couple of thousand packets.  Anything further below
 // flushUntilSeq is a different sequence space, not backlog.
@@ -303,10 +307,28 @@ static void buffered_decoder_task(void *pvParameters) {
        * on the path that makes multiroom sync instant — it only converts
        * permanent silence into a few seconds of it.
        */
+      /*
+       * But not into a pause (2026-11-16: 8 s of audio played while the
+       * iPhone was paused).  A pause looks the same from here — flush,
+       * packets, no anchor — in two variants:
+       *  - iPhone: "rate=0, FLUSHBUFFERED, ~8 s of audio for the resume".
+       *    The sender said it is paused: the wait starts over when it
+       *    un-pauses.
+       *  - Music on the Mac, paused before a seek was anchored: a second
+       *    FLUSHBUFFERED and a few packets, no rate=0 at all.  Told apart
+       *    by the data: the sender above streamed on, a paused one has
+       *    gone quiet by now.
+       */
+      if (state->sender_paused) {
+        hold_started_us = esp_timer_get_time();
+      }
       int64_t hold_us = esp_timer_get_time() - hold_started_us;
       bool sender_deaf = audio_receiver_sender_unresponsive_since() != 0 &&
                          hold_us > BUFFERED_ANCHOR_WAIT_DEAF_US;
-      if (sender_deaf || hold_us > BUFFERED_ANCHOR_WAIT_US) {
+      bool streaming =
+          (uint32_t)(rx_now_ms() - state->buffered_last_packet_ms) <
+          BUFFERED_ANCHOR_WAIT_STREAMING_MS;
+      if (sender_deaf || (hold_us > BUFFERED_ANCHOR_WAIT_US && streaming)) {
         state->discard_all_until_anchor = false;
         state->timing.quick_start = true;
         ESP_LOGW(TAG,

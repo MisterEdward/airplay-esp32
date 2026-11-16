@@ -214,6 +214,10 @@ typedef struct {
   // ring buffer between FLUSHBUFFERED and the anchor, causing a second flush
   // and doubling the startup delay.
   bool discard_all_until_anchor;
+  // The sender's last SETRATEANCHORTIME was rate=0 and no rate=1 has come
+  // since: it is paused.  What it sends now is the lead for a later resume,
+  // and only its next anchor may start it.
+  volatile bool sender_paused;
   // Set when an RTSP reply could not be handed to the sender because its
   // receive window stayed shut past the socket's send timeout.  Cleared as
   // soon as it reads again.  A sender that will not read our reply is not

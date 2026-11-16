@@ -1509,6 +1509,7 @@ static void handle_record(int socket, rtsp_conn_t *conn,
     audio_receiver_set_playing(true);
   }
   conn->stream_paused = false;
+  audio_receiver_set_sender_paused(false);
   rtsp_events_emit(RTSP_EVENT_PLAYING, NULL);
 
   // AirPlay 1 RECORD is always type 96 (realtime/UDP) with NTP sync.
@@ -2029,6 +2030,7 @@ static void handle_setrateanchortime(int socket, rtsp_conn_t *conn,
     // receiver.  A seek on the wire is "rate=0, FLUSHBUFFERED, rate=1" a few
     // tens of ms apart; the flush cancels the pending pause.
     audio_output_pause();
+    audio_receiver_set_sender_paused(true);
     rtsp_events_emit(RTSP_EVENT_PAUSED, NULL);
     conn->stream_paused = true;
   } else {
@@ -2037,6 +2039,7 @@ static void handle_setrateanchortime(int socket, rtsp_conn_t *conn,
              "(was_paused=%d)",
              conn->sid, rate, conn->stream_paused);
     conn->stream_paused = false;
+    audio_receiver_set_sender_paused(false);
     audio_output_resume();
     audio_receiver_set_playing(true);
     rtsp_events_emit(RTSP_EVENT_PLAYING, NULL);
