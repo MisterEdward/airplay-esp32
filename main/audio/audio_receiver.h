@@ -207,6 +207,14 @@ void audio_receiver_set_seek_hold_mode(int mode);
 int audio_receiver_get_seek_hold_mode(void);
 
 /**
+ * A/B knob: cut the old track's last packet at the track boundary a
+ * deferred FLUSHBUFFERED names (1, default) or queue it whole (0, the
+ * behaviour until 2026-11-16).
+ */
+void audio_receiver_set_track_end_cut(int on);
+int audio_receiver_get_track_end_cut(void);
+
+/**
  * Diagnostic: audioBufferSize advertised in SETUP for buffered streams.  The
  * sender runs this many bytes ahead; more than we can hold ends up queued
  * in the sender's socket, where a seek has to wait for it to drain.

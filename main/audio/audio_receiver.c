@@ -712,6 +712,7 @@ void audio_receiver_flush(void) {
   for (int i = 0; i < DEFERRED_FLUSH_SLOTS; i++) {
     receiver.deferred_flushes[i].in_use = false;
   }
+  receiver.track_end_valid = false;
   receiver.seek_trace.active = false;
   receiver.seek_trace.reader_active = false;
   receiver.deferred_trace.active = false;
@@ -785,6 +786,17 @@ uint32_t audio_receiver_debug_stall(int ms) {
   return left_ms > 0 ? (uint32_t)left_ms : 0;
 }
 
+static volatile int track_end_cut = 1;
+
+void audio_receiver_set_track_end_cut(int on) {
+  track_end_cut = on ? 1 : 0;
+  ESP_LOGI(TAG, "Track-end cut -> %d", track_end_cut);
+}
+
+int audio_receiver_get_track_end_cut(void) {
+  return track_end_cut;
+}
+
 void audio_receiver_set_seek_hold_mode(int mode) {
   seek_hold_mode = mode;
   ESP_LOGI(TAG, "Seek hold mode -> %d (%s)", mode,
@@ -849,6 +861,10 @@ void audio_receiver_set_deferred_flush(uint32_t from_seq, uint32_t from_ts,
   d->dropped = 0;
   d->armed_us = esp_timer_get_time();
   d->in_use = true;
+  // flushFromTS is where the next track starts.
+  receiver.track_end_valid = false;
+  receiver.track_end_ts = from_ts;
+  receiver.track_end_valid = true;
 
   // Packets already decoded into the PCM ring carry no sequence number and
   // will play.  Say so, with how much, so it can be measured if it matters.

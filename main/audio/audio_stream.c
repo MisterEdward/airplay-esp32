@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -6,6 +7,9 @@
 #include "audio_buffer.h"
 #include "audio_decoder.h"
 #include "audio_receiver_internal.h"
+#include "esp_log.h"
+
+static const char *TAG = "audio_stream";
 
 extern const audio_stream_ops_t audio_stream_realtime_ops;
 extern const audio_stream_ops_t audio_stream_buffered_ops;
@@ -116,6 +120,27 @@ bool audio_stream_process_accepted_frame(audio_receiver_state_t *state,
 
   apply_aac_transient_mute(state, decode_buffer, (size_t)decoded_samples,
                            channels);
+
+  // Track boundary.  A deferred FLUSHBUFFERED names the timestamp where the
+  // next track starts (flushFromTS); that track's first packet carries
+  // exactly it.  The old track's last packet starts before it and, being a
+  // whole AAC frame, reaches past it (measured: by 316 and by 653 samples).
+  // Queued whole, its tail overlapped the new track's head: the ring
+  // interleaved the two and the playout slipped by the overlap (-7 and
+  // -15 ms; a re-acquire or seconds of servo trims).  Keep only what lies
+  // before the boundary.
+  if (state->track_end_valid && audio_receiver_get_track_end_cut()) {
+    int32_t before = (int32_t)(state->track_end_ts - timestamp);
+    if (before > 0 && before < decoded_samples) {
+      ESP_LOGI(TAG,
+               "Track boundary at rtp=%" PRIu32 ": packet rtp=%" PRIu32
+               " cut from %d to %ld samples",
+               state->track_end_ts, timestamp, decoded_samples, (long)before);
+      decoded_samples = (int)before;
+      state->track_end_cuts++;
+      state->track_end_valid = false;
+    }
+  }
 
   // Re-check the gates after decode.  A concurrent seek/anchor flush (RTSP
   // task) can set discard_all_until_anchor OR arm the RTP window gates

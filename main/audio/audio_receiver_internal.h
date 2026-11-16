@@ -214,6 +214,14 @@ typedef struct {
   // ring buffer between FLUSHBUFFERED and the anchor, causing a second flush
   // and doubling the startup delay.
   bool discard_all_until_anchor;
+  // Track boundary named by a deferred FLUSHBUFFERED (flushFromTS): the next
+  // track starts at this timestamp.  The old track's last packet reaches
+  // past it; those samples are cut before they enter the ring (see
+  // audio_stream_process_accepted_frame).  Written by the RTSP task, value
+  // first; read by the decoder task.
+  uint32_t track_end_ts;
+  volatile bool track_end_valid;
+  uint32_t track_end_cuts; // packets cut (diagnostic)
   // The sender's last SETRATEANCHORTIME was rate=0 and no rate=1 has come
   // since: it is paused.  What it sends now is the lead for a later resume,
   // and only its next anchor may start it.

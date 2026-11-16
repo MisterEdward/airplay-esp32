@@ -1185,7 +1185,7 @@ static esp_err_t pc_config_post_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
-/* Diagnostic: GET /api/debug/seek_mode[?m=0|1] */
+/* Diagnostic: GET /api/debug/seek_mode[?m=0|1][&kb=N][&cut=0|1] */
 static esp_err_t seek_mode_handler(httpd_req_t *req) {
   char query[32] = {0};
   char value[8] = {0};
@@ -1197,10 +1197,17 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
     audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
   }
-  char body[80];
-  snprintf(body, sizeof(body), "{\"seek_hold_mode\":%d,\"audio_buffer_kb\":%u}",
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+      httpd_query_key_value(query, "cut", value, sizeof(value)) == ESP_OK) {
+    audio_receiver_set_track_end_cut(atoi(value));
+  }
+  char body[112];
+  snprintf(body, sizeof(body),
+           "{\"seek_hold_mode\":%d,\"audio_buffer_kb\":%u,"
+           "\"track_end_cut\":%d}",
            audio_receiver_get_seek_hold_mode(),
-           (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U));
+           (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
+           audio_receiver_get_track_end_cut());
   httpd_resp_set_type(req, "application/json");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);
 }
