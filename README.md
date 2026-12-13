@@ -7,7 +7,7 @@
 **An AirPlay 2 speaker for ~10 $: ESP32-S3 + a PCM5102A DAC.**<br>
 Tight multiroom sync, sub-second seek, clean transitions, and a USB speaker for your PC.
 
-[![License](https://img.shields.io/badge/license-Non--Commercial-blue?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square)](LICENSE)
 [![ESP-IDF](https://img.shields.io/badge/ESP--IDF-5.5-red?style=flat-square)](https://docs.espressif.com/projects/esp-idf/)
 [![Chip](https://img.shields.io/badge/chip-ESP32--S3-green?style=flat-square)](https://www.espressif.com/en/products/socs/esp32-s3)
 [![Fork of](https://img.shields.io/badge/fork%20of-rbouteiller%2Fairplay--esp32-lightgrey?style=flat-square)](https://github.com/rbouteiller/airplay-esp32)
@@ -73,5 +73,9 @@ Built on [airplay-esp32](https://github.com/rbouteiller/airplay-esp32) by **Rém
 and its contributors, which in turn builds on [Shairport Sync](https://github.com/mikebrady/shairport-sync)
 and [openairplay/airplay2-receiver](https://github.com/openairplay/airplay2-receiver).
 
-**Non-commercial use only**, see [LICENSE](LICENSE) (© 2026 Rémi Bouteiller).
+Copyright © 2026 Rémi Bouteiller and the airplay-esp32 contributors.  Licensed
+under the GNU General Public License v3.0 or later, see [LICENSE](LICENSE), with
+an additional permission for Espressif's binary components, see
+[LICENSE-EXCEPTION](LICENSE-EXCEPTION), as upstream since 2026-09-20.  Other
+components keep their own licences: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 Not affiliated with Apple Inc.

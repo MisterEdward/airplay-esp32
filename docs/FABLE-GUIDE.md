@@ -51,10 +51,9 @@ before relying on it.  What engine v2 does not have, to re-check one by one:
 - `0ac2b57` (warm PTP re-lock) is still only in
   `archive/perf-session-start-rtsp-path`.
 
-The engine v2 files carry `SPDX-License-Identifier: GPL-3.0-or-later`.
-Upstream relicensed to GPL-3.0-or-later on 2026-09-20 (`1946cb1`, with
-`LICENSE-EXCEPTION` for Espressif binaries); check that this repository's
-`LICENSE` matches before publishing anything.
+Licence: since 2026-12-13 this repository is GPL-3.0-or-later with
+`LICENSE-EXCEPTION` for Espressif's binaries, as upstream since 2026-09-20
+(`1946cb1`); the engine v2 files carry SPDX headers saying so.
 
 **Update 2026-09-28: everything below is on `main` (4fbd9f8) and on the
 board.**  Stress-test report: https://claude.ai/artifact/RTLNSYFthtMgFKNcWSFdwe.
