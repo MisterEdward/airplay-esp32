@@ -239,6 +239,10 @@ const fmtS = ms => ms == null ? '—' : (ms / 1000).toLocaleString('ro-RO', {min
 const fmtMs = ms => ms == null ? '—' : Math.round(ms).toLocaleString('ro-RO') + ' ms';
 const el = (tag, attrs = {}, html = '') => { const e = document.createElement(tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.innerHTML = html; return e; };
 
+const v2 = D.soak?.engine === 2;
+if (v2) {
+  renderV2(D.soak);
+} else {
 /* ---------- lead + facts ---------- */
 const byKey = Object.fromEntries(D.compare.map(c => [c.key, c]));
 const totalActions = Object.entries(D.totals).filter(([k]) => !k.includes('aborted')).reduce((a, [, v]) => a + v.actions, 0);
@@ -253,6 +257,8 @@ const facts = [
 ];
 const fx = document.getElementById('facts');
 for (const [v, k, s] of facts) fx.append(el('div', {class: 'fact'}, `<div class="v">${v}</div><div class="k">${k}<br><span style="color:var(--faint)">${s}</span></div>`));
+
+}
 
 /* ---------- comparison table ---------- */
 const MAXV = 4000, W = 330, H = 40, PADX = 6;
@@ -284,6 +290,7 @@ const SECT = {realist: 'Etapa 1 · realist', agitat: 'Etapa 2 · utilizator agit
 const tb = document.querySelector('#cmp tbody');
 let lastSec = null;
 for (const c of D.compare) {
+  if (v2 && !c.esp.n_total && !c.tv.n_total) continue;
   if (c.section !== lastSec) {
     tb.append(el('tr', {class: 'grp'}, `<td colspan="7">${SECT[c.section]}</td>`));
     lastSec = c.section;
@@ -295,7 +302,8 @@ for (const c of D.compare) {
     delta = (d > 0 ? '+' : '−') + Math.abs(Math.round(d)) + ' ms';
     cls = Math.abs(d) < 40 ? 'same' : (d < 0 ? 'faster' : 'slower');
   }
-  const obs = OBS[c.key] || '';
+  const obs = v2 ? (c.esp_journal?.err_max_us == null ? '—' :
+    `Max. |err| ${c.esp_journal.err_max_us} µs`) : OBS[c.key] || '';
   const tr = el('tr', {}, `
     <td class="act"><b>${c.title}</b><span>${c.note || ''}</span></td>
     <td class="n esp">${fmtS(e)}</td><td class="n tv">${fmtS(t)}</td>
@@ -307,6 +315,7 @@ for (const c of D.compare) {
 }
 tb.append(el('tr', {class: 'axis-row'}, `<td></td><td></td><td></td><td></td><td class="plot">${axis()}</td><td></td><td></td>`));
 
+if (!v2) {
 /* ---------- today ---------- */
 const ub = document.querySelector('#upd tbody');
 for (const [a, chip, b] of UPDATE) ub.append(el('tr', {}, `<td class="act"><b>${a}</b></td><td><span class="chip ${chip[0]}">${chip[1]}</span></td><td>${b}</td>`));
@@ -343,4 +352,5 @@ BUGS.forEach((b, i) => bl.append(el('div', {class: 'bug' + (b.dim ? ' dim' : '')
 SOAK_RENDER(document.getElementById('soak'), D.soak);
 const rd = document.getElementById('rawdata');
 for (const [k, v] of RAW) rd.append(el('dt', {}, k), el('dd', {}, v));
+}
 </script>

@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "esp_log.h"
+#include "audio_trace.h"
 #include "esp_timer.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -1350,6 +1351,7 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
            (long long)stream_type);
 
   bool buffered = audio_stream_uses_buffer((audio_stream_type_t)stream_type);
+  audio_trace_setup(conn->sid, conn->connected_us, buffered);
   if (buffered) {
     esp_err_t err = audio_receiver_start_buffered(0);
     if (err != ESP_OK) {
@@ -1466,6 +1468,7 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
   audio_receiver_set_playing(true);
   conn->stream_paused = false;
   conn->stream_active = true;
+  audio_trace_ready();
   ESP_LOGI(TAG, "sid=%" PRIu32 " stream ready: type=%lld buffered=%d",
            conn->sid, (long long)stream_type, buffered);
   // RECORD emits PLAYING on the initial connection only; a resume after a
@@ -1847,6 +1850,7 @@ static bool parse_flush_rtptime(const uint8_t *raw, size_t raw_len,
 static void handle_flush(int socket, rtsp_conn_t *conn,
                          const rtsp_request_t *req, const uint8_t *raw,
                          size_t raw_len) {
+  int64_t flush_us = esp_timer_get_time();
   // Plain FLUSH: AirPlay 1, and AirPlay 2 realtime.  Always immediate.
   uint32_t until_rtp = 0;
   bool until_valid = parse_flush_rtptime(raw, raw_len, &until_rtp);
@@ -1857,6 +1861,7 @@ static void handle_flush(int socket, rtsp_conn_t *conn,
     ESP_LOGI(TAG, "sid=%" PRIu32 " FLUSH (immediate)", conn->sid);
   }
   audio_receiver_realtime_flush(until_valid, until_rtp);
+  audio_trace_seek(flush_us);
   audio_output_flush();
   rtsp_send_ok(socket, conn, req->cseq);
 }
@@ -1870,6 +1875,7 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
   const uint8_t *body = req->body;
   size_t body_len = req->body_len;
 
+  int64_t flush_us = esp_timer_get_time();
   // AirPlay 2 FLUSHBUFFERED carries an optional bplist with:
   //   flushFromSeq / flushFromTS  — first sequence/timestamp to discard
   //   flushUntilSeq / flushUntilTS — last sequence/timestamp to discard
@@ -1929,6 +1935,7 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
     } else {
       audio_receiver_seek_flush();
     }
+    audio_trace_seek(flush_us);
     audio_output_flush();
     ESP_LOGI(TAG, "sid=%" PRIu32 " flush done, replying", conn->sid);
   }

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Collect everything the report needs into report-data.json."""
-import csv, glob, json, os, subprocess, sys
+import csv, glob, json, os
 import numpy as np
+from playout import series
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 R = os.environ.get('FABLE_RUNS', os.path.expanduser('~/fable-runs'))
@@ -45,7 +46,7 @@ def esp_extra(xs):
     err = [abs(num(x['err_us'])) for x in xs if num(x.get('err_us')) is not None]
     return {'acq': summ(acq), 'err_max_us': max(err) if err else None,
             'dropped_nonzero': sum(1 for x in xs if (num(x.get('dropped')) or 0) > 0),
-            'local': sum(1 for x in xs if x.get('acq_domain') == 'local')}
+            'non_ptp': sum(1 for x in xs if x.get('acq_domain') not in ('ptp', '', None))}
 
 
 COMPARE = [
@@ -117,10 +118,10 @@ def main():
     out['resets'] = resets
     out['uptime_span'] = [0, span_s]
     # soak
-    SK = 'soak6'
+    SK = os.environ.get('FABLE_SOAK', 'soak6')
     if os.path.exists(f'{R}/{SK}/results.tsv'):
-        po = json.loads(subprocess.check_output([sys.executable, os.path.join(HERE, 'playout.py'), f'{R}/{SK}']))
-        xs, s = pick(SK, ['soak-seek'], 'sound_ms')
+        po = series(f'{R}/{SK}')
+        xs, s = pick(SK, ['soak-seek', 'seek'], 'sound_ms')
         snaps = []
         for l in open(f'{R}/{SK}/snaps.jsonl'):
             d = json.loads(l)
@@ -129,11 +130,13 @@ def main():
             t = st.get('timing') or {}
             p = st.get('ptp') or {}
             snaps.append([d['epoch_ms'], i.get('uptime_s'), i.get('free_heap'),
-                          t.get('gaps'), p.get('steps'), p.get('outliers'), t.get('domain')])
-        out['soak'] = {'seek': s, 'seek_extra': esp_extra(xs), 'playout': po['playout'],
-                       'heap': po['heap'], 'snaps': snaps,
+                          t.get('dropout_count'), p.get('steps'), p.get('outliers'),
+                          (st.get('output') or {}).get('dma_underruns'), t.get('trace_lost')])
+        out['soak'] = {'seek': s, 'seek_extra': esp_extra(xs), 'engine': 2, **po, 'snaps': snaps,
                        'storm': summ([num(x.get('sound_ms')) for x in rows(SK) if x['label'] == 'soak-storm' and x['cmd'] == 'play'])}
-        out['soak']['disconnects'] = [int(l.split()[0]) for l in open(f'{R}/{SK}/guard.log') if 'PHANTOM' in l]
+        guard = f'{R}/{SK}/guard.log'
+        out['soak']['disconnects'] = ([int(l.split()[0]) for l in open(guard)
+                                      if 'PHANTOM' in l] if os.path.exists(guard) else [])
         import re as _re
         tds = set()
         for f in glob.glob(f'{R}/{SK}/journal-*.log'):

@@ -110,5 +110,5 @@ bool audio_engine_v2_push_pcm_wait(audio_engine_v2_t *engine, uint32_t epoch,
                                    uint32_t timeout_ms);
 
 size_t audio_engine_v2_render(audio_engine_v2_t *engine,
-                              int64_t output_network_ns, int16_t *out,
-                              size_t samples);
+                              int64_t output_network_ns, const char *domain,
+                              int16_t *out, size_t samples);

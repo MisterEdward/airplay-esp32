@@ -97,6 +97,7 @@ static struct {
   uint32_t lock_start_ms;
   uint32_t lock_candidate_start_ms;
   uint32_t last_sync_ms;
+  uint32_t last_jump_ms;
   int64_t filtered_offset_ns; // PTP_time = local_time + offset
   uint32_t sample_count;
 
@@ -191,6 +192,7 @@ static void reset_filter(void) {
   ptp.previous_offset_time_ms = 0;
   ptp.awaiting_followup = false;
   ptp.step_run = 0;
+  ptp.last_jump_ms = 0;
 }
 
 static void note_announce(const uint8_t *data, size_t len) {
@@ -269,6 +271,16 @@ static inline int64_t get_local_time_ns(void) {
   return (int64_t)esp_timer_get_time() * 1000LL;
 }
 
+// Report applied steps only. A raw late Wi-Fi packet is not a clock jump.
+static void log_jump(int64_t next, uint32_t now_ms) {
+  int64_t delta = next - ptp.filtered_offset_ns;
+  if (ptp.filtered_offset_ns && (delta >= 5000000 || delta <= -5000000)) {
+    ptp.last_jump_ms = now_ms;
+    ESP_LOGW(TAG, "ptp_jump: delta_us=%+lld steps=%lu",
+             (long long)(delta / 1000), (unsigned long)ptp.step_count);
+  }
+}
+
 // Update offset with new sample using asymmetric smoothing (nqptp-style).
 //
 // The key insight from nqptp: since we are a passive PTP listener (no
@@ -321,13 +333,7 @@ static void update_offset(int64_t new_offset_ns) {
         if (ptp.step_run >= STEP_MIN_SAMPLES &&
             now_ms - ptp.step_start_ms >= STEP_MIN_MS) {
           ptp.step_count++;
-          ESP_LOGW(TAG,
-                   "Master timescale stepped by %+lld ms (%lu agreeing "
-                   "samples over %lu ms): following it",
-                   (long long)((ptp.step_best_ns - ptp.filtered_offset_ns) /
-                               1000000LL),
-                   (unsigned long)ptp.step_run,
-                   (unsigned long)(now_ms - ptp.step_start_ms));
+          log_jump(ptp.step_best_ns, now_ms);
           ptp.filtered_offset_ns = ptp.step_best_ns;
           ptp.previous_offset = ptp.step_best_ns;
           ptp.previous_offset_time_ms = now_ms;
@@ -364,6 +370,7 @@ static void update_offset(int64_t new_offset_ns) {
 
   ptp.previous_offset = smoothed_offset;
   ptp.previous_offset_time_ms = now_ms;
+  log_jump(smoothed_offset, now_ms);
   ptp.filtered_offset_ns = smoothed_offset;
 
   // Check lock status: once we have enough samples and the offset is stable,
@@ -763,6 +770,7 @@ void ptp_clock_clear(void) {
   ptp.lock_start_ms = 0;
   ptp.lock_candidate_start_ms = 0;
   ptp.last_sync_ms = 0;
+  ptp.last_jump_ms = 0;
   ptp.filtered_offset_ns = 0;
   ptp.sample_count = 0;
   ptp.previous_offset = 0;
@@ -911,6 +919,11 @@ void ptp_clock_get_stats(ptp_stats_t *stats) {
   stats->outlier_count = ptp.outlier_count;
   stats->step_count = ptp.step_count;
   stats->rejoin_count = ptp.rejoin_count;
+  uint32_t tick_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+  stats->last_sample_age_ms =
+      ptp.sample_count ? tick_ms - ptp.last_sync_ms : UINT32_MAX;
+  stats->last_jump_age_ms =
+      ptp.last_jump_ms ? tick_ms - ptp.last_jump_ms : UINT32_MAX;
   stats->last_sync_age_ms =
       ptp.sync_count > 0
           ? (uint32_t)((get_local_time_ns() - ptp.last_sync_local_ns) /

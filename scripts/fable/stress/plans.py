@@ -2,7 +2,7 @@
 drive.js; SNAP/JOURNAL/LOAD are handled by run.py.  $DEV = device under test."""
 import os, random, subprocess, threading, time, urllib.request
 
-MAC = 'edward’s MacBook Pro'
+MAC = os.environ.get('MAC_OUTPUT', 'Edward’s MacBook Pro')
 # seek targets (s): inside the first ~150 s so any track in the list fits
 SEEKS = [95, 40, 130, 60, 110, 25, 145, 75, 50, 120,
          35, 100, 65, 140, 45, 85, 115, 30, 70, 125]
@@ -180,6 +180,9 @@ def load(spec, ip):
             elif kind == 'download':
                 urllib.request.urlopen(f'http://{ip}/api/speedtest/download?bytes=1048576', timeout=20).read()
             elif kind == 'upload':
+                guard = os.path.join(os.path.dirname(__file__), '..', 'board.sh')
+                if subprocess.run([guard, ip]).returncode:
+                    return
                 urllib.request.urlopen(urllib.request.Request(
                     f'http://{ip}/api/speedtest/upload', data=payload,
                     method='POST'), timeout=20).read()
@@ -230,6 +233,19 @@ def seekab(dev):
 
 
 PLANS['seekab'] = seekab
+
+
+def groupseek(dev):
+    """The four seektest.sh jumps, with the Mac and speaker playing together."""
+    if dev != 'esp':
+        raise ValueError('groupseek requires esp')
+    return [(0, f'group $DEV|{MAC}', 'setup'), (1, 'start 0', 'setup'),
+            *((21 + 11 * i, f'seek {s}', 'seek')
+              for i, s in enumerate((120, 60, 150, 45))),
+            (65, 'pause', 'end')]
+
+
+PLANS['groupseek'] = groupseek
 
 
 def groupstress(dev):

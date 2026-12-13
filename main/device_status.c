@@ -5,6 +5,7 @@
 #include "audio_receiver.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "audio_trace.h"
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -196,6 +197,15 @@ cJSON *device_status_build_json(void) {
   cJSON_AddNumberToObject(timing, "packets_received", diag.packets_received);
   cJSON_AddNumberToObject(timing, "packets_dropped", diag.packets_dropped);
   cJSON_AddNumberToObject(timing, "decrypt_errors", diag.decrypt_errors);
+  audio_trace_status_t trace;
+  audio_trace_status(&trace);
+  cJSON_AddNumberToObject(timing, "last_packet_age_ms", trace.packet_ms);
+  cJSON_AddNumberToObject(timing, "last_pcm_age_ms", trace.decode_ms);
+  cJSON_AddNumberToObject(timing, "dropout_count", trace.dropouts);
+  cJSON_AddNumberToObject(timing, "dropout_ms", trace.dropout_ms);
+  cJSON_AddStringToObject(timing, "dropout_cause",
+                          trace.cause ? trace.cause : "");
+  cJSON_AddNumberToObject(timing, "trace_lost", trace.lost);
   cJSON_AddItemToObject(root, "timing", timing);
 
   ptp_stats_t ps;
@@ -210,6 +220,8 @@ cJSON *device_status_build_json(void) {
   cJSON_AddNumberToObject(ptp, "outliers", ps.outlier_count);
   cJSON_AddNumberToObject(ptp, "steps", ps.step_count);
   cJSON_AddNumberToObject(ptp, "rejoins", ps.rejoin_count);
+  cJSON_AddNumberToObject(ptp, "last_sample_age_ms",
+                          (int32_t)ps.last_sample_age_ms);
   cJSON_AddNumberToObject(ptp, "last_sync_age_ms",
                           (double)(int32_t)ps.last_sync_age_ms);
   cJSON_AddNumberToObject(

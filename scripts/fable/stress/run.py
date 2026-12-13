@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Stress-test orchestrator.  Drives Music (bin/drive.js), logs the mic
-envelope (bin/mic.py), snapshots the speaker, downloads its journal.
+"""Stress-test orchestrator.  Drives Music (drive.js), logs the mic
+envelope (miclevel), snapshots the speaker, downloads its journal.
 
 usage: run.py RUN_ID DEVICE PLAN
   DEVICE: esp | tv | mac     PLAN: name in plans.py
@@ -13,9 +13,12 @@ import plans
 
 IP = '192.168.68.104'   # the ONLY board we touch; never .103
 DEV = {'esp': 'Bedroom Speakers', 'tv': 'Bedroom TV',
-       'mac': 'edward’s MacBook Pro'}
+       'mac': plans.MAC}
 HERE = os.path.dirname(os.path.abspath(__file__))
 run_id, device, plan_name = sys.argv[1:4]
+actions = plans.PLANS[plan_name](device)
+check_board = [os.path.join(HERE, '..', 'board.sh'), IP]
+subprocess.run(check_board, check=True)
 RUNS = os.environ.get('FABLE_RUNS', os.path.expanduser('~/fable-runs'))
 OUT = os.path.join(RUNS, run_id)
 os.makedirs(OUT, exist_ok=True)
@@ -47,25 +50,13 @@ def snap(label):
 
 
 clock = open(os.path.join(OUT, 'clock.tsv'), 'a')
-def clock_sync(secs=4.0):
-    """Poll uptime_s at ~20 Hz; log (t_req, t_resp, uptime_s).  The edges
-    where uptime_s ticks pin ESP uptime to Mac epoch."""
-    end = time.time() + secs
-    while time.time() < end:
-        t0, t1, b = http('/api/tasks', timeout=2)
-        if b:
-            try:
-                u = json.loads(b)['uptime_s']
-                clock.write(f'{t0:.1f}\t{t1:.1f}\t{u}\n')
-            except Exception:
-                pass
-        time.sleep(0.03)
-    # fine marks: this request logs "Seek hold mode -> 1" (1 is already the
-    # default, so it changes nothing) at the moment it is handled
+def clock_sync():
+    """Timestamp direct journal clock samples with the Mac's request window."""
     for _ in range(8):
-        t0, t1, b = http('/api/debug/seek_mode?m=1', timeout=2)
-        if b:
-            clock.write(f'{t0:.1f}\t{t1:.1f}\tMARK\n')
+        t0, t1, body = http('/api/status', timeout=3)
+        if body:
+            stamp = json.loads(body)['firmware']['log_ms']
+            clock.write(f'{t0:.1f}\t{t1:.1f}\tlog={stamp}\n')
         time.sleep(0.15)
     clock.flush()
 
@@ -84,11 +75,32 @@ def journal(tag=''):
 # ---- mic + driver
 CAPTURE = os.environ.get('CAPTURE') == '1'
 if CAPTURE:   # record the speaker's USB capture tap, DAC muted
-    http('/api/debug/capture?on=1&mute=1')
+    subprocess.run(check_board, check=True)
+    if not http('/api/debug/capture?on=1&mute=1')[2]:
+        sys.exit("Capture unavailable, check the selected firmware")
     mic = subprocess.Popen([os.path.join(HERE, 'taprec'), os.path.join(OUT, 'tap')],
                            stdout=open(os.path.join(OUT, 'mic.err'), 'w'), stderr=subprocess.STDOUT)
 else:
-    mic = subprocess.Popen([os.path.join(HERE, 'miclevel')], stdout=open(os.path.join(OUT, 'mic.env'), 'w'), stderr=open(os.path.join(OUT, 'mic.err'), 'w'))
+    levels = os.path.join(OUT, 'mic.env')
+    with open(levels, 'w') as env, open(os.path.join(OUT, 'mic.err'), 'w') as err:
+        mic = subprocess.Popen([os.path.join(HERE, 'miclevel')], stdout=env,
+                               stderr=err)
+    # Do not start Music if macOS is still waiting for microphone consent
+    # or the selected input is delivering only digital silence.
+    deadline = time.monotonic() + 30
+    try:
+        while mic.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.25)
+            with open(levels) as f:
+                if any(len(row) == 6 and float(row[1]) > -120
+                       for row in map(str.split, f)):
+                    break
+        else:
+            sys.exit('No microphone signal. Check macOS access, input and mic.err.')
+    except BaseException:
+        mic.terminate()
+        mic.wait()
+        raise
 #
 drv = subprocess.Popen(['osascript', '-l', 'JavaScript',
                         os.path.join(HERE, 'drive.js')],
@@ -125,7 +137,7 @@ time.sleep(1.5)   # let the mic's t0 settle
 bg = threading.Thread(target=background, daemon=True); bg.start()
 t_start = time.time()
 try:
-    for at, cmd, label in plans.PLANS[plan_name](device):
+    for at, cmd, label in actions:
         if cmd == 'SNAP':
             snap(label); continue
         if cmd == 'JOURNAL':
@@ -158,7 +170,10 @@ finally:
     drv.stdin.write('quit\n'); drv.stdin.flush()
     mic.terminate(); mic.wait()
     if CAPTURE:
-        subprocess.run([sys.executable, os.path.join(HERE, 'tap2env.py'), OUT])
+        subprocess.run(check_board, check=True)
+        http('/api/debug/capture?on=0&mute=0')
+        subprocess.run([os.environ.get('ANALYSIS_PYTHON', sys.executable),
+                        os.path.join(HERE, 'tap2env.py'), OUT], check=True)
     meta['end_ms'] = now_ms()
     json.dump(meta, open(os.path.join(OUT, 'meta.json'), 'w'))
     print('done', OUT)

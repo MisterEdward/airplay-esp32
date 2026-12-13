@@ -1185,6 +1185,24 @@ static esp_err_t pc_config_post_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+static esp_err_t stall_handler(httpd_req_t *req) {
+  char query[32], value[8];
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+      httpd_query_key_value(query, "ms", value, sizeof(value)) != ESP_OK ||
+      !value[0] || strspn(value, "0123456789") != strlen(value) ||
+      strtoul(value, NULL, 10) > 60000) {
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                               "ms must be 0..60000");
+  }
+  unsigned ms = (unsigned)strtoul(value, NULL, 10);
+  audio_receiver_debug_stall(ms);
+  char body[40];
+  snprintf(body, sizeof(body), "{\"stall_ms\":%u}", ms);
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  return httpd_resp_sendstr(req, body);
+}
+
 /* Diagnostic: GET /api/debug/seek_mode[?kb=N]
  * kb = audioBufferSize advertised in the next SETUP, in KiB. */
 static esp_err_t seek_mode_handler(httpd_req_t *req) {
@@ -1777,7 +1795,7 @@ esp_err_t web_server_start(uint16_t port) {
 #ifdef CONFIG_DAC_TAS58XX
   config.max_uri_handlers += 2; // dual DAC role get/post
   config.max_uri_handlers += 2; // bi-amp get/post
-  config.max_uri_handlers += 1; // debug seek mode
+  config.max_uri_handlers += 2; // debug seek mode and reader stall
 #endif
   config.max_uri_handlers += 1; // debug capture / DAC mute
   config.max_uri_handlers += 1; // debug srp
@@ -1904,6 +1922,10 @@ esp_err_t web_server_start(uint16_t port) {
   httpd_uri_t tasks_uri = {
       .uri = "/api/tasks", .method = HTTP_GET, .handler = tasks_handler};
   httpd_register_uri_handler(s_server, &tasks_uri);
+
+  httpd_uri_t stall_uri = {
+      .uri = "/api/debug/stall", .method = HTTP_GET, .handler = stall_handler};
+  httpd_register_uri_handler(s_server, &stall_uri);
 
   httpd_uri_t seek_mode_uri = {.uri = "/api/debug/seek_mode",
                                .method = HTTP_GET,

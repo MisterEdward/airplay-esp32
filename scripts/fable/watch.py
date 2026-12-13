@@ -6,6 +6,7 @@ command and changes nothing on the board; it only reads.
 
   ping.txt      one line a second per host:  epoch host rtt_ms|lost
   status.jsonl  /api/status every few seconds, with the Mac's epoch
+  timing.tsv    v2 state, packet/PCM/PTP ages and dropout counters
   journal.log   the speaker's journal, followed through /api/logs?after=
                 (the board keeps only ~190 KB, 15-20 min of playback)
 
@@ -51,12 +52,28 @@ def pinger(host, out, lock):
         stop.wait(max(0.0, 1.0 - (time.time() - t)))
 
 
+def timing_row(t, s):
+    d, p = s["timing"], s["ptp"]
+    return (round(t, 3), s["firmware"]["log_ms"], d["state"], d["wait"],
+            d["buffered_blocks"], d["raw_err_us"], d["conceal_events"],
+            d["last_packet_age_ms"], d["last_pcm_age_ms"], p["last_sample_age_ms"],
+            d["dropout_count"], d["dropout_ms"], d["dropout_cause"], d["trace_lost"])
+
+
 def status(out, period):
+    timing = open(os.path.join(os.path.dirname(out.name), "timing.tsv"), "a")
+    if timing.tell() == 0:
+        print("epoch log_ms state wait buffered raw_us holes packet_ms pcm_ms "
+              "ptp_ms dropouts dropout_ms cause lost".replace(" ", "\t"),
+              file=timing, flush=True)
     while not stop.is_set():
         t = time.time()
         try:
             body, _ = get("/api/status")
-            line = json.dumps({"t": round(t, 2), "s": json.loads(body)},
+            s = json.loads(body)
+            if "dropout_count" in s["timing"]:
+                print(*timing_row(t, s), sep="\t", file=timing, flush=True)
+            line = json.dumps({"t": round(t, 2), "s": s},
                               separators=(",", ":"))
         except Exception as e:  # the board may be mid-OTA or off the air
             line = json.dumps({"t": round(t, 2), "error": str(e)[:80]})
@@ -66,28 +83,34 @@ def status(out, period):
 
 
 def journal(out):
-    cursor, boot = None, None
+    cursor, boot, tail = None, None, b""
     while not stop.is_set():
         try:
             # First call: a cursor past the end is reset to the oldest byte.
             body, h = get(f"/api/logs?after={cursor if cursor else 0}")
             if boot and h["X-Log-Boot"] != boot:
                 out.write(f"# watch: board rebooted, new boot {h['X-Log-Boot']}\n")
-                cursor = 0
+                cursor, tail = 0, b""
                 boot = h["X-Log-Boot"]
                 continue
             boot = h["X-Log-Boot"]
             missed = int(h.get("X-Log-Missed", "0"))
             if missed:
+                tail = b""
                 out.write(f"# watch: {missed} bytes overwritten before pull\n")
             cursor = int(h["X-Log-Cursor"])
+            more = len(body) >= 8192
+            body, tail = tail + body, b""
+            if more and not body.endswith(b"\n"):
+                split = body.rfind(b"\n") + 1
+                body, tail = body[:split], body[split:]
             if body:
                 out.write(f"# watch: pulled at epoch {time.time():.2f}\n")
                 out.write(ANSI.sub("", body.decode("utf-8", "replace")))
                 if not body.endswith(b"\n"):
                     out.write("\n")
                 out.flush()
-            if len(body) >= 8192:
+            if more:
                 continue  # more waiting
         except Exception as e:
             out.write(f"# watch: pull failed at {time.time():.2f}: {e}\n")
@@ -102,6 +125,8 @@ def main():
     ap.add_argument("--status-s", type=float, default=5.0)
     a = ap.parse_args()
 
+    if IP != "192.168.68.104" or "192.168.68.103" in a.also:
+        sys.exit("Unexpected monitoring target")
     info = json.loads(get("/api/system/info")[0])["info"]
     if info["mac"].upper() != MAC:
         sys.exit(f"{IP} is {info['mac']}, not the speaker ({MAC}): not watching")

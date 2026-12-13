@@ -22,6 +22,13 @@ fi
 $CC $FLAGS -D_DEFAULT_SOURCE -Wno-unused-function -Wno-unused-parameter -I tests/host/fakes_ptp -I main/network \
   tests/host/test_ptp.c -o "$out/test_ptp"
 "$out/test_ptp"
+# Engine v2 event snapshots with a fake monotonic clock.
+mkdir "$out/freertos"
+touch "$out/freertos/portmacro.h" "$out/freertos/semphr.h"
+$CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/network -I main/audio \
+  tests/host/test_trace.c main/audio/audio_clock_map.c -o "$out/test_trace"
+"$out/test_trace"
+python3 -B tests/host/test_fable.py
 # Engine v2 scheduler (from upstream, with its own harness).
 python3 tests/audio_scheduler/run.py
 # SRP pair-setup: needs the software mbedtls bignum from the IDF tree.

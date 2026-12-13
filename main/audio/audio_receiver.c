@@ -9,6 +9,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "audio_trace.h"
 #include "esp_timer.h"
 
 #include "audio_buffer.h"
@@ -182,7 +183,8 @@ static void audio_receiver_reset_engine_v2(void) {
     return;
   }
   audio_decode_worker_discard_pending(receiver.decode_worker);
-  (void)audio_engine_v2_begin_epoch(&receiver.engine_v2, esp_timer_get_time());
+  audio_trace_epoch(
+      audio_engine_v2_begin_epoch(&receiver.engine_v2, esp_timer_get_time()));
   // aac_diag_rtp_valid stays set: the first frame of the new epoch then
   // differs from the last one decoded in epoch, which primes the decoder
   // (audio_stream_decode_encoded_packet()). The AAC decoder is not reset by
@@ -533,6 +535,7 @@ void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
     ptp_clock_set_master_clock_id(clock_id);
   }
 
+  audio_trace_anchor();
   audio_timing_set_anchor(&receiver.timing, &receiver.stream->format, clock_id,
                           network_time_ns, rtp_time);
 
@@ -613,6 +616,7 @@ void audio_receiver_set_playing(bool playing) {
     audio_engine_v2_set_playing(&receiver.engine_v2, playing);
   }
   if (!playing) {
+    audio_trace_pause();
     receiver.blocks_read_in_sequence = 0;
   }
 }
@@ -836,11 +840,23 @@ size_t audio_receiver_read(int16_t *buffer, size_t samples) {
     audio_receiver_arm_engine_v2_anchor();
     // The scheduler works in the sender's clock domain: network = local +
     // offset.
-    const int64_t playout_network_ns =
-        audio_output_get_next_playout_time_ns(esp_timer_get_time()) +
-        audio_receiver_network_offset_ns(NULL);
-    return audio_engine_v2_render(&receiver.engine_v2, playout_network_ns,
-                                  buffer, samples);
+    audio_engine_v2_t *e = &receiver.engine_v2;
+    uint32_t epoch = e->scheduler.epoch;
+    uint64_t before = e->concealed_samples;
+    bool locked;
+    const int64_t local_ns =
+        audio_output_get_next_playout_time_ns(esp_timer_get_time());
+    const int64_t network_ns =
+        local_ns + audio_receiver_network_offset_ns(&locked);
+    const char *domain = !locked                              ? "unlocked"
+                         : receiver.engine_v2_anchor_uses_ptp ? "ptp"
+                                                              : "ntp";
+    size_t n = audio_engine_v2_render(e, network_ns, domain, buffer, samples);
+    audio_trace_render(e, epoch, local_ns, network_ns,
+                       receiver.engine_v2_anchor_uses_ptp, locked,
+                       receiver.seek_backlog_dropped, buffer, n,
+                       (size_t)(e->concealed_samples - before));
+    return n;
   }
 
   return 0;
@@ -939,6 +955,7 @@ void audio_receiver_pause(void) {
   if (receiver.engine_v2_ready) {
     audio_engine_v2_set_playing(&receiver.engine_v2, false);
   }
+  audio_trace_pause();
   receiver.blocks_read_in_sequence = 0;
 }
 

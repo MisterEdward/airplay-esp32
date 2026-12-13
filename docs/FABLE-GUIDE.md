@@ -27,12 +27,9 @@ Most of §3, §4, §5 and §7 describes the **old** engine, kept as tag
 them for what the senders do and why; check every mechanism against v2
 before relying on it.  What engine v2 does not have, to re-check one by one:
 
-- The measurements: the `Playout:`, `Acquired:`, `Seek trace` lines, the
-  `rx` monitor in `/api/status` and `/api/debug/stall` are gone.  These
-  parse them and need porting: `scripts/fable/seeksummary.py`,
-  `stress/analyze.py`, `stress/playout.py`, `stress/report_content.js`,
-  `sstart.py`, `stalltest.sh`, `watch.py`.  Until then sync and seek
-  cannot be measured the §5 way.
+- A1 restores measurements on the diagnostics branch, see §5 for the
+  v2 schema. The original November image lacks these events and the stall
+  endpoint. Check for `timing.dropout_count` before a new run.
 - A data socket that goes quiet while playing: the old engine waited
   forever, because closing it was measured to kill the session for good
   (the sender does not reopen); v2 closes it after 30 s.
@@ -312,25 +309,29 @@ unchanged.  That is deliberate: those are what make 55cfa44's sync instant.
 
 ## 5. How to measure (do this, not theories)
 
-**Be your own sender.**  The Mac's Music app is scriptable, including
-AirPlay device selection, so you can reproduce without Edward:
+**Before a run**, check `arp -n 192.168.68.104` against
+`a4:cb:8f:f8:2f:14`. Run `scripts/fable/board.sh` before any write.
+Wait at least ten minutes after boot and check `ping -c 20 192.168.68.104`.
+Keep the journal immediately after each test. The next OTA clears it.
+
+**Mac Music** can select a multiroom group and seek without a microphone.
+The scripts use the first track of “Replay All Time” and leave volume alone.
 
 ```bash
-osascript -e 'tell application "Music" to get name of every AirPlay device'
+export MAC_OUTPUT="Edward’s MacBook Pro"
 scripts/fable/seektest.sh mytag          # 4 seeks, 11 s apart
-scripts/fable/seektest.sh mytag rapid    # pairs of seeks 3 s apart
+scripts/fable/seektest.sh myrapid rapid  # pairs 3 s apart
 python3 scripts/fable/seeksummary.py /tmp/fable-tests/mytag.log
+/usr/bin/python3 scripts/fable/sstart.py mystart 6
+scripts/fable/stalltest.sh mystall 3000 15000
 ```
 
-`seektest.sh` also records the Mac's Send-Q (`sendq-mytag.txt`); healthy is
-0 throughout.  The iPhone is the final test; ask Edward for it and send a
-push notification when you need him.
-
-**Runtime A/B without reflashing:**
-`GET /api/debug/seek_mode?m=0|1&kb=N`.  `m=0` drops every pre-anchor
-packet (the old b198d85 behaviour), `m=1` holds (default).  `kb` is the
-advertised `audioBufferSize`; it applies from the next SETUP (deselect and
-reselect the speaker).  Knobs reset to the defaults on reboot.
+`seektest.sh` saves the full journal and a slice for this run, plus the
+Mac's Send-Q (`sendq-mytag.txt`). A sustained backlog before a flush can
+delay the first packet of the new position. In v2 the only supported
+`/api/debug/seek_mode` parameter is `kb` for the next SETUP. The v1
+hold/drop switch is gone. Confirm alignment by ear with an iPhone sending
+to Bedroom Speakers and the Mac together.
 
 **Raw pipe:** `curl -X POST --data-binary @1mb.bin http://192.168.68.104/api/speedtest/upload -w '%{speed_upload}'`.
 
@@ -343,18 +344,23 @@ AirPlayXPCHelper (debug lines are not persisted, stream them live).
 Plugging the board into the Mac once left it in ROM download mode
 (303a:1001, `boot:0x0`): press RESET.
 
-**Dropouts (2026-11-10):** the journal holds only 15-20 min of playback, so
-keep it while someone listens: `python3 scripts/fable/watch.py --also PHONE_IP`
-follows the journal (`/api/logs?after=`), polls `/api/status` and pings the
-speaker and the sender, all with the Mac's clock, into `$FABLE_RUNS/watch-*`.
-`/api/status` has an `rx` object (packet/byte age, reader and decoder state,
-free/ready slots, the data connection's TCP window as lwIP announces it,
-episode counters).  `GET /api/debug/stall?ms=N` (max 30000, 0 cancels) makes
-the buffered reader stop reading: `scripts/fable/stalltest.sh TAG 30000`
-plays from Music, stalls, and keeps everything.  The stall starts when the
-reader's next packet arrives (it may sit in `recv()` for seconds while the
-sender idles), and only dries the ring if it outlasts the lead: 7 s of PCM
-plus up to 16 s of compressed audio from a Mac.
+**Dropouts.** `/usr/bin/python3 scripts/fable/watch.py --also PHONE_IP` keeps the
+journal, ping, status snapshots and a compact `timing.tsv` under
+`$FABLE_RUNS/watch-*`. In `/api/status`, `timing.last_packet_age_ms` is
+time since a complete audio packet, `timing.last_pcm_age_ms` is time since
+a PCM publication and `ptp.last_sample_age_ms` is time since an offset
+measurement (including outliers). Missing ages are -1. `timing.dropout_count`
+and `timing.dropout_ms` span this boot and include the open event, if any.
+`timing.dropout_cause` is empty after recovery. Check `timing.trace_lost`
+before trusting a count of journal lines.
+
+`GET /api/debug/stall?ms=N` stops buffered reads for 0–60000 ms (0 cancels).
+It starts before the next recv, possibly after the current recv returns.
+Use the logged start and end. The TCP connection can still receive bytes
+until its window fills. This does **not** make a blocking recv time out.
+A stall only becomes a dropout once the PCM timeline (192 AAC blocks, about
+4.46 s) and the compressed queue run out. Try a longer stall if needed.
+The diagnostic never closes the socket or sends a pause/play command.
 
 **The Mac as a receiver logs its own sync (2026-11-10).**  When the iPhone
 plays to the Mac and the speaker, the Mac's AirPlay receiver (process
@@ -363,7 +369,7 @@ afterwards) logs `New anchor data: net … media … wall …` for every anchor,
 once a second `Network Time … SynchronizerTime …`, and
 `Drift from remote timebase exceeded by X secs` once it is more than 15 ms
 off.  `media` is rtp/44100, so it compares directly with the speaker's
-`Anchor:` and `Playout: … rtp=` lines (map the journal to wall time with
+`Anchor set:` and `acquire: … rtp=` lines (map the journal to wall time with
 `firmware.log_ms` in watch.py's status.jsonl).  In a 35-minute session the
 Mac drifted steadily to -49 ms (about 1.4 ms a minute, never corrected until
 the next anchor) while the speaker stayed within +0.8..+2.5 ms of the same
@@ -372,31 +378,30 @@ anchor.  Check this before blaming the speaker for an echo in a group.
 **Speaker response:** `scripts/fable/measure/` (README there) measures at the
 listening position with the MacBook mic and fits filters for `/peq`.
 
-**Log lines that matter** (tags `audio_buf`, `audio_recv`, `audio_time`,
-`rtsp_handlers`):
+**Log lines that matter** (engine v2, A1)
 
-| Line | Healthy |
+| Line | Interpretation |
 |---|---|
-| `FLUSHBUFFERED immediate untilSeq=… untilTS=…` | always has until |
-| `Seek: first new-position packet +N ms … before it K old packets` | N < 250, K ≈ 0 |
-| `Seek trace: anchor +N ms after flush, mode=1 …` | N 150-700 |
-| `Anchor: … lead=-L ms domain=ptp` | small negative L, **domain=ptp** |
-| `Acquired: … err=E us silence=… dropped=D … start=quick` | \|E\| < 100, D = 0 |
-| `Playout: err=… buffered=… gaps=G under=U` | buffered→900, G = U = 0 |
-| `SETRATEANCHORTIME slow: anchor … state+events … reply …` | never |
-| `rtsp_events: listener N took …` | never |
-| `Anchor change detected` right after a plain pause | never (that was bug 3) |
-| `PTP not locked to … local timeline latched` | never; means unsynced |
-| `Master timescale stepped by … following it` | only while/after a pause |
-| `Deferred flush done: dropped N packets of [a, b)` | N = 0 is normal |
-| `ptp_gap` in Playout, `ptp.steps` in `/api/status` | gap within ±10 ms |
-| `audio_rxmon: Ring low / Ring DRY while playing … Ring recovered` | never; one line a second while the PCM ring is below 450 frames or empty with a valid anchor |
+| `rtsp_handlers: sid=N start #k … sender … handled in …` | Per-request network/sender gap and receiver handling time up to the first anchor. |
+| `audio_v2: session: sid=… setup_ms=… ready_ms=… data_ms=… anchor_ms=… sample_ms=…` | Milestones from RTSP connect, once per connection. Data is TCP accept. Missing steps are -1. Use sstart.py for click-to-sample. |
+| `rtsp_handlers: … FLUSHBUFFERED immediate` | A new position. A deferred flush is logged only. |
+| `audio_time: Anchor set: rtp=… lead=… ptp_locked=…` | The sender may supply a past anchor. Check the domain at acquisition. |
+| `audio_v2: acquire: … at_ms=… rtp=… err_us=… domain=… buffered=…` | First scheduled sample after start, seek, resume or re-preroll. Positive error means late. Expect PTP in a group. |
+| `audio_v2: seek: … sample_ms=… sound_ms=… dropped=… trimmed=… old=…` | Immediate flush to scheduled media and first nonzero PCM. Full frames skipped and residual samples from the new PCM run, plus old backlog packets discarded. A replaced or unanswered flush has no completed seek. |
+| `audio_v2: playout: raw=… ms span=… us filt=… ms … drift=… ppm trims=… steps=… buffered=… concealed=… holes=… domain=…` | Once per second. Take the median of absolute raw errors in µs. Positive raw means early. Holes count affected blocks, concealed counts samples, both reset per epoch. |
+| `audio_buf: stall: start ms=…`, `stall: end elapsed_ms=…` | Actual reader sleep. |
+| `audio_v2: dropout: start` / `dropout: end` | One pair per continuous loss of scheduled media, including concealment. Both report PCM blocks and input ages. Duration is measured at render-block granularity (about 8 ms). Pause or flush ends an open event. |
+| `ptp_clock: ptp_jump: delta_us=… steps=…` | Applied offset change of at least 5 ms, including accepted master steps. Rejected outliers do not count. |
+| `audio_v2: START STALL:`, `PIPELINE:` | Still waiting 3 s after a valid anchor. Check ingress, decode and preroll. |
 
-Reading an `audio_rxmon` line: `reader=slot_wait` or `tcp ann=0` means we
-closed the TCP window; `ooseq>0` with `in=0 B/s` means a lost segment is
-waiting for the sender's retransmission; window open, `ooseq=0` and
-`in=0 B/s` means the sender is not sending; `ptp age` in seconds means the
-whole link is down.
+Use `at_ms` on queued events. Their log prefixes are when the broadcaster
+printed them. Sample and sound times use the existing DAC pipeline estimate.
+PCM is measured before gain, EQ and fades. A capture or listening test is
+needed for audible onset and pops. Silence in the music is not a dropout.
+The cause is a clue at the first missing block. Recent PTP jump takes
+priority, then missing PTP samples (1 s), quiet TCP/UDP (500 ms), stalled
+PCM publication (250 ms with fresh input), then underrun. Correlate with
+Send-Q and watch.py before attributing blame to a sender.
 
 ---
 

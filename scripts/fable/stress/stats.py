@@ -59,7 +59,7 @@ def main(runs, out_json=None):
             e['acq_from_flush'] = summarize([num(x.get('acq_ms')) for x in xs])
             e['err_us_abs'] = summarize([abs(num(x['err_us'])) for x in xs if num(x.get('err_us')) is not None])
             e['dropped_nonzero'] = sum(1 for x in xs if (num(x.get('dropped')) or 0) > 0)
-            e['domain_local'] = sum(1 for x in xs if x.get('acq_domain') == 'local' or x.get('domain') == 'local')
+            e['non_ptp'] = sum(1 for x in xs if x.get('acq_domain') not in ('ptp', '', None))
             e['pops'] = sum(1 for x in xs if (num(x.get('pop_max_db')) or 0) >= 25)
             e['warns'] = sorted(set(x['warn'] for x in xs if x.get('warn')))[:8]
         else:
@@ -73,7 +73,7 @@ def main(runs, out_json=None):
             a = e['acq_e2e']; extra = f" | jurnal: acq med {a['median']:.0f}"
             if e.get('rtsp'):
                 extra += f" rtsp med {e['rtsp']['median']:.0f}"
-            extra += f" drop>0:{e['dropped_nonzero']} local:{e['domain_local']}"
+            extra += f" drop>0:{e['dropped_nonzero']} non-PTP:{e['non_ptp']}"
         print(f"{dev:4} {act:22} {metric:9} {ms}  fail/unmeas {fails}/{len(xs)} pops {e['pops']}{extra}")
     if out_json:
         json.dump(res, open(out_json, 'w'), indent=1)

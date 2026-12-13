@@ -8,6 +8,7 @@
 #include "audio_stream.h"
 
 #include "esp_log.h"
+#include "audio_trace.h"
 
 #include "audio_buffer.h"
 #include "audio_decoder.h"
@@ -143,6 +144,7 @@ static bool audio_stream_push_timeline_pcm(audio_receiver_state_t *state,
     if (audio_engine_v2_push_pcm(
             &state->engine_v2, epoch, timestamp + (uint32_t)offset,
             &pcm[offset * (size_t)channels], chunk, (uint8_t)channels)) {
+      audio_trace_pcm(epoch, timestamp + (uint32_t)offset);
       pushed = true;
     }
   }
@@ -323,6 +325,7 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
     return false;
   }
 
+  audio_trace_pcm(packet->epoch, packet->rtp_timestamp);
   // The arrival was already counted by the TCP reader that enqueued it; this
   // path owns the decode side of the tally.
   state->stats.packets_decoded++;

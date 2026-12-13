@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <assert.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdint.h>
+
+int64_t fake_now_us = 1000000;
+typedef int portMUX_TYPE;
+typedef void *SemaphoreHandle_t;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(p)        ((void)(p))
+#define portEXIT_CRITICAL(p)         ((void)(p))
+#define esp_log_timestamp()          ((uint32_t)(fake_now_us / 1000))
+#include "../../main/audio/audio_trace.c"
+
+void ptp_clock_get_stats(ptp_stats_t *s) {
+  *s = (ptp_stats_t){.last_sample_age_ms = 100, .last_jump_age_ms = UINT32_MAX};
+}
+
+static audio_engine_v2_t e;
+static int16_t pcm[706];
+
+static void render(bool scheduled, size_t concealed) {
+  e.scheduler.state = scheduled ? AUDIO_SCHED_PLAYING : AUDIO_SCHED_PREROLL;
+  audio_trace_render(&e, 1, fake_now_us * 1000, fake_now_us * 1000, true, true,
+                     8, pcm, 353, concealed);
+}
+
+int main(void) {
+  e.playing = true;
+  e.scheduler.epoch = 1;
+  e.timeline.frame_samples = 1024;
+  e.format.sample_rate = 44100;
+  e.format.channels = 2;
+  audio_trace_setup(77, 800000, true);
+  audio_trace_epoch(1);
+  audio_trace_ready();
+  audio_trace_data();
+  audio_trace_seek(900000);
+  render(false, 0);
+  assert(!count);
+  audio_trace_packet();
+  audio_trace_pcm(1, UINT32_MAX - 1023);
+  audio_trace_pcm(1, 0);
+  audio_trace_pcm(2, 123); // stale worker
+  audio_trace_anchor();
+  assert(audio_clock_map_set(&e.clock_map, 44100, 50, 999984000, 0));
+  e.scheduler.cursor_rtp = 50 + 353;
+  render(true, 0);
+  assert(count == 2 && events[0].kind == ACQUIRE && events[0].err == 16);
+  assert(events[1].kind == SESSION && events[1].ms == 200);
+  fake_now_us += 8000;
+  pcm[90] = 4;
+  render(true, 0);
+  assert(count == 3 && events[2].kind == SEEK && events[2].ms == 109);
+  assert(events[2].dropped == 1 && events[2].trimmed == 50);
+  pcm[90] = 0;
+  render(true, 0); // silent recording
+  fake_now_us += 3000000;
+  render(true, 20);
+  assert(count == 4 && events[3].kind == DRY);
+  assert(!strcmp(events[3].cause, "tcp"));
+  render(false, 0); // empty -> preroll is still the same gap
+  fake_now_us += 2100000;
+  audio_trace_status_t status;
+  audio_trace_status(&status);
+  assert(status.dropouts == 1 && status.dropout_ms == 2100);
+  render(true, 0);
+  assert(count == 6 && events[4].kind == ACQUIRE && events[5].kind == WET);
+  assert(events[5].ms == 2100);
+  audio_trace_packet();
+  render(false, 0);
+  assert(!strcmp(events[6].cause, "decoder"));
+  fake_now_us += 50000;
+  audio_trace_pause();
+  render(false, 0);
+  audio_trace_epoch(2);
+  render(true, 0);
+  audio_trace_status(&status);
+  assert(count == 8 && events[7].kind == WET && status.dropout_ms == 2150);
+  assert(status.dropouts == 2 && !status.cause);
+  assert(!strcmp(audio_gap_cause(true, true, 10, 1000, 0, false), "ptp"));
+  assert(!strcmp(audio_gap_cause(true, true, 10, 0, 0, true), "ptp_jump"));
+  assert(!strcmp(audio_gap_cause(true, true, 10, 0, 0, false), "underrun"));
+  audio_trace_drain();
+  assert(!count);
+  puts("Engine v2 event tests passed");
+}

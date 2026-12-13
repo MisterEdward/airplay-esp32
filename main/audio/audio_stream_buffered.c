@@ -13,7 +13,9 @@
 #include "audio_receiver_internal.h"
 
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "esp_log.h"
+#include "audio_trace.h"
 
 #include "audio_crypto.h"
 #include "network/socket_utils.h"
@@ -28,12 +30,41 @@
 
 static const char *TAG = "audio_buf";
 
+// Only the reader sleeps. A new request replaces the old one; cancellation
+// and stream shutdown are observed within one tick, even during a long test.
+static uint32_t stall_request;
+static uint32_t stall_serial;
+
+void audio_receiver_debug_stall(uint32_t ms) {
+  uint32_t serial = __atomic_add_fetch(&stall_serial, 1, __ATOMIC_RELAXED);
+  __atomic_store_n(&stall_request, (serial << 16) | ms, __ATOMIC_RELEASE);
+}
+
+static void stall_reader(audio_stream_t *stream) {
+  uint32_t request = __atomic_load_n(&stall_request, __ATOMIC_ACQUIRE);
+  if (!(request & 0xffffU))
+    return;
+  int64_t start = esp_timer_get_time();
+  int64_t until = start + (request & 0xffffU) * 1000LL;
+  ESP_LOGI(TAG, "stall: start ms=%u", (unsigned)(request & 0xffffU));
+  while (stream->running && esp_timer_get_time() < until &&
+         __atomic_load_n(&stall_request, __ATOMIC_ACQUIRE) == request)
+    vTaskDelay(1);
+  ESP_LOGI(TAG, "stall: end elapsed_ms=%lld",
+           (long long)((esp_timer_get_time() - start) / 1000));
+  __atomic_compare_exchange_n(&stall_request, &request, 0, false,
+                              __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+}
+
 // Read exact number of bytes, but keep waiting on timeout if paused
 // Returns: positive = bytes read, 0 = connection closed, -1 = error
 static ssize_t read_exact(audio_stream_t *stream, audio_receiver_state_t *state,
                           int sock, uint8_t *buf, size_t len) {
   size_t total = 0;
   while (total < len && stream->running) {
+    stall_reader(stream);
+    if (!stream->running)
+      break;
     ssize_t n = recv(sock, buf + total, len - total, 0);
     if (n > 0) {
       total += (size_t)n;
@@ -80,6 +111,7 @@ static void buffered_audio_task(void *pvParameters) {
     }
 
     state->buffered_client_socket = client_sock;
+    audio_trace_data();
 
     struct timeval tv = {.tv_sec = 30, .tv_usec = 0};
     setsockopt(client_sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
@@ -138,6 +170,7 @@ static void buffered_audio_task(void *pvParameters) {
         break;
       }
 
+      audio_trace_packet();
       state->stats.packets_received++;
 
       uint32_t seq_no = (packet[1] << 16) | (packet[2] << 8) | packet[3];
@@ -208,6 +241,7 @@ static void buffered_audio_task(void *pvParameters) {
       }
     }
 
+    audio_receiver_debug_stall(0);
     close(client_sock);
     state->buffered_client_socket = -1;
   }
@@ -282,6 +316,7 @@ static void buffered_stop(audio_stream_t *stream) {
   }
 
   stream->running = false;
+  audio_receiver_debug_stall(0);
 
   if (state->buffered_client_socket > 0) {
     close(state->buffered_client_socket);

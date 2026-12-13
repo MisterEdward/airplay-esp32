@@ -1,6 +1,6 @@
 /* Prose and chips for the report; D is defined by the page script. */
-const n = v => v.toLocaleString('ro-RO');
-const s2 = ms => (ms / 1000).toLocaleString('ro-RO', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' s';
+const n = v => v == null ? '—' : v.toLocaleString('ro-RO');
+const s2 = ms => ms == null ? '—' : (ms / 1000).toLocaleString('ro-RO', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' s';
 
 function LEAD_TEXT(K, total, hours) {
   return `În ${n(total)} de acțiuni trimise din Music pe Mac, de la ritm normal până la 20 de comenzi pe secundă, boxa nu s-a resetat niciodată, n-a pierdut sincronizarea PTP și și-a revenit după fiecare furtună în sub o secundă. Singura cădere a venit în anduranță: Mac-ul a închis sesiunea în mijlocul unei piese, iar Music a continuat să arate „playing” fără sunet. ` +
@@ -64,21 +64,25 @@ function SOAK_STATS(S) {
   const errs = po.map(p => Math.abs(p[1]));
   const sorted = [...errs].sort((a, b) => a - b);
   const pct = q => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : null;
-  const gaps = po.length ? Math.max(...po.map(p => p[4])) : 0;
-  const under = po.length ? Math.max(...po.map(p => p[5])) : 0;
+  const gaps = (S.dropouts || []).filter(d => d.edge === 'start').length;
+  const delta = i => {
+    const v = (S.snaps || []).map(s => s[i]).filter(x => x != null);
+    return v.length >= 2 ? v[v.length - 1] - v[0] : null;
+  };
+  const under = delta(6), lost = delta(7);
   const local = po.filter(p => p[6] !== 'ptp').length;
   const heaps = (S.heap || []).map(h => h[1]);
   const blocks = (S.heap || []).map(h => h[2]);
   const ups = (S.snaps || []).map(s => s[1]).filter(v => v != null);
   let resets = 0; for (let i = 1; i < ups.length; i++) if (ups[i] < ups[i - 1]) resets++;
-  const steps = (S.snaps || []).map(s => s[4]).filter(v => v != null);
-  return {n: po.length, p50: pct(0.5), p99: pct(0.99), max: sorted[sorted.length - 1], gaps, under, local,
+  const steps = (S.jumps || []).length;
+  return {n: po.length, p50: sorted.length ? (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2 : null, p99: pct(0.99), max: sorted[sorted.length - 1], gaps, under, lost, local,
     heapMin: heaps.length ? Math.min(...heaps) : null, heapMax: heaps.length ? Math.max(...heaps) : null,
-    blockMin: blocks.length ? Math.min(...blocks) : null, resets, steps: steps.length ? Math.max(...steps) : 0};
+    blockMin: blocks.length ? Math.min(...blocks) : null, resets, steps};
 }
 function SOAK_CHIP(S) {
   const t = SOAK_STATS(S);
-  return (t.resets || t.gaps || t.under || t.local) ? ['warn', 'cu observații'] : ['good', 'stabil'];
+  return (!t.n || t.resets || t.gaps || t.under !== 0 || t.lost !== 0 || t.local) ? ['warn', 'cu observații'] : ['good', 'stabil'];
 }
 function SOAK_ITEMS(S) {
   const t = SOAK_STATS(S);
@@ -95,7 +99,8 @@ function SOAK_RENDER(root, S) {
   const title = document.getElementById('soak-title');
   if (!S) { title.textContent = 'Anduranță: în lucru'; root.innerHTML = '<p class="intro">Rularea de 90 de minute nu s-a terminat când a fost generată pagina.</p>'; return; }
   const t = SOAK_STATS(S);
-  title.textContent = '90 de minute pe fir: stabil, pe PTP tot timpul';
+  title.textContent = 'Engine v2 · playout';
+  if (!t.n) { root.textContent = 'Rularea nu conține măsurători de redare v2.'; return; }
   const po = S.playout || [];
   const W = 900, H = 220, L = 54, R = 12, T = 12, B = 30;
   const t0 = po.length ? po[0][0] : 0, t1 = po.length ? po[po.length - 1][0] : 1;
@@ -131,11 +136,12 @@ function SOAK_RENDER(root, S) {
   const kv = `<dl class="kv">
     <dt>Rânduri Playout</dt><dd>${n(t.n)}</dd>
     <dt>|err| mediană / p99 / max</dt><dd>${n(t.p50)} / ${n(t.p99)} / ${n(t.max)} µs</dd>
-    <dt>gaps / under / non-PTP</dt><dd>${t.gaps} / ${t.under} / ${t.local}</dd>
+    <dt>Întreruperi / DMA underruns / fără PTP</dt><dd>${t.gaps} / ${n(t.under)} / ${t.local}</dd>
+    <dt>Evenimente omise</dt><dd>${n(t.lost)}</dd>
     <dt>Heap intern la reconectare</dt><dd>${t.heapMin != null ? n(t.heapMin) + '–' + n(t.heapMax) + ' B în ' + (S.heap || []).length + ' sesiuni' : '—'}</dd>
-    <dt>Resetări / pași PTP</dt><dd>${t.resets} / ${t.steps}</dd>
-    <dt>Seek (n=${S.seek.n_total}, pe fir)</dt><dd>mediană ${s2(S.seek.med)}, p90 ${s2(S.seek.p90)}</dd></dl>`;
-  root.innerHTML = `<p class="intro">Eroarea de sincronizare raportată de boxă o dată pe secundă (<code>Playout: err</code>). Linia de zero este programul exact din ancora Mac-ului. Zonele roșii sunt pauzele în care Music a deconectat boxa.</p>${svg}${kv}`;
+    <dt>Resetări / salturi PTP</dt><dd>${t.resets} / ${t.steps}</dd>
+    <dt>Seek (n=${S.seek.n_total}, audio)</dt><dd>mediană ${s2(S.seek.med)}, p90 ${s2(S.seek.p90)}</dd></dl>`;
+  root.innerHTML = `<p class="intro">Eroarea de sincronizare raportată de boxă o dată pe secundă (<code>audio_v2: playout: raw</code>). Linia de zero este programul exact din ancora Mac-ului. Zonele roșii sunt pauzele în care Music a deconectat boxa.</p>${svg}${kv}`;
 }
 
 const BUGS = [
@@ -200,4 +206,25 @@ const RAW = [
   ['Harness', '<span class="path">bin/run.py, plans.py, drive.js, miclevel.swift, analyze.py, stats.py</span>'],
   ['Audio', 'nu s-a păstrat nicio înregistrare, doar nivelul la 10 ms'],
 ];
-const STAGES = STAGES_FN();
+const STAGES = D.soak?.engine === 2 ? [] : STAGES_FN();
+
+// The September narrative belongs to the v1 campaign. Render a v2 run
+// from its measurements alone, even if the historical TV runs are absent.
+function renderV2(S) {
+  document.querySelectorAll('section:not(#anduranta):not(#latenta), footer, .meta').forEach(e => e.remove());
+  if (!D.compare.some(c => c.esp.n_total || c.tv.n_total))
+    document.getElementById('latenta').hidden = true;
+  document.querySelector('.top .eyebrow').textContent = 'Bedroom Speakers · AirPlay 2';
+  document.querySelector('h1').textContent = 'Fable · Engine v2';
+  document.querySelector('#anduranta .eyebrow').textContent = 'Mac Music';
+  const times = S.seeks.map(e => Number(e.sound_ms)).sort((a, b) => a - b);
+  const mid = Math.floor(times.length / 2);
+  const pcm = times.length ? s2((times[mid] + times[(times.length - 1) >> 1]) / 2) : '—';
+  const ends = S.dropouts.filter(d => d.edge === 'end');
+  const duration = ends.reduce((v, d) => v + Number(d.duration_ms), 0);
+  const causes = [...new Set(ends.map(d => d.cause))].join(', ');
+  document.getElementById('lead').textContent =
+    `Întreruperi încheiate în jurnal — ${ends.length}, în total ${duration} ms` +
+    (causes ? ` (${causes})` : '') + `. De la FLUSH la primul PCM nenul — mediană ${pcm} din ${times.length} seek-uri.`;
+  SOAK_RENDER(document.getElementById('soak'), S);
+}

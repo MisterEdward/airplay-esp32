@@ -138,6 +138,9 @@ void audio_receiver_flush(void);
  */
 void audio_receiver_seek_flush(void);
 
+// Pause buffered TCP reads for up to 60 s. Zero cancels.
+void audio_receiver_debug_stall(uint32_t ms);
+
 /**
  * Flush for a plain RTSP FLUSH.  On the realtime stream only audio from
  * before the flush point is stale, so packets arriving after it are kept

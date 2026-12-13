@@ -4,18 +4,19 @@
 # FROZEN:  Music "playing", position unchanged for 45 s -> relaunch Music.
 # Also logs one ping per 2 s.  usage: guard.sh RUN_ID
 RUN=$1; D=${FABLE_RUNS:-$HOME/fable-runs}/$RUN; LOG=$D/guard.log; PING=$D/ping.txt
-IP=192.168.68.104; MAC='edward’s MacBook Pro'; SPK='Bedroom Speakers'
+IP=192.168.68.104; MAC=${MAC_OUTPUT:-Edward’s MacBook Pro}; SPK='Bedroom Speakers'
 ph=0; fr=0; lastpos=""
 reselect() {
+  "${0:A:h}/../board.sh" "$IP" || exit 1
   osascript -e "tell application \"Music\" to set selected of AirPlay device \"$MAC\" to true" \
             -e "tell application \"Music\" to set selected of AirPlay device \"$SPK\" to false" 2>/dev/null
   sleep 3
   osascript -e "tell application \"Music\" to set selected of AirPlay device \"$SPK\" to true" \
             -e "tell application \"Music\" to set selected of AirPlay device \"$MAC\" to false" 2>/dev/null
 }
-( while pgrep -f "bin/run.py $RUN " >/dev/null; do r=$(ping -c 1 -t 2 $IP 2>/dev/null | grep -oE 'time=[0-9.]+' | cut -d= -f2); echo "$(date +%s) ${r:-lost}"; sleep 2; done ) > $PING &
+( while pgrep -f "run.py $RUN " >/dev/null; do r=$(ping -c 1 -t 2 $IP 2>/dev/null | grep -oE 'time=[0-9.]+' | cut -d= -f2); echo "$(date +%s) ${r:-lost}"; sleep 2; done ) > $PING &
 sleep 40
-while pgrep -f "bin/run.py $RUN " >/dev/null; do
+while pgrep -f "run.py $RUN " >/dev/null; do
   st=$(osascript -e 'tell application "Music" to get player state' 2>/dev/null)
   pos=$(osascript -e 'tell application "Music" to get player position' 2>/dev/null | cut -d. -f1)
   c=$(curl -s -m4 http://$IP/api/status | python3 -c 'import json,sys;print(json.load(sys.stdin)["airplay"].get("connected"))' 2>/dev/null)

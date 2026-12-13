@@ -468,8 +468,8 @@ bool audio_engine_v2_push_pcm_wait(audio_engine_v2_t *engine, uint32_t epoch,
 }
 
 size_t audio_engine_v2_render(audio_engine_v2_t *engine,
-                              int64_t output_network_ns, int16_t *out,
-                              size_t samples) {
+                              int64_t output_network_ns, const char *domain,
+                              int16_t *out, size_t samples) {
   if (!engine || !engine->initialized || !out || samples == 0U) {
     return 0;
   }
@@ -555,14 +555,15 @@ size_t audio_engine_v2_render(audio_engine_v2_t *engine,
              " us filt=%s%" PRIu32 ".%03" PRIu32 " ms (%" PRId32
              " smp) drift=%" PRId32 " ppm trims=%" PRIu32 "/s (%" PRIu32
              ") steps=%" PRIu32 " buffered=%u concealed=%" PRIu64
-             " holes=%" PRIu64 " (+%" PRIu64 ")",
+             " holes=%" PRIu64 " (+%" PRIu64 ") domain=%s",
              raw_us < 0 ? "-" : "", raw_abs_us / 1000U, raw_abs_us % 1000U,
              span_us, filtered_us < 0 ? "-" : "", filtered_abs_us / 1000U,
              filtered_abs_us % 1000U, filtered_samples,
              engine->scheduler.estimated_drift_ppm, new_trims,
              engine->scheduler.drift_servo_trims, engine->scheduler.drift_steps,
              (unsigned)audio_timeline_count(&engine->timeline),
-             engine->concealed_samples, engine->conceal_events, new_conceals);
+             engine->concealed_samples, engine->conceal_events, new_conceals,
+             domain);
   }
   return produced;
 }

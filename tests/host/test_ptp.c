@@ -60,11 +60,19 @@ static void announce(uint64_t source, uint64_t gm) {
 int main(void) {
   // 1. Lock, then an 11.37 s step (the 2026-09-23 incident): followed.
   reset();
+  ptp_stats_t stats;
+  ptp_clock_get_stats(&stats);
+  assert(stats.last_sample_age_ms == UINT32_MAX);
   feed(40, TRUE_OFFSET, wifi_delay);
+  ptp_clock_get_stats(&stats);
+  assert(stats.last_sample_age_ms == 0 && stats.last_jump_age_ms == UINT32_MAX);
   assert(ptp.locked);
   int64_t stepped = TRUE_OFFSET - 11371810000LL;
   feed(20, stepped, wifi_delay);
   assert(ptp.step_count == 1);
+  fake_now_us += 75000;
+  ptp_clock_get_stats(&stats);
+  assert(stats.last_sample_age_ms == 75 && stats.last_jump_age_ms < 1500);
   int64_t err = ptp.filtered_offset_ns - (stepped - 2000000LL);
   assert(llabs(err) < 10000000LL);
   assert(ptp.locked);

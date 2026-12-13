@@ -2,10 +2,10 @@
 """Per-action latencies from the mic envelope (end-to-end, any device) and
 the speaker journal (ESP32 internals).
 usage: analyze.py RUN_DIR [...]   -> RUN_DIR/results.tsv + summary on stdout"""
-import csv, glob, json, os, re, sys
+import csv, json, os, re, sys
+from journal import fields, load_journal
 import numpy as np
 
-ANSI = re.compile(r'\x1b\[[0-9;]*m')
 GAP_KINDS = ('seek', 'next', 'prev', 'play', 'session-start', 'rc-start',
              'warm', 'seek3', 'seek2', 'seek1', 'next-burst', 'toggle-play',
              'next-then-seek', 'seek-after-next', 'seek-storm', 'np-storm',
@@ -13,73 +13,24 @@ GAP_KINDS = ('seek', 'next', 'prev', 'play', 'session-start', 'rc-start',
 STOP_KINDS = ('pause', 'session-stop', 'rc-stop', 'toggle-pause', 'end')
 
 
-def load_journal(run):
-    seen, ev = set(), []
-    for f in sorted(glob.glob(os.path.join(run, 'journal-*.log'))):
-        for line in open(f, errors='replace'):
-            line = ANSI.sub('', line).rstrip()
-            m = re.match(r'[IWE] \((\d+)\) (\S+): (.*)', line)
-            if not m or line in seen:
+def clock_map(run):
+    """Choose the shortest RTT per polling burst and interpolate clock drift."""
+    bursts = []
+    with open(os.path.join(run, 'clock.tsv')) as f:
+        for line in f:
+            a, b, stamp = line.strip().split('\t')
+            if not stamp.startswith('log='):
                 continue
-            seen.add(line)
-            ev.append((int(m.group(1)), m.group(2), m.group(3), line[0]))
-    ev.sort(key=lambda e: e[0])
-    return ev
-
-
-def clock_map(run, ev=None):
-    """epoch_ms = log_ms + b.  Coarse b from the uptime_s tick edges, fine b
-    from the "Seek hold mode" marks (request midpoint vs its log line)."""
-    raw = [l.rstrip('\n').split('\t') for l in open(os.path.join(run, 'clock.tsv'))]
-    marks = [(float(a), float(b)) for a, b, c in raw if c == 'MARK']
-    rows = [(float(a), float(b), float(c)) for a, b, c in raw if c != 'MARK']
-    coarse = clock_edges(rows)
-    if coarse is None:
+            t0, t1, log = float(a), float(b), int(stamp[4:])
+            if bursts and log < bursts[-1][-1][1]:
+                raise ValueError('Board clock restarted, split the run by boot')
+            if not bursts or log - bursts[-1][-1][1] > 5000:
+                bursts.append([])
+            bursts[-1].append((t1 - t0, log, (t0 + t1) / 2 - log))
+    if not bursts:
         return None
-    logs = sorted(u for u, tag, msg, lvl in (ev or []) if 'Seek hold mode -> 1' in msg)
-    def clusters(xs):
-        out = []
-        for x in xs:
-            if out and x - out[-1][-1] < 5000:
-                out[-1].append(x)
-            else:
-                out.append([x])
-        return out
-    mids = clusters(sorted((a + b) / 2 for a, b in marks))
-    offs = []
-    for mc in mids:
-        # the log cluster whose coarse time is nearest this mark cluster
-        lcs = [lc for lc in clusters(logs) if len(lc) == len(mc)]
-        if not lcs:
-            continue
-        lc = min(lcs, key=lambda lc: abs(coarse(lc[0]) - mc[0]))
-        if abs(coarse(lc[0]) - mc[0]) > 5000:
-            continue
-        offs += [m - u for m, u in zip(mc, lc)]
-    if len(offs) >= 3:
-        off = float(np.median(offs))
-        print(f'  clock: fine offset from {len(offs)} marks, spread '
-              f'{np.ptp(offs):.0f} ms; coarse-fine = {coarse(0) - off:.0f} ms')
-        return lambda up: up + off
-    return coarse
-
-
-def clock_edges(rows):
-    pts = []
-    for p, c in zip(rows, rows[1:]):
-        if c[2] == p[2] + 1 and c[0] - p[1] < 200:
-            # tick happened between the previous response and this request
-            # (roughly); use the midpoints of both polls
-            e = ((p[0] + p[1]) / 2 + (c[0] + c[1]) / 2) / 2
-            pts.append((c[2] * 1000.0, e))
-    pts = np.array(pts)
-    if len(pts) == 0:
-        return None
-    if np.ptp(pts[:, 0]) > 60000:
-        a, b = np.polyfit(pts[:, 0], pts[:, 1], 1)
-    else:
-        a, b = 1.0, float(np.median(pts[:, 1] - pts[:, 0]))
-    return lambda up: a * up + b
+    _, stamps, offsets = zip(*(min(b) for b in bursts))
+    return lambda up: up + float(np.interp(up, stamps, offsets))
 
 
 HF = None   # (t, hfpeak) of the current run, for the pop detector
@@ -146,7 +97,7 @@ def analyse(run):
     floor, music = LEVELS
     on, off = floor + 0.5 * (music - floor), floor + 0.3 * (music - floor)
     ev = load_journal(run) if meta['device'] == 'esp' else []
-    to_ep = clock_map(run, ev) if ev else None
+    to_ep = clock_map(run) if ev else None
     evt = [(to_ep(u), tag, msg, lvl) for u, tag, msg, lvl in ev] if to_ep else []
     rows = []
     for k, (t0, t1, label, cmd, res) in enumerate(acts):
@@ -192,6 +143,8 @@ def analyse(run):
 
 
 def journal_metrics(r, t0, nxt, evt):
+    r['dropouts'] = sum(tag == 'audio_v2' and msg.startswith('dropout: start')
+                        for at, tag, msg, _ in evt if t0 <= at < nxt)
     lo, hi = t0 - 150, min(nxt - 150, t0 + 9000)
     win = [e for e in evt if lo <= e[0] < hi]
     first = lambda pat, after=lo: next((e for e in win if e[0] >= after and re.search(pat, e[2])), None)
@@ -212,11 +165,11 @@ def journal_metrics(r, t0, nxt, evt):
     elif cmd == 'play':
         trig = first(r'rate=1\.0 -> PLAY')
     elif cmd.startswith('only') and r['label'].endswith('start'):
-        trig = first(r'New client connected|SETUP: has_streams=0')
+        trig = first(r'sid=\d+ connected from|SETUP: has_streams=0')
     elif cmd.startswith('only'):
         trig = first(r'TEARDOWN')
     elif cmd.startswith('dvol'):
-        trig = first(r'rtsp_conn: sid=\d+ volume')
+        trig = first(r'sid=\d+ volume')
     if not trig:
         r['j'] = 'none'
         return
@@ -226,22 +179,22 @@ def journal_metrics(r, t0, nxt, evt):
     base = imm or trig
     if imm:
         r['imm_ms'] = round(imm[0] - t0)
-    anc = first(r'^Anchor:', base[0])
-    acq = first(r'^Acquired:', base[0])
+    anc = first(r'^Anchor set:', base[0])
+    acq = first(r'^acquire:', base[0])
     if anc:
         r['anchor_ms'] = round(anc[0] - base[0])
-        m = re.search(r'domain=(\w+)', anc[2]); r['domain'] = m.group(1)
+        r['anchor_locked'] = fields(anc[2]).get('ptp_locked')
     if acq:
-        r['acq_ms'] = round(acq[0] - base[0])
-        r['acq_e2e_ms'] = round(acq[0] - t0)
-        for key, pat in (('err_us', r'err=([-\d]+) us'), ('dropped', r'dropped=(\d+)'),
-                         ('trimmed', r'trimmed=(\d+)')):
-            m = re.search(pat, acq[2]); r[key] = int(m.group(1)) if m else None
-        m = re.search(r'domain=(\w+)', acq[2]); r['acq_domain'] = m.group(1) if m else ''
-        r['start'] = (re.search(r'start=(\w+)', acq[2]) or re.search(r'(re-acquire)', acq[2]) or [None, ''])[1]
-    old = first(r'before it (\d+) old packets', base[0])
-    if old:
-        r['old_pkts'] = int(re.search(r'before it (\d+) old', old[2]).group(1))
+        v = fields(acq[2])
+        r.update(acq_ms=round(acq[0] - base[0]), acq_e2e_ms=round(acq[0] - t0),
+                 err_us=int(v['err_us']), acq_domain=v['domain'],
+                 epoch=v['epoch'])
+        seek = first(r'^seek: .*epoch=' + v['epoch'] + r'\b', acq[0])
+        if seek and imm:
+            v = fields(seek[2])
+            r.update(dropped=int(v['dropped']), trimmed=int(v['trimmed']),
+                     old_pkts=int(v['old']), seek_pcm_ms=int(v['sound_ms']),
+                     acq_ms=int(v['sample_ms']))
     bad = [e for e in win if e[0] >= trig[0] and (e[3] in 'WE') and
            not re.search(r'AAC decode error|Failed to decode aac|decoder reset OK', e[2])]
     if bad:
@@ -250,7 +203,7 @@ def journal_metrics(r, t0, nxt, evt):
 
 COLS = ['run', 'device', 'label', 'cmd', 't0', 'ae_ms', 'next_ms', 'cut_ms', 'sound_ms', 'gap_ms',
         'stop_ms', 'vol_step_db', 'vol_ms', 'flush', 'first_rtsp', 'rtsp_ms', 'imm_ms', 'anchor_ms', 'acq_ms', 'acq_e2e_ms',
-        'err_us', 'dropped', 'trimmed', 'domain', 'acq_domain', 'start', 'old_pkts', 'pop_max_db', 'pops', 'j', 'warn', 'res']
+        'err_us', 'dropped', 'trimmed', 'anchor_locked', 'acq_domain', 'epoch', 'seek_pcm_ms', 'dropouts', 'old_pkts', 'pop_max_db', 'pops', 'j', 'warn', 'res']
 
 if __name__ == '__main__':
     for run in sys.argv[1:]:

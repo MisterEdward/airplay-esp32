@@ -4,13 +4,13 @@ works with the volume at zero.
 
 Music on the Mac plays to the Mac's own output; N times the speaker is
 selected alone (a new AirPlay session), left to play, and deselected.  The
-journal lines of each session give, from the RTSP connection:
+journal lines of each session give, from the RTSP connection, using the v2 session event:
 
   setup   "SETUP: Stream setup" -> "stream ready"   (our work before the reply)
-  data    "stream ready" -> "Buffered data connection"
+  data    "stream ready" -> buffered TCP accept
   anchor  connection -> first anchor
-  sound   connection -> "Acquired" (first sample on its schedule)
-  click   the Mac's select call -> "Acquired", in the Mac's clock
+  sample  connection -> first scheduled sample
+  click   the Mac's select call -> first scheduled sample, in the Mac's clock
   stop    first TEARDOWN -> "sid=N closed" (the RTSP client's cleanup is done)
 
 usage: sstart.py TAG [CYCLES] [--analyze]
@@ -41,7 +41,7 @@ def get(path, timeout=8):
 
 def osa(script):
     return subprocess.run(["osascript", "-e", script], capture_output=True,
-                          text=True).stdout.strip()
+                          text=True, check=True).stdout.strip()
 
 
 def only(name):
@@ -85,10 +85,13 @@ def clock_offset():
         off = (t0 + t1) / 2 - s["firmware"]["log_ms"] / 1000
         if best is None or t1 - t0 < best[0]:
             best = (t1 - t0, off)
+    print(f"clock sample RTT={best[0] * 1000:.1f} ms")
     return best[1]
 
 
 def drive(d, cycles):
+    subprocess.run([os.path.join(os.path.dirname(__file__), "board.sh"), IP],
+                   check=True)
     info = json.loads(get("/api/system/info")[0])["info"]
     if info["mac"].upper() != MAC:
         sys.exit(f"{IP} is {info['mac']}, not the speaker")
@@ -101,19 +104,24 @@ def drive(d, cycles):
     only(MAC_OUTPUT)
     osa('tell application "Music" to play (track 1 of playlist '
         '"Replay All Time")')
-    time.sleep(8)
-    cursor = journal_end()
-    marks.write(f"offset {clock_offset():.3f}\n")
-    for i in range(cycles):
-        mark("start", *only(SPEAKER))
-        time.sleep(PLAY_S)
-        mark("stop", *only(MAC_OUTPUT))
-        time.sleep(IDLE_S)
-    osa('tell application "Music" to pause')
-    time.sleep(2)
-    marks.write(f"offset {clock_offset():.3f}\n")
-    marks.close()
-    open(os.path.join(d, "journal.log"), "w").write(journal_from(cursor))
+    cursor = None
+    try:
+        time.sleep(8)
+        cursor = journal_end()
+        marks.write(f"offset {clock_offset():.3f}\n")
+        for _ in range(cycles):
+            mark("start", *only(SPEAKER))
+            time.sleep(PLAY_S)
+            mark("stop", *only(MAC_OUTPUT))
+            time.sleep(IDLE_S)
+    finally:
+        osa('tell application "Music" to pause')
+        time.sleep(2)
+        if cursor is not None:
+            with open(os.path.join(d, "journal.log"), "w") as f:
+                f.write(journal_from(cursor))
+            marks.write(f"offset {clock_offset():.3f}\n")
+        marks.close()
 
 
 def analyze(d):
@@ -125,71 +133,52 @@ def analyze(d):
         elif p[2] == "start":
             starts.append(float(p[0]))
     offset = statistics.mean(offs)
-    sessions, cur, warn = [], None, 0
-    pat = re.compile(r"^(.) \((\d+)\) ([\w-]+): (.*)")
-    for line in open(os.path.join(d, "journal.log")):
-        m = pat.match(line)
-        if not m:
-            continue
-        ms, tag, msg = int(m[2]), m[3], m[4]
-        if "connected from" in msg and tag == "rtsp_server":
-            cur = {"conn": ms}
-            sessions.append(cur)
-        if cur is None:
-            continue
-        if msg.startswith("SETUP: Stream setup"):
-            cur.setdefault("setup", ms)
-        elif "stream ready" in msg:
-            cur.setdefault("ready", ms)
-        elif msg.startswith("Buffered data connection #"):
-            cur.setdefault("data", ms)
-        elif tag == "audio_time" and msg.startswith("Anchor:"):
-            cur.setdefault("anchor", ms)
-        elif tag == "audio_time" and msg.startswith("Acquired:"):
-            if "acq" not in cur:
-                cur["acq"] = ms
-                e = re.search(r"err=([+-]\d+) us.*domain=(\w+)", msg)
-                cur["err"], cur["domain"] = int(e[1]), e[2]
-        elif "TEARDOWN" in msg:
-            cur.setdefault("teardown", ms)
-            cur["teardown_last"] = ms
-        elif "Event port task did not exit" in msg:
-            cur["event_timeout"] = cur.get("event_timeout", 0) + 1
-            warn += 1
-        elif tag == "rtsp_conn" and " closed: requests=" in msg:
-            cur["gone"] = ms  # the RTSP client task has finished its cleanup
-        elif msg.startswith("Buffered stream stopped"):
-            cur["stopped"] = ms
+    sessions = {}
+    warn = 0
+    with open(os.path.join(d, "journal.log"), errors="replace") as f:
+        for line in f:
+            m = re.match(r"[IWE] \((\d+)\) ([\w-]+): (.*)", ANSI.sub("", line))
+            if not m:
+                continue
+            ms, tag, msg = int(m[1]), m[2], m[3]
+            if "Event port task did not exit" in msg:
+                warn += 1
+            v = dict(re.findall(r"(\w+)=([^\s]+)", msg))
+            if "sid" not in v:
+                continue
+            session = sessions.setdefault(v["sid"], {})
+            if tag == "audio_v2" and msg.startswith("session:"):
+                session.update(v)
+            elif " TEARDOWN:" in msg:
+                session.setdefault("teardown", ms)
+            elif tag == "rtsp_conn" and " closed: requests=" in msg:
+                session["gone"] = ms
     rows = []
-    print("  # conn_s  setup  data anchor  sound  click   err_us domain  "
-          "stop  evt_timeout")
-    for i, s in enumerate(x for x in sessions if "acq" in x):
-        click = None
-        t_acq = s["acq"] / 1000 + offset
+    print("sid  setup  data anchor  sample  click  err_us domain   stop (ms)")
+    for sid, s in sessions.items():
+        if "sample_ms" not in s:
+            continue
+        t_acq = int(s["at_ms"]) / 1000 + offset
         prev = [t for t in starts if t <= t_acq]
-        if prev and t_acq - prev[-1] < 15:
-            click = (t_acq - prev[-1]) * 1000
-        stop = (s.get("gone", s.get("stopped", 0)) - s["teardown"]
-                if "teardown" in s else None)
-        r = dict(setup=s.get("ready", 0) - s.get("setup", 0),
-                 data=s.get("data", 0) - s.get("ready", 0),
-                 anchor=s.get("anchor", 0) - s["conn"],
-                 sound=s["acq"] - s["conn"], click=click, stop=stop)
-        rows.append(r)
-        print(f" {i + 1:2d} {s['conn'] / 1000:6.0f} {r['setup']:6d} "
-              f"{r['data']:5d} {r['anchor']:6d} {r['sound']:6d} "
-              f"{click if click is None else round(click):>6} "
-              f"{s['err']:+8d} {s['domain']:>6} "
-              f"{stop if stop is not None else '-':>5} "
-              f"{s.get('event_timeout', 0):>6}")
-    if rows:
-        def med(k):
-            v = [r[k] for r in rows if r[k] is not None]
-            return round(statistics.median(v)) if v else "-"
-        print(f" median      {med('setup'):6} {med('data'):5} "
-              f"{med('anchor'):6} {med('sound'):6} {med('click'):>6} "
-              f"{'':15} {med('stop'):>5}   (n={len(rows)}, "
-              f"event-port timeouts: {warn})")
+        click = round((t_acq - prev[-1]) * 1000) if prev and t_acq - prev[-1] < PLAY_S + IDLE_S else None
+        stop = (s["gone"] - s["teardown"]
+                if "teardown" in s and "gone" in s else None)
+        ready, data = int(s["ready_ms"]), int(s["data_ms"])
+        rows.append(dict(setup=ready - int(s["setup_ms"]),
+                         data=data - ready if data >= 0 else None,
+                         anchor=int(s["anchor_ms"]), sample=int(s["sample_ms"]),
+                         click=click, stop=stop))
+        row = rows[-1]
+        print(f"{sid:>3} {row['setup']:6} {str(row['data']):>5} "
+              f"{row['anchor']:6} {row['sample']:7} {str(click):>6} "
+              f"{s['err_us']:>7} {s['domain']:>6} {str(stop):>6}")
+    if not rows:
+        sys.exit("No completed v2 sessions in the journal")
+    for k in rows[0]:
+        vals = [r[k] for r in rows if r[k] is not None]
+        if vals:
+            print(f"{k} median={statistics.median(vals):g} ms n={len(vals)}")
+    print(f"starts={len(starts)} completed={len(rows)} event-port timeouts={warn}")
 
 
 def main():

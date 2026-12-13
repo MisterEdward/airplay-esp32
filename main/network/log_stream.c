@@ -23,6 +23,7 @@
 #include "cJSON.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "audio_trace.h"
 #include "esp_random.h"
 #include "esp_http_server.h"
 #include "freertos/FreeRTOS.h"
@@ -193,6 +194,7 @@ static void broadcast_task(void *arg) {
 
   while (1) {
     vTaskDelay(pdMS_TO_TICKS(BROADCAST_INTERVAL_MS));
+    audio_trace_drain();
 
     int fds[CONFIG_LWIP_MAX_SOCKETS];
     size_t fd_count = CONFIG_LWIP_MAX_SOCKETS;

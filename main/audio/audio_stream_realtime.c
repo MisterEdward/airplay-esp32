@@ -16,6 +16,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "audio_trace.h"
 #include "esp_timer.h"
 
 #include "audio_crypto.h"
@@ -261,6 +262,7 @@ static bool realtime_receive_packet(audio_stream_t *stream, uint8_t *packet,
     return true;
   }
 
+  audio_trace_packet();
   state->stats.packets_received++;
   s_pkt.received++;
   int queued = 0;
