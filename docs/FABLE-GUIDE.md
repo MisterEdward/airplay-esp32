@@ -126,6 +126,7 @@ pops — "behave like an Apple product".
    (2026-11-10 journal: `ptp_gap` jumps of seconds while the PCM ring
    drains), the fade cut at seek, the iPhone's short dropouts (§7).
    Anything that touches sync needs Edward's ear in a group with the Mac.
+   Ideas beyond these, with the reason for each: `docs/ROADMAP.md`.
 3. **Hardware plans discussed** (not started): Seeed XIAO ESP32-S3 Plus with
    an external antenna (same code, new pin map in a
    `config/sdkconfig.user.*`); longer term, wired Ethernet (W5500 on the S3
