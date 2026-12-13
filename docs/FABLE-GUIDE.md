@@ -350,6 +350,13 @@ since_abnormal, last_abnormal and by_reason. The previous boot's final
 reset. Retained lines begin with `| ` so A1 skips their old timestamps.
 Both counters and tail live in RTC memory. Power loss clears them.
 
+**Task CPU.** The first `GET /api/tasks` after boot sets the baseline
+and returns null percentages. Sample again after a few seconds. Each
+`cpu_percent` covers the interval since the last snapshot on this server,
+including requests by other clients. One busy core is 100%. With idle
+tasks included the S3 total is near 200%. The counters and
+`cpu_interval_us` are in microseconds on the S3.
+
 **Dropouts.** `/usr/bin/python3 scripts/fable/watch.py --also PHONE_IP` keeps the
 journal, ping, status snapshots and a compact `timing.tsv` under
 `$FABLE_RUNS/watch-*`. In `/api/status`, `timing.last_packet_age_ms` is
