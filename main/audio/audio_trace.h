@@ -12,6 +12,16 @@ typedef struct {
   uint32_t lost;
 } audio_trace_status_t;
 
+#define AUDIO_DROPOUT_CAPACITY 320
+typedef struct {
+  int64_t start_ms; // Monotonic time since boot, independent of the PTP master.
+  uint32_t duration_ms;
+  const char *cause;
+} audio_dropout_t;
+
+// IDs start at 1 on each boot. False if the entry has been overwritten.
+bool audio_trace_dropout(uint32_t id, audio_dropout_t *out, bool *ongoing);
+
 void audio_trace_setup(uint32_t sid, int64_t connected_us, bool tcp);
 void audio_trace_ready(void);
 void audio_trace_data(void);

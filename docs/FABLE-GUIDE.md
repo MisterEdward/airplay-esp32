@@ -354,6 +354,13 @@ and `timing.dropout_ms` span this boot and include the open event, if any.
 `timing.dropout_cause` is empty after recovery. Check `timing.trace_lost`
 before trusting a count of journal lines.
 
+`GET /api/dropouts` returns the last 320 events in RAM, newest first,
+including an ongoing gap. Each entry has a per-boot `id`, `start_ms`
+since boot, `duration_ms`, likely `cause` and an `ongoing` flag. The
+page estimates local time from the browser clock and the response's
+`uptime_ms`. The ring survives journal wrap and lost trace lines. Save
+it before restarting or flashing the speaker. No NVS writes are involved.
+
 `GET /api/debug/stall?ms=N` stops buffered reads for 0–60000 ms (0 cancels).
 It starts before the next recv, possibly after the current recv returns.
 Use the logged start and end. The TCP connection can still receive bytes

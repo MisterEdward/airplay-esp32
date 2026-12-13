@@ -27,6 +27,10 @@ static void render(bool scheduled, size_t concealed) {
 }
 
 int main(void) {
+  audio_dropout_t entry;
+  bool ongoing;
+  assert(!audio_trace_dropout(0, &entry, &ongoing));
+  assert(!audio_trace_dropout(1, &entry, &ongoing));
   e.playing = true;
   e.scheduler.epoch = 1;
   e.timeline.frame_samples = 1024;
@@ -65,6 +69,9 @@ int main(void) {
   audio_trace_status_t status;
   audio_trace_status(&status);
   assert(status.dropouts == 1 && status.dropout_ms == 2100);
+  assert(audio_trace_dropout(1, &entry, &ongoing) && ongoing);
+  assert(entry.start_ms == 4008 && entry.duration_ms == 2100);
+  assert(!strcmp(entry.cause, "tcp"));
   render(true, 0);
   assert(count == 6 && events[4].kind == ACQUIRE && events[5].kind == WET);
   assert(events[5].ms == 2100);
@@ -79,10 +86,35 @@ int main(void) {
   audio_trace_status(&status);
   assert(count == 8 && events[7].kind == WET && status.dropout_ms == 2150);
   assert(status.dropouts == 2 && !status.cause);
+  assert(audio_trace_dropout(1, &entry, &ongoing) && !ongoing);
+  assert(entry.start_ms == 4008 && entry.duration_ms == 2100);
+  assert(audio_trace_dropout(2, &entry, &ongoing) && !ongoing);
+  assert(entry.duration_ms == 50 && !strcmp(entry.cause, "decoder"));
   assert(!strcmp(audio_gap_cause(true, true, 10, 1000, 0, false), "ptp"));
   assert(!strcmp(audio_gap_cause(true, true, 10, 0, 0, true), "ptp_jump"));
   assert(!strcmp(audio_gap_cause(true, true, 10, 0, 0, false), "underrun"));
   audio_trace_drain();
   assert(!count);
+  // Pass the 32-bit journal rollover. Wrap the history while deliberately
+  // starving the broadcaster to verify that dropped lines do not lose events.
+  fake_now_us = (int64_t)UINT32_MAX * 1000;
+  event_t ev = {0};
+  gap(&ev, fake_now_us, true, true, false);
+  for (uint32_t i = 1; i <= AUDIO_DROPOUT_CAPACITY + 1; i++) {
+    fake_now_us += 8000;
+    gap(&ev, fake_now_us, true, false, false);
+    fake_now_us += i * 1000;
+    gap(&ev, fake_now_us, true, true, false);
+  }
+  assert(lost && !audio_trace_dropout(3, &entry, &ongoing));
+  for (uint32_t id = 4; id <= AUDIO_DROPOUT_CAPACITY + 3; id++) {
+    assert(audio_trace_dropout(id, &entry, &ongoing) && !ongoing);
+    assert(entry.start_ms > UINT32_MAX && entry.duration_ms == id - 2);
+    assert(!strcmp(entry.cause, "tcp"));
+  }
+  gap(&ev, fake_now_us + 8000, true, false, false);
+  assert(!audio_trace_dropout(4, &entry, &ongoing));
+  assert(audio_trace_dropout(AUDIO_DROPOUT_CAPACITY + 4, &entry, &ongoing));
+  assert(ongoing && entry.duration_ms == 0);
   puts("Engine v2 event tests passed");
 }

@@ -30,6 +30,7 @@
 #include "rtsp_server.h"
 #include "audio_output.h"
 #include "audio_receiver.h"
+#include "audio_trace.h"
 #include "esp_app_desc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -1076,6 +1077,45 @@ static esp_err_t system_info_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+static esp_err_t dropouts_handler(httpd_req_t *req) {
+  // Stream bounded chunks. Never hold the trace lock during HTTP I/O.
+  audio_trace_status_t s;
+  audio_trace_status(&s);
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_type(req, "application/json");
+  char buf[1024];
+  size_t used = snprintf(buf, sizeof(buf),
+                         "{\"uptime_ms\":%lld,\"total\":%u,\"capacity\":%u,"
+                         "\"events\":[",
+                         (long long)(esp_timer_get_time() / 1000),
+                         (unsigned)s.dropouts, AUDIO_DROPOUT_CAPACITY);
+  for (uint32_t id = s.dropouts; id; --id) {
+    audio_dropout_t entry;
+    bool ongoing;
+    if (!audio_trace_dropout(id, &entry, &ongoing))
+      break;
+    if (sizeof(buf) - used < 192) {
+      if (httpd_resp_send_chunk(req, buf, used) != ESP_OK)
+        return ESP_FAIL;
+      used = 0;
+    }
+    // cause is a fixed token from audio_gap_cause().
+    int n = snprintf(buf + used, sizeof(buf) - used,
+                     "%s{\"id\":%u,\"start_ms\":%lld,\"duration_ms\":%u,"
+                     "\"cause\":\"%s\",\"ongoing\":%s}",
+                     id == s.dropouts ? "" : ",", (unsigned)id,
+                     (long long)entry.start_ms, (unsigned)entry.duration_ms,
+                     entry.cause, ongoing ? "true" : "false");
+    if (n < 0 || (size_t)n >= sizeof(buf) - used)
+      return ESP_FAIL;
+    used += n;
+  }
+  if (httpd_resp_send_chunk(req, buf, used) != ESP_OK ||
+      httpd_resp_send_chunk(req, "]}", 2) != ESP_OK)
+    return ESP_FAIL;
+  return httpd_resp_send_chunk(req, NULL, 0);
+}
+
 static esp_err_t status_handler(httpd_req_t *req) {
   cJSON *json = device_status_build_json();
   char *json_str = cJSON_PrintUnformatted(json);
@@ -1795,8 +1835,8 @@ esp_err_t web_server_start(uint16_t port) {
 #ifdef CONFIG_DAC_TAS58XX
   config.max_uri_handlers += 2; // dual DAC role get/post
   config.max_uri_handlers += 2; // bi-amp get/post
-  config.max_uri_handlers += 2; // debug seek mode and reader stall
 #endif
+  config.max_uri_handlers += 3; // seek mode, reader stall and dropout history
   config.max_uri_handlers += 1; // debug capture / DAC mute
   config.max_uri_handlers += 1; // debug srp
 #ifdef CONFIG_AUDIO_PEQ
@@ -1950,6 +1990,10 @@ esp_err_t web_server_start(uint16_t port) {
   httpd_uri_t status_uri = {
       .uri = "/api/status", .method = HTTP_GET, .handler = status_handler};
   httpd_register_uri_handler(s_server, &status_uri);
+
+  httpd_uri_t dropouts_uri = {
+      .uri = "/api/dropouts", .method = HTTP_GET, .handler = dropouts_handler};
+  httpd_register_uri_handler(s_server, &dropouts_uri);
 
   httpd_uri_t pc_wake_uri = {
       .uri = "/api/pc/wake", .method = HTTP_POST, .handler = pc_wake_handler};

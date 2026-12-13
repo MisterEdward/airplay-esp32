@@ -4,6 +4,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "ptp_clock.h"
+#include <limits.h>
 
 static const char *TAG = "audio_v2";
 
@@ -23,6 +24,7 @@ static event_t events[PENDING];
 static unsigned head, count;
 static uint32_t lost;
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+static audio_dropout_t history[AUDIO_DROPOUT_CAPACITY];
 static struct {
   uint32_t sid, epoch, first_rtp, last_rtp;
   bool tcp, started, have_pcm, scheduled;
@@ -33,7 +35,11 @@ static struct {
 } trace;
 
 static int ms(int64_t end, int64_t start) {
-  return start && end ? (int)((end - start) / 1000) : -1;
+  if (!start || !end)
+    return -1;
+  // An old packet must not look recent after a 32-bit millisecond wrap.
+  int64_t delta = (end - start) / 1000;
+  return delta > INT_MAX ? INT_MAX : (int)delta;
 }
 
 static uint32_t journal_ms(int64_t us) {
@@ -71,8 +77,37 @@ static void gap(event_t *e, int64_t us, bool playing, bool media, bool ptp) {
   if (edge != GAP_NONE) {
     e->ms = us > g->since_us ? ms(us, g->since_us) : 0;
     e->at = journal_ms(us);
+    // Keep completed intervals even if the broadcaster's event queue fills.
+    // The open interval already lives in trace.gap.
+    if (edge == GAP_END) {
+      history[(g->count - 1) % AUDIO_DROPOUT_CAPACITY] =
+          (audio_dropout_t){.start_ms = g->since_us / 1000,
+                            .duration_ms = (uint32_t)e->ms,
+                            .cause = e->cause};
+    }
     emit(*e, edge == GAP_START ? DRY : WET);
   }
+}
+
+bool audio_trace_dropout(uint32_t id, audio_dropout_t *out, bool *ongoing) {
+  portENTER_CRITICAL(&mux);
+  const audio_gap_t *g = &trace.gap;
+  if (!id || id > g->count || g->count - id >= AUDIO_DROPOUT_CAPACITY) {
+    portEXIT_CRITICAL(&mux);
+    return false;
+  }
+  *ongoing = id == g->count && g->cause;
+  if (*ongoing) {
+    int64_t now = esp_timer_get_time();
+    *out = (audio_dropout_t){
+        .start_ms = g->since_us / 1000,
+        .duration_ms = now > g->since_us ? (uint32_t)ms(now, g->since_us) : 0,
+        .cause = g->cause};
+  } else {
+    *out = history[(id - 1) % AUDIO_DROPOUT_CAPACITY];
+  }
+  portEXIT_CRITICAL(&mux);
+  return true;
 }
 
 static void stop(void) {

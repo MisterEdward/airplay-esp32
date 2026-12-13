@@ -53,6 +53,11 @@ input:focus{outline:none;border-color:#e94560}
 .np-sub{font-size:14px;color:#bbb;margin-top:2px}
 .np-meta{font-size:12px;color:#888;margin-top:8px}
 .pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;background:rgba(255,255,255,0.12);margin-left:6px}
+.gaps{max-height:240px;overflow:auto;margin-top:12px}
+.gaps table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.gaps th,.gaps td{padding:7px 3px;text-align:left;border-bottom:1px solid #ffffff20}
+.gaps th{color:#c6cddd;font-weight:500}
+.gaps td:last-child,.gaps th:last-child{text-align:right}
 </style></head><body>
 <div class='wrap'>
 <div class='header'><h1>Bedroom Speakers</h1><p>AirPlay 2 · USB · Fable 5.1</p></div>
@@ -70,6 +75,12 @@ input:focus{outline:none;border-color:#e94560}
 <div class='info-item'><label>Volume</label><span id='st-vol'>-</span></div>
 <div class='info-item'><label>Output</label><span id='st-out'>-</span></div>
 </div></div>
+<div class='card' id='gap-card' hidden><h2>Audio dropouts</h2>
+<p id='gap-summary' style='font-size:14px'></p>
+<div class='gaps' id='gap-list' hidden>
+<table><thead><tr><th>Local time</th><th>Likely cause</th><th>Duration</th></tr></thead>
+<tbody id='gap-body'></tbody></table></div>
+<p id='gap-note' style='font-size:12px;color:#bbb;margin-top:8px'></p></div>
 <div class='card' id='pc-card'><h2>PC (USB)</h2>
 <div class='info-grid'>
 <div class='info-item'><label>PC state</label><span id='pc-state'>-</span></div>
@@ -284,6 +295,41 @@ async function loadInfo(){
       if(i.dual_supported&&!dualLoaded){dualLoaded=true;loadDual();}
       document.getElementById('dev-name').placeholder=i.device_name||'';}}catch(e){}}
 function fmtT(s){if(s==null)return '';s=Math.max(0,Math.floor(s));return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);}
+var gapKey='',gapBusy=false,gapUptime=0,gapLive=null;
+async function loadDropouts(t,uptime){
+  if(t.dropout_count==null||gapBusy)return;
+  var el=id=>document.getElementById(id);
+  el('gap-card').hidden=false;
+  el('gap-summary').textContent=t.dropout_count+' since boot · '+(t.dropout_ms/1000).toFixed(3)+' s total';
+  if(uptime<gapUptime)gapKey='';
+  gapUptime=uptime;
+  var key=t.dropout_count+'|'+t.dropout_cause;
+  if(gapKey===key){
+    if(gapLive)gapLive.cell.textContent=((t.dropout_ms-gapLive.prior)/1000).toFixed(3)+' s (active)';
+    return;
+  }
+  gapBusy=true;
+  try{
+    var r=await fetch('/api/dropouts',{cache:'no-store'});
+    if(!r.ok)throw Error();
+    var h=await r.json(),boot=Date.now()-h.uptime_ms;
+    var labels={tcp:'TCP data',udp:'UDP data',ptp:'PTP clock',ptp_jump:'PTP jump',decoder:'Decoder',underrun:'Underrun'};
+    var body=el('gap-body');
+    body.textContent='';gapLive=null;
+    for(var e of h.events){
+      var row=body.insertRow(),when=new Date(boot+e.start_ms);
+      row.insertCell().textContent=when.toLocaleDateString(undefined,{day:'numeric',month:'short'})+' '+when.toLocaleTimeString();
+      row.insertCell().textContent=labels[e.cause]||e.cause;
+      var cell=row.insertCell();
+      cell.textContent=(e.duration_ms/1000).toFixed(3)+' s'+(e.ongoing?' (active)':'');
+      if(e.ongoing)gapLive={cell:cell,prior:t.dropout_ms-e.duration_ms};
+    }
+    el('gap-list').hidden=!h.events.length;
+    el('gap-note').textContent='Latest '+h.capacity+' kept in RAM until restart. Times estimated from this browser.';
+    gapKey=key;
+  }catch(err){el('gap-note').textContent='History unavailable. Retrying…';}
+  finally{gapBusy=false;}
+}
 async function loadStatus(){
   try{var r=await fetch('/api/status',{cache:'no-store'});var d=await r.json();if(!d.success)return;
     var src=d.output.source,ap=d.airplay,np=d.now_playing,pc=d.pc;
@@ -307,6 +353,7 @@ async function loadStatus(){
     }
     document.getElementById('st-source').textContent=srcLabel;
     var t=d.timing;
+    loadDropouts(t,fw.uptime_s);
     document.getElementById('st-sync').textContent=(t.domain||'-')+(t.acquired?' · err '+Math.round(t.servo_err_us/100)/10+' ms':'')+(t.servo_engaged?' (servo)':'');
     var vol=src==='usb'?Math.round(pc.volume_q15/327.68)+'%'+(pc.muted?' muted':''):(ap.connected?ap.volume_db.toFixed(1)+' dB':'-');
     document.getElementById('st-vol').textContent=vol;
