@@ -13,6 +13,49 @@ read the journal.
 
 ## 1. Where things stand
 
+**Update 2026-12-13: the receive engine changed.**  `main` is `5a191d2`, the
+port of upstream v0.3.0's engine v2 (`audio_engine_v2`, `audio_scheduler`,
+`audio_timeline`, `audio_decode_worker`, `rtp_resend`; see that commit's
+message), and the board has run it since 2026-11-16: `/api/status` `timing`
+has the scheduler's fields (`state`, `drift_ppm`, `conceal_events`) and the
+journal tag is `audio_v2`.  Edward moved to it because the old engine was
+unstable for him.  The render task (fades, EQ, USB source, arbiter), RTSP,
+pairing and status are still this fork's.
+
+Most of §3, §4, §5 and §7 describes the **old** engine, kept as tag
+`archive/engine-v1` (`e72d5e7`, the last `main` before the port).  Read
+them for what the senders do and why; check every mechanism against v2
+before relying on it.  What engine v2 does not have, to re-check one by one:
+
+- The measurements: the `Playout:`, `Acquired:`, `Seek trace` lines, the
+  `rx` monitor in `/api/status` and `/api/debug/stall` are gone.  These
+  parse them and need porting: `scripts/fable/seeksummary.py`,
+  `stress/analyze.py`, `stress/playout.py`, `stress/report_content.js`,
+  `sstart.py`, `stalltest.sh`, `watch.py`.  Until then sync and seek
+  cannot be measured the §5 way.
+- A data socket that goes quiet while playing: the old engine waited
+  forever, because closing it was measured to kill the session for good
+  (the sender does not reopen); v2 closes it after 30 s.
+- Post-seek burst: the old engine sized its pool at 900 slots (~21 s) after
+  two seek deadlocks; v2 has a 2048-packet decode queue and a 200 ms
+  enqueue timeout.  Not tested against that burst.
+- The no-anchor fallback, quick start, the stuck and implausible anchor
+  guards, the "PTP not locked, local timeline latched" path.
+- `005fba3` (accept within a tick) and `f2dceb6` (keep the packet pool)
+  lived in the old buffered stream: v2 polls `accept()` every 100 ms again.
+- Three fixes made on the old engine after `e72d5e7`, never on `main`, kept
+  as tag `archive/engine-v1-fixes` (`f38ad25`): the empty packet that opens
+  a position no longer reaches the AAC decoder; no sound while paused from
+  the no-anchor fallback; the old track's last packet cut at the track
+  boundary (not flashed).  Their commit messages hold the measurements.
+- `0ac2b57` (warm PTP re-lock) is still only in
+  `archive/perf-session-start-rtsp-path`.
+
+The engine v2 files carry `SPDX-License-Identifier: GPL-3.0-or-later`.
+Upstream relicensed to GPL-3.0-or-later on 2026-09-20 (`1946cb1`, with
+`LICENSE-EXCEPTION` for Espressif binaries); check that this repository's
+`LICENSE` matches before publishing anything.
+
 **Update 2026-09-28: everything below is on `main` (4fbd9f8) and on the
 board.**  Stress-test report: https://claude.ai/artifact/RTLNSYFthtMgFKNcWSFdwe.
 
@@ -68,18 +111,22 @@ Definition of done, in Edward's words: sync as impressive as 55cfa44, seek
 under a second, resume at the verse, no silent "playing" dead time, no
 pops — "behave like an Apple product".
 
-### Handover — start the next session here (as of 2026-09-28)
+### Handover — start the next session here (as of 2026-12-13)
 
-1. **The board runs `main`** (the EQ build, flashed 2026-10-24: no capture
-   and no level meters).  The old `wip/ptp-grandmaster` tag is merged as
-   81d7d12.  Unmerged work lives in tags, not branches:
-   `archive/ci-fix` (CI never passed on it), `archive/diag-bass-meter`,
-   `archive/perf-session-start-rtsp-path`, `archive/proto-fast-pairing`.
-2. **Next audio work, in order**: the fade cut at seek (§7), then the
-   iPhone-only short dropouts (§7, needs Edward and the phone), then the
-   session-start follow-ups in tag `archive/perf-session-start-rtsp-path`
-   (event port 100 ms, keep packet pool, accept in 10 ms, warm PTP re-lock;
-   the last one touches sync, so ear test).  Measure with plan `sstart`.
+1. **The board runs `main`** (`5a191d2`, engine v2, flashed 2026-11-16).
+   `main` is the only branch.  Unmerged work lives in tags: the old engine
+   (`archive/engine-v1`) and its last fixes (`archive/engine-v1-fixes`),
+   `archive/perf-session-start-rtsp-path`, `archive/diag-bass-meter`,
+   `archive/ci-fix`, `archive/proto-fast-pairing`.
+2. **Next work, in order**: (a) make engine v2 measurable again (the lines
+   and tools listed above), then take a baseline of seek, session start
+   and multiroom sync against the old engine's numbers in this section;
+   (b) re-check the old engine's hardening on v2 (quiet socket, post-seek
+   burst, no-anchor cases) and port what still applies, one change at a
+   time; (c) the open problems: dropouts where the sender stops sending
+   (2026-11-10 journal: `ptp_gap` jumps of seconds while the PCM ring
+   drains), the fade cut at seek, the iPhone's short dropouts (§7).
+   Anything that touches sync needs Edward's ear in a group with the Mac.
 3. **Hardware plans discussed** (not started): Seeed XIAO ESP32-S3 Plus with
    an external antenna (same code, new pin map in a
    `config/sdkconfig.user.*`); longer term, wired Ethernet (W5500 on the S3
