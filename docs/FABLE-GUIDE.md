@@ -344,6 +344,12 @@ AirPlayXPCHelper (debug lines are not persisted, stream them live).
 Plugging the board into the Mac once left it in ROM download mode
 (303a:1001, `boot:0x0`): press RESET.
 
+**Resets.** `/api/system/info` includes `info.boots` with total, abnormal,
+since_abnormal, last_abnormal and by_reason. The previous boot's final
+3 KiB of log data appear at the top of `/api/logs/download` after a soft
+reset. Retained lines begin with `| ` so A1 skips their old timestamps.
+Both counters and tail live in RTC memory. Power loss clears them.
+
 **Dropouts.** `/usr/bin/python3 scripts/fable/watch.py --also PHONE_IP` keeps the
 journal, ping, status snapshots and a compact `timing.tsv` under
 `$FABLE_RUNS/watch-*`. In `/api/status`, `timing.last_packet_age_ms` is

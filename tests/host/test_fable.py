@@ -41,7 +41,8 @@ with tempfile.TemporaryDirectory() as tmp:
     (d / "journal-02.log").write_text(log)
     (d / "marks.txt").write_text("offset 1000\n1000.370 1000.450 start\n")
     (d / "clock.tsv").write_text("1000995\t1001005\tlog=1000\n")
-    seeks, errors, starts, flushes = summary(log.splitlines())
+    prev = ["| " + line for line in log.splitlines()]
+    seeks, errors, starts, flushes = summary(prev + log.splitlines())
     assert len(seeks) == flushes == 1 and seeks[0]["sound_ms"] == "680"
     assert starts == [1500] and errors == [136]
     points = series(tmp)

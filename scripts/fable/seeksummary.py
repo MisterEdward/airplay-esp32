@@ -15,6 +15,8 @@ def summary(lines):
     seeks, errors, starts, flushes = [], [], [], 0
     for line in lines:
         line = ANSI.sub("", line)
+        if line.startswith("| "):  # Retained tail from the previous boot
+            continue
         if "FLUSHBUFFERED immediate" in line or " FLUSH (immediate" in line:
             flushes += 1
         if "audio_v2: seek:" in line:

@@ -22,6 +22,9 @@ fi
 $CC $FLAGS -D_DEFAULT_SOURCE -Wno-unused-function -Wno-unused-parameter -I tests/host/fakes_ptp -I main/network \
   tests/host/test_ptp.c -o "$out/test_ptp"
 "$out/test_ptp"
+$CC $FLAGS -I tests/host/fakes_reset -I tests/host/fakes_ptp \
+  tests/host/test_crash_log.c -o "$out/test_crash_log"
+"$out/test_crash_log"
 # Engine v2 event snapshots with a fake monotonic clock.
 mkdir "$out/freertos"
 touch "$out/freertos/portmacro.h" "$out/freertos/semphr.h"
