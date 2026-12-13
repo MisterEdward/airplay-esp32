@@ -1285,9 +1285,19 @@ static esp_err_t stall_handler(httpd_req_t *req) {
                                "ms must be 0..60000");
   }
   unsigned ms = (unsigned)strtoul(value, NULL, 10);
+  esp_err_t found =
+      httpd_query_key_value(query, "keep_open", value, sizeof(value));
+  if (found != ESP_ERR_NOT_FOUND) {
+    if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
+      return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                 "keep_open must be 0 or 1");
+    }
+    audio_receiver_set_keep_open(value[0] == '1');
+  }
   audio_receiver_debug_stall(ms);
-  char body[40];
-  snprintf(body, sizeof(body), "{\"stall_ms\":%u}", ms);
+  char body[48];
+  snprintf(body, sizeof(body), "{\"stall_ms\":%u,\"keep_open\":%s}", ms,
+           audio_receiver_get_keep_open() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_sendstr(req, body);

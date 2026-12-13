@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "audio_buffered_read.h"
 #include "audio_receiver_internal.h"
 
 #include "esp_heap_caps.h"
@@ -56,7 +57,17 @@ static void stall_reader(audio_stream_t *stream) {
                               __ATOMIC_RELAXED, __ATOMIC_RELAXED);
 }
 
-// Read exact number of bytes, but keep waiting on timeout if paused
+static bool keep_open = true;
+
+void audio_receiver_set_keep_open(bool enable) {
+  __atomic_store_n(&keep_open, enable, __ATOMIC_RELAXED);
+}
+
+bool audio_receiver_get_keep_open(void) {
+  return __atomic_load_n(&keep_open, __ATOMIC_RELAXED);
+}
+
+// Keep the partial header or packet across timeouts until stop or peer EOF.
 // Returns: positive = bytes read, 0 = connection closed, -1 = error
 static ssize_t read_exact(audio_stream_t *stream, audio_receiver_state_t *state,
                           int sock, uint8_t *buf, size_t len) {
@@ -73,19 +84,17 @@ static ssize_t read_exact(audio_stream_t *stream, audio_receiver_state_t *state,
       ESP_LOGI(TAG, "Buffered audio connection closed by peer");
       return 0;
     } else {
-      // n < 0: error or timeout
-      if (errno == EAGAIN || errno == EWOULDBLOCK) {
-        // Timeout - if we're paused, keep waiting for resume
-        if (!state->timing.playing) {
-          // Still paused, keep the connection alive
-          vTaskDelay(pdMS_TO_TICKS(100));
-          continue;
+      const int error = errno;
+      const bool playing = state->timing.playing;
+      if (audio_buffered_retry(error, playing,
+                               audio_receiver_get_keep_open())) {
+        if (playing) {
+          ESP_LOGW(TAG, "Quiet buffered socket, waiting for data");
         }
-        // Playing but timed out - connection may be dead
-        ESP_LOGW(TAG, "Buffered audio timeout while playing");
-        return -1;
+        vTaskDelay(pdMS_TO_TICKS(100));
+        continue;
       }
-      ESP_LOGE(TAG, "Buffered audio recv error: %d", errno);
+      ESP_LOGE(TAG, "Buffered audio recv error: %d", error);
       return -1;
     }
   }

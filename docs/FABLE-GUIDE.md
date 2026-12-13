@@ -32,7 +32,7 @@ before relying on it.  What engine v2 does not have, to re-check one by one:
   endpoint. Check for `timing.dropout_count` before a new run.
 - A data socket that goes quiet while playing: the old engine waited
   forever, because closing it was measured to kill the session for good
-  (the sender does not reopen); v2 closes it after 30 s.
+  (the sender does not reopen); the November v2 closed it after 30 s. B7 keeps it open.
 - Post-seek burst: the old engine sized its pool at 900 slots (~21 s) after
   two seek deadlocks; v2 has a 2048-packet decode queue and a 200 ms
   enqueue timeout.  Not tested against that burst.
@@ -381,6 +381,11 @@ until its window fills. This does **not** make a blocking recv time out.
 A stall only becomes a dropout once the PCM timeline (192 AAC blocks, about
 4.46 s) and the compressed queue run out. Try a longer stall if needed.
 The diagnostic never closes the socket or sends a pause/play command.
+B7 preserves partial reads across 30 s receive timeouts until the session
+stops, the peer closes, or a socket error occurs. For a live comparison,
+`/api/debug/stall?ms=0&keep_open=0` restores the November close on timeout
+while playing. Set `keep_open=1` or reboot to restore the default. Test a
+real timeout with a silent sender, separate from a reader stall.
 
 **The Mac as a receiver logs its own sync (2026-11-10).**  When the iPhone
 plays to the Mac and the speaker, the Mac's AirPlay receiver (process
