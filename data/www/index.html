@@ -131,6 +131,8 @@ input:focus{outline:none;border-color:#e94560}
 <div class='info-item'><label>Device Name</label><span id='info-name'>-</span></div>
 <div class='info-item'><label>Free Memory</label><span id='info-heap'>-</span></div>
 <div class='info-item'><label>Firmware</label><span id='info-fw'>-</span></div>
+<div class='info-item'><label>Git commit</label><span id='info-commit'>-</span></div>
+<div class='info-item' style='grid-column:1/-1'><label>Built (UTC)</label><span id='info-built'>-</span></div>
 <div class='info-item'><label>Uptime</label><span id='info-uptime'>-</span></div>
 <div class='info-item'><label>Last reset</label><span id='info-reset'>-</span></div>
 <div class='info-item'><label>WiFi SSID</label><span id='info-ssid'>-</span></div>
@@ -285,6 +287,9 @@ function fmtT(s){if(s==null)return '';s=Math.max(0,Math.floor(s));return Math.fl
 async function loadStatus(){
   try{var r=await fetch('/api/status',{cache:'no-store'});var d=await r.json();if(!d.success)return;
     var src=d.output.source,ap=d.airplay,np=d.now_playing,pc=d.pc;
+    var fw=d.firmware||{};
+    document.getElementById('info-commit').textContent=fw.commit||'-';
+    document.getElementById('info-built').textContent=fw.build_time?fw.build_time.replace('T',' ').replace('Z',''):fw.built||'-';
     var srcLabel=src==='airplay'?'AirPlay':src==='usb'?'USB · PC':'Idle';
     if(src==='airplay'&&ap.connected){srcLabel+=' · '+(ap.sender_name||ap.sender_id||'sender')+(ap.paused?' (paused)':'');}
     document.getElementById('np-src').textContent=srcLabel;

@@ -8,6 +8,7 @@
 #include "audio_trace.h"
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
+#include "fable_revision.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "log_stream.h"
@@ -289,6 +290,8 @@ cJSON *device_status_build_json(void) {
   const esp_app_desc_t *app = esp_app_get_description();
   cJSON_AddStringToObject(fw, "version", app->version);
   cJSON_AddStringToObject(fw, "built", app->date);
+  cJSON_AddStringToObject(fw, "commit", FABLE_COMMIT);
+  cJSON_AddStringToObject(fw, "build_time", FABLE_BUILD_TIME);
   const esp_partition_t *running = esp_ota_get_running_partition();
   esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
   if (running && esp_ota_get_state_partition(running, &state) == ESP_OK) {

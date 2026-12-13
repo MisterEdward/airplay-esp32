@@ -29,6 +29,7 @@ $CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/network -I main/audio \
   tests/host/test_trace.c main/audio/audio_clock_map.c -o "$out/test_trace"
 "$out/test_trace"
 python3 -B tests/host/test_fable.py
+python3 -B tests/host/test_firmware_id.py
 # Engine v2 scheduler (from upstream, with its own harness).
 python3 tests/audio_scheduler/run.py
 # SRP pair-setup: needs the software mbedtls bignum from the IDF tree.

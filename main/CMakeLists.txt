@@ -152,6 +152,15 @@ idf_component_register(
     PRIV_REQUIRES ${DEPS}
 )
 
+# Native IDF builds run this even when CMake reused its cache.
+idf_build_get_property(fable_python PYTHON)
+set(fable_id "${CMAKE_BINARY_DIR}/config/fable_revision.h")
+add_custom_target(fable_revision
+    COMMAND "${fable_python}" "${PROJECT_DIR}/scripts/firmware_id.py" "${fable_id}"
+    BYPRODUCTS "${fable_id}"
+    VERBATIM)
+add_dependencies(${COMPONENT_LIB} fable_revision)
+
 if(CONFIG_USB_AUDIO_SOURCE)
     # Composite mode: the application owns tusb_config.h and the descriptor
     # set.  TinyUSB and the UAC component compile against them, so both need
