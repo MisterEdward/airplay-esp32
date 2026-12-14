@@ -1303,18 +1303,33 @@ static esp_err_t stall_handler(httpd_req_t *req) {
   return httpd_resp_sendstr(req, body);
 }
 
-/* Diagnostic: GET /api/debug/seek_mode[?kb=N]
+/* Diagnostic: GET /api/debug/seek_mode[?kb=N][&guard=0|1]
  * kb = audioBufferSize advertised in the next SETUP, in KiB. */
 static esp_err_t seek_mode_handler(httpd_req_t *req) {
   char query[32] = {0};
   char value[8] = {0};
-  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-      httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
-    audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
+  esp_err_t parsed = httpd_req_get_url_query_str(req, query, sizeof(query));
+  if (parsed == ESP_ERR_HTTPD_RESULT_TRUNC) {
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
-  char body[48];
-  snprintf(body, sizeof(body), "{\"audio_buffer_kb\":%u}",
-           (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U));
+  if (parsed == ESP_OK) {
+    esp_err_t found =
+        httpd_query_key_value(query, "guard", value, sizeof(value));
+    if (found != ESP_ERR_NOT_FOUND) {
+      if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "guard must be 0 or 1");
+      }
+      audio_receiver_set_anchor_guard(value[0] == '1');
+    }
+    if (httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
+      audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
+    }
+  }
+  char body[64];
+  snprintf(body, sizeof(body), "{\"audio_buffer_kb\":%u,\"guard\":%s}",
+           (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
+           audio_receiver_get_anchor_guard() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);
 }

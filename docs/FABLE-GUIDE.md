@@ -328,9 +328,12 @@ scripts/fable/stalltest.sh mystall 3000 15000
 
 `seektest.sh` saves the full journal and a slice for this run, plus the
 Mac's Send-Q (`sendq-mytag.txt`). A sustained backlog before a flush can
-delay the first packet of the new position. In v2 the only supported
-`/api/debug/seek_mode` parameter is `kb` for the next SETUP. The v1
-hold/drop switch is gone. Confirm alignment by ear with an iPhone sending
+delay the first packet of the new position. In v2, `/api/debug/seek_mode`
+accepts `kb` for the next SETUP and `guard=0|1` for the next immediate
+buffered seek. The default `guard=1` checks the queued PCM again when the
+first new block is published after the anchor. It allows the entire decode
+queue and timeline plus 10 s of headroom. `guard=0` restores the previous
+one-sided trim. This switch is volatile. The v1 hold/drop switch is gone. Confirm alignment by ear with an iPhone sending
 to Bedroom Speakers and the Mac together.
 
 **Raw pipe:** `curl -X POST --data-binary @1mb.bin http://192.168.68.104/api/speedtest/upload -w '%{speed_upload}'`.

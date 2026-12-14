@@ -378,6 +378,16 @@ uint32_t audio_receiver_get_advertised_latency_us(void) {
   return audio_timing_get_advertised_latency(&receiver.timing);
 }
 
+static bool anchor_guard = true;
+
+bool audio_receiver_get_anchor_guard(void) {
+  return __atomic_load_n(&anchor_guard, __ATOMIC_RELAXED);
+}
+
+void audio_receiver_set_anchor_guard(bool enable) {
+  __atomic_store_n(&anchor_guard, enable, __ATOMIC_RELAXED);
+}
+
 void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
                                     uint32_t rtp_time) {
   if (!receiver.stream) {
@@ -430,15 +440,26 @@ void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
     // streams the new position for seconds before it sends the anchor, and
     // rejecting it all left the start waiting for the clock to reach the
     // first frame kept, 6-9 s of silence after a seek.  Blocks before the
-    // anchor are of no use.  Blocks past the window are not stale: the phone
-    // fills far beyond 10 s, and dropping them cut a hole into the fill.
+    // anchor are of no use. A 10 s upper bound would cut a hole into the
+    // phone's valid pre-buffer, so allow room for all queued data.
     if (receiver.engine_v2_ready) {
       audio_timeline_t *timeline = &receiver.engine_v2.timeline;
       const uint32_t epoch = audio_epoch_get(&receiver.engine_v2.epoch);
+      // Allow the whole compressed queue, the PCM ring and the TCP
+      // window. A phone may have sent much more than 10 s of valid audio.
+      // Only a different RTP space can be farther ahead than all three.
+      const bool guard = receiver.stream == receiver.buffered_stream &&
+                         audio_receiver_get_anchor_guard();
+      const uint32_t span =
+          guard
+              ? gate_window + (AUDIO_DECODE_QUEUE_DEPTH + timeline->capacity) *
+                                  timeline->frame_samples
+              : 0U;
       const size_t stale =
-          audio_timeline_trim_before(timeline, epoch, rtp_time);
+          audio_timeline_trim_for_anchor(timeline, epoch, rtp_time, span);
       if (stale > 0U) {
-        ESP_LOGI(TAG, "Dropped %u blocks before the anchor", (unsigned)stale);
+        ESP_LOGI(TAG, "Dropped %u blocks outside the anchor window",
+                 (unsigned)stale);
       }
     }
   }

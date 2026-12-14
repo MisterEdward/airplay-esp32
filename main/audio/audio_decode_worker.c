@@ -24,7 +24,6 @@
 // a receive window many segments wide is most of the driver's pool.  Jobs are
 // allocated to size in PSRAM, so the depth costs only what is queued, at most
 // that send-ahead; the queue's own storage lives in PSRAM too.
-#define AUDIO_DECODE_QUEUE_DEPTH 2048U
 #define AUDIO_DECODE_MAX_PAYLOAD 8192U
 #define AUDIO_DECODE_TASK_STACK  6144U
 

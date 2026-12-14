@@ -35,6 +35,11 @@ touch "$out/freertos/portmacro.h" "$out/freertos/semphr.h"
 $CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/network -I main/audio \
   tests/host/test_trace.c main/audio/audio_clock_map.c -o "$out/test_trace"
 "$out/test_trace"
+# Real PCM ring with host substitutes for the RTOS and heap headers.
+touch "$out/esp_err.h" "$out/esp_log.h" "$out/esp_heap_caps.h" \
+  "$out/freertos/FreeRTOS.h" "$out/freertos/task.h"
+$CC $FLAGS -I "$out" -I main/audio tests/host/test_timeline.c -o "$out/test_timeline"
+"$out/test_timeline"
 python3 -B tests/host/test_fable.py
 python3 -B tests/host/test_firmware_id.py
 # Engine v2 scheduler (from upstream, with its own harness).

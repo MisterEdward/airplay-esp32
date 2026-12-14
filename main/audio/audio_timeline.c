@@ -196,6 +196,7 @@ void audio_timeline_clear_slots(audio_timeline_t *t) {
   t->count = 0U;
   t->base_valid = false;
   t->playback_floor_valid = false;
+  t->seek_span = 0;
 
   portEXIT_CRITICAL(&t->lock);
 }
@@ -321,21 +322,33 @@ size_t audio_timeline_discard_from(audio_timeline_t *t, uint32_t epoch,
   return dropped;
 }
 
-size_t audio_timeline_trim_before(audio_timeline_t *t, uint32_t epoch,
-                                  uint32_t rtp) {
+static bool outside_anchor(const audio_timeline_t *t, uint32_t start,
+                           uint32_t anchor, uint32_t span) {
+  // A block straddling the anchor owns its first playable sample.
+  return rtp_diff(start + t->frame_samples, anchor) <= 0 ||
+         (span && rtp_diff(start, anchor) > (int32_t)span);
+}
+
+size_t audio_timeline_trim_for_anchor(audio_timeline_t *t, uint32_t epoch,
+                                      uint32_t rtp, uint32_t max_ahead) {
   if (!t || !t->desc) {
     return 0U;
   }
 
   size_t dropped = 0U;
   portENTER_CRITICAL(&t->lock);
+  if (max_ahead) {
+    t->seek_epoch = epoch;
+    t->seek_anchor = rtp;
+    t->seek_span = max_ahead;
+  }
 
   for (uint16_t i = 0; i < t->capacity; ++i) {
     audio_timeline_desc_t *d = &t->desc[i];
     if (!d->used || d->reading || d->epoch != epoch) {
       continue;
     }
-    if (rtp_diff(d->rtp_start + t->frame_samples, rtp) <= 0) {
+    if (outside_anchor(t, d->rtp_start, rtp, max_ahead)) {
       d->used = false;
       if (t->count > 0U) {
         t->count--;
@@ -350,6 +363,12 @@ size_t audio_timeline_trim_before(audio_timeline_t *t, uint32_t epoch,
     xSemaphoreGive(t->space_available);
   }
   return dropped;
+}
+
+size_t audio_timeline_trim_before(audio_timeline_t *t, uint32_t epoch,
+                                  uint32_t rtp) {
+  // The scheduler's ordinary trim must never arm or cancel a seek gate.
+  return audio_timeline_trim_for_anchor(t, epoch, rtp, 0);
 }
 
 size_t audio_timeline_free_slots(audio_timeline_t *t) {
@@ -401,6 +420,12 @@ void audio_timeline_set_playback_floor(audio_timeline_t *t, uint32_t epoch,
   t->playback_floor_valid = true;
   t->playback_floor_epoch = epoch;
   t->playback_floor_rtp = floor_rtp;
+  // A very long TCP silence may outlast the original send-ahead. Advance
+  // the window with playout so a later valid packet can still get in.
+  if (t->seek_span && t->seek_epoch == epoch &&
+      rtp_diff(floor_rtp, t->seek_anchor) > (int32_t)(t->seek_span / 2)) {
+    t->seek_anchor = floor_rtp - t->seek_span / 2;
+  }
   portEXIT_CRITICAL(&t->lock);
 }
 
@@ -492,10 +517,21 @@ bool audio_timeline_commit(audio_timeline_t *t,
   }
 
   desc->writing = false;
-  desc->used = true;
   if (t->writing_count > 0U) {
     t->writing_count--;
   }
+  // The reader can have passed the new position while the single AAC
+  // producer was waiting on a full ring or copying old PCM to PSRAM.
+  // Never publish that old phase into the space just freed by the anchor.
+  if (t->seek_span && desc->epoch == t->seek_epoch) {
+    if (outside_anchor(t, desc->rtp_start, t->seek_anchor, t->seek_span)) {
+      reservation->valid = false;
+      portEXIT_CRITICAL(&t->lock);
+      return false;
+    }
+    t->seek_span = 0;
+  }
+  desc->used = true;
   if (t->count < t->capacity) {
     t->count++;
   }

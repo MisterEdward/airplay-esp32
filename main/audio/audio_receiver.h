@@ -142,6 +142,8 @@ void audio_receiver_seek_flush(void);
 void audio_receiver_debug_stall(uint32_t ms);
 void audio_receiver_set_keep_open(bool enable);
 bool audio_receiver_get_keep_open(void);
+void audio_receiver_set_anchor_guard(bool enable);
+bool audio_receiver_get_anchor_guard(void);
 
 /**
  * Flush for a plain RTSP FLUSH.  On the realtime stream only audio from

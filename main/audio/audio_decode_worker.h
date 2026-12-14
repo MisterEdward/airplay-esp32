@@ -11,6 +11,9 @@
 
 #include "audio_packet.h"
 
+// Also bounds the amount of valid PCM that can precede a late anchor.
+#define AUDIO_DECODE_QUEUE_DEPTH 2048U
+
 typedef struct audio_decode_worker audio_decode_worker_t;
 struct audio_receiver_state;
 

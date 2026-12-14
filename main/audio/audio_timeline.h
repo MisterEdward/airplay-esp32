@@ -94,6 +94,12 @@ typedef struct {
   uint32_t playback_floor_rtp;
   uint32_t playback_floor_epoch;
 
+  /* One-shot gate after a buffered immediate flush. Metadata, including
+   * the gate, is protected by lock. Zero span disables it. */
+  uint32_t seek_epoch;
+  uint32_t seek_anchor;
+  uint32_t seek_span;
+
   /* Signalled by the consumer whenever a slot is released, so producers can
    * block instead of polling for space. */
   SemaphoreHandle_t space_available;
@@ -139,6 +145,12 @@ size_t audio_timeline_discard_from(audio_timeline_t *timeline, uint32_t epoch,
  * blocks dropped. */
 size_t audio_timeline_trim_before(audio_timeline_t *timeline, uint32_t epoch,
                                   uint32_t rtp);
+
+/* Trim stale PCM on both sides of a buffered seek and recheck in-flight
+ * copies until the first matching block is published. */
+size_t audio_timeline_trim_for_anchor(audio_timeline_t *timeline,
+                                      uint32_t epoch, uint32_t rtp,
+                                      uint32_t max_ahead);
 
 size_t audio_timeline_free_slots(audio_timeline_t *timeline);
 bool audio_timeline_is_nearly_full(audio_timeline_t *timeline);
