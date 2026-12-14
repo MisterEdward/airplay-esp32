@@ -329,7 +329,7 @@ scripts/fable/stalltest.sh mystall 3000 15000
 `seektest.sh` saves the full journal and a slice for this run, plus the
 Mac's Send-Q (`sendq-mytag.txt`). A sustained backlog before a flush can
 delay the first packet of the new position. In v2, `/api/debug/seek_mode`
-accepts `kb` for the next SETUP and two volatile switches.
+accepts `kb` for the next SETUP and the following volatile switches.
 
 - `seq=1` (default) uses the **latest** immediate `flushUntilSeq`, modulo
   2^23. The reader drains older packets before decryption. The worker holds
@@ -342,6 +342,17 @@ accepts `kb` for the next SETUP and two volatile switches.
 - `guard=1` (default) checks queued PCM at the anchor and again at publication
   until the first matching block. It allows the entire decode queue and
   timeline plus 10 s of headroom. `guard=0` restores the one-sided trim.
+- On the I2S output, `fade=1` (default) holds the 150 ms AirPlay fade at
+  zero until the first media block with a nonzero sample after resampling
+  and EQ. `fade=0` starts it on the first media block, including AAC priming
+  zeros. Both modes render the same frames. An open envelope stays open
+  across a mid-track RTP step. The seek trace detects PCM before output gain.
+
+For the pop test, set and verify the mode before each trial. Interleave
+20 seeks and 10 skips per mode in randomized pairs, matching the track and
+position within each pair. Keep the order hidden until the listener has
+reported every trial. Test with Edward at home during daytime. Count pops
+per action and per mode. Equal totals reject this hypothesis.
 
 Change one switch at a time between tests. Confirm alignment by ear with an
 iPhone sending to Bedroom Speakers and the Mac together.

@@ -112,6 +112,7 @@ static volatile audio_channel_mode_t channel_mode = AUDIO_CHANNEL_STEREO;
  * between them is not critical: each is a self-contained request. */
 static volatile uint32_t s_flush_epoch;
 static volatile bool s_pause_pending;
+static bool s_fade_on_pcm = true;
 static volatile audio_source_t s_requested_source = AUDIO_SOURCE_AIRPLAY;
 static volatile audio_source_t s_active_source = AUDIO_SOURCE_AIRPLAY;
 static volatile int32_t s_volume_q15[3] = {32768, 32768, 32768};
@@ -482,14 +483,16 @@ static void playback_task(void *arg) {
 
     /* ---- envelope -------------------------------------------------- */
     if (media) {
+      // AAC priming zeros still occupy their scheduled frames. Only the
+      // fade waits for signal, measured after resampling and speaker EQ.
       if (!s_pause_pending && !switch_pending &&
-          audio_envelope_state(&s_env) != ENVELOPE_OPEN &&
-          audio_envelope_state(&s_env) != ENVELOPE_FADING_IN) {
+          audio_envelope_start_media(&s_env, play, frames,
+                                     active == AUDIO_SOURCE_AIRPLAY &&
+                                         audio_output_get_fade_on_pcm())) {
         if (s_volume_snap[active]) {
           s_volume_snap[active] = false;
           audio_envelope_set_volume_now(&s_env, current_volume_target(active));
         }
-        audio_envelope_fade_in(&s_env);
         s_stats.fades_in++;
         ESP_LOGD(TAG, "Media after silence: fading in (src=%d)", active);
       }
@@ -705,6 +708,14 @@ void audio_output_pause(void) {
 
 void audio_output_resume(void) {
   s_pause_pending = false;
+}
+
+void audio_output_set_fade_on_pcm(bool enabled) {
+  __atomic_store_n(&s_fade_on_pcm, enabled, __ATOMIC_RELAXED);
+}
+
+bool audio_output_get_fade_on_pcm(void) {
+  return __atomic_load_n(&s_fade_on_pcm, __ATOMIC_RELAXED);
 }
 
 void audio_output_register_external_source(audio_output_pull_fn fn, void *ctx) {

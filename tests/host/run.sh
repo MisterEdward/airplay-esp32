@@ -11,6 +11,9 @@ $CC $FLAGS -I main -I main/audio -I main/network \
   main/audio/audio_envelope.c main/network/log_journal.c \
   main/source_volume.c -lm -o "$out/test_core"
 "$out/test_core"
+$CC $FLAGS -I main/audio tests/host/test_fade_start.c main/audio/audio_envelope.c \
+  -lm -o "$out/test_fade_start"
+"$out/test_fade_start"
 $CC $FLAGS -I main/audio tests/host/test_peq.c main/audio/audio_peq.c -lm \
   -o "$out/test_peq"
 "$out/test_peq"

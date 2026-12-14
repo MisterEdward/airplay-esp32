@@ -70,6 +70,22 @@ void audio_envelope_fade_in(audio_envelope_t *env) {
   env->state = ENVELOPE_FADING_IN;
 }
 
+bool audio_envelope_start_media(audio_envelope_t *env, const int16_t *pcm,
+                                size_t frames, bool wait_for_pcm) {
+  if (env->state == ENVELOPE_OPEN || env->state == ENVELOPE_FADING_IN) {
+    return false;
+  }
+  if (wait_for_pcm && env->state == ENVELOPE_SILENT) {
+    size_t i = 0;
+    while (i < frames && !pcm[2 * i] && !pcm[2 * i + 1])
+      ++i;
+    if (i == frames)
+      return false;
+  }
+  audio_envelope_fade_in(env);
+  return true;
+}
+
 void audio_envelope_fade_out(audio_envelope_t *env) {
   if (env->state == ENVELOPE_SILENT || env->state == ENVELOPE_FADING_OUT) {
     return;

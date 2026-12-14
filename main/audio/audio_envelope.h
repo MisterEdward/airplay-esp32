@@ -26,7 +26,7 @@
  * failure mode in earlier attempts).
  *
  * All state lives in the struct; no allocation, no ESP-IDF dependencies, so
- * the module is unit-tested on the host (tests/host/test_envelope.c).
+ * the module is unit-tested on the host (test_core.c and test_fade_start.c).
  */
 
 typedef enum {
@@ -56,6 +56,12 @@ void audio_envelope_init(audio_envelope_t *env, uint32_t sample_rate,
 
 /** Start (or continue) a fade-in from the current level. */
 void audio_envelope_fade_in(audio_envelope_t *env);
+
+/** Start a fade on a media block, returning true only on transition.
+ * With wait_for_pcm, a closed envelope waits for the first block with a
+ * nonzero sample in either channel. A cancelled fade-out reverses as usual. */
+bool audio_envelope_start_media(audio_envelope_t *env, const int16_t *pcm,
+                                size_t frames, bool wait_for_pcm);
 
 /** Start a fade-out from the current level towards silence. */
 void audio_envelope_fade_out(audio_envelope_t *env);

@@ -1349,8 +1349,9 @@ static esp_err_t stall_handler(httpd_req_t *req) {
   return httpd_resp_sendstr(req, body);
 }
 
-/* Diagnostic: GET /api/debug/seek_mode[?kb=N][&guard=0|1][&seq=0|1]
- * kb applies to the next SETUP. seq applies at the next immediate flush. */
+/* Diagnostic: GET /api/debug/seek_mode[?kb=N][&guard=0|1][&seq=0|1][&fade=0|1]
+ * kb applies to the next SETUP, seq at the next immediate flush and fade
+ * while the AirPlay envelope is closed. */
 static esp_err_t seek_mode_handler(httpd_req_t *req) {
   char query[48] = {0};
   char value[8] = {0};
@@ -1359,9 +1360,9 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
   if (parsed == ESP_OK) {
-    const char *names[] = {"guard", "seq"};
-    int switches[] = {-1, -1};
-    for (size_t i = 0; i < 2; i++) {
+    const char *names[] = {"guard", "seq", "fade"};
+    int switches[] = {-1, -1, -1};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
       esp_err_t found =
           httpd_query_key_value(query, names[i], value, sizeof(value));
       if (found == ESP_ERR_NOT_FOUND) {
@@ -1369,7 +1370,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       }
       if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                   "guard and seq must be 0 or 1");
+                                   "guard, seq and fade must be 0 or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1379,17 +1380,22 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     if (switches[1] >= 0) {
       audio_receiver_set_seq_gate(switches[1]);
     }
+    if (switches[2] >= 0) {
+      audio_output_set_fade_on_pcm(switches[2]);
+    }
     if (httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
       audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
     }
   }
-  char body[80];
+  char body[96];
   snprintf(body, sizeof(body),
-           "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s}",
+           "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
-           audio_receiver_get_seq_gate() ? "true" : "false");
+           audio_receiver_get_seq_gate() ? "true" : "false",
+           audio_output_get_fade_on_pcm() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);
 }
 

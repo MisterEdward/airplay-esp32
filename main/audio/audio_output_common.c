@@ -89,6 +89,14 @@ __attribute__((weak)) void audio_output_pause(void) {
 __attribute__((weak)) void audio_output_resume(void) {
 }
 
+__attribute__((weak)) void audio_output_set_fade_on_pcm(bool enabled) {
+  (void)enabled;
+}
+
+__attribute__((weak)) bool audio_output_get_fade_on_pcm(void) {
+  return false;
+}
+
 __attribute__((weak)) void
 audio_output_register_external_source(audio_output_pull_fn fn, void *ctx) {
   (void)fn;

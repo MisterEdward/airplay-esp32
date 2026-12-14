@@ -93,9 +93,9 @@ void audio_output_stop(void);
  * Seek / track change: whatever is queued for the current source is stale.
  * The render task fades the block it holds to zero over that block, closes
  * the envelope, resets the resampler and cancels a pending pause.  The next
- * media block fades in.  The I2S clock keeps running throughout — there is
- * no channel disable/enable, so the DMA cursor stays valid and the DAC never
- * sees a clock glitch.
+ * eligible media block fades in. The I2S clock keeps running throughout.
+ * The channel stays enabled so the DMA cursor remains valid and the DAC
+ * never sees a clock glitch.
  */
 void audio_output_flush(void);
 
@@ -110,6 +110,10 @@ void audio_output_pause(void);
 
 /** Cancel a pending pause; media arriving afterwards fades back in. */
 void audio_output_resume(void);
+
+/** Volatile A/B control for AirPlay fade-in on the I2S backend. */
+void audio_output_set_fade_on_pcm(bool enabled);
+bool audio_output_get_fade_on_pcm(void);
 
 /** Register (or clear, with fn=NULL) the external pull source. */
 void audio_output_register_external_source(audio_output_pull_fn fn, void *ctx);
