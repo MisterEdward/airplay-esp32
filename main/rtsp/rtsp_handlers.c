@@ -1902,6 +1902,7 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
 
     if (got_from_seq && got_from_ts && got_until_seq && got_until_ts) {
       has_deferred = true;
+      audio_trace_track_boundary(conn->sid, (uint32_t)flush_from_ts);
       ESP_LOGI(TAG,
                "FLUSHBUFFERED deferred: fromSeq=%" PRId64 " fromTS=%" PRId64
                " untilSeq=%" PRId64 " untilTS=%" PRId64,
@@ -1911,7 +1912,7 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
       // never sends, and the next track arrives at flushFromTS, contiguous.
       // Upstream's engine arms a cut at flushUntilTS instead
       // (audio_receiver_set_deferred_flush), which would land seconds into
-      // the next track; the engine's RTP-phase handling covers the boundary.
+      // the next track. Only the gap diagnostics record this boundary.
     } else {
       has_until = !got_from_seq && got_until_seq;
       immediate_until_seq = (uint32_t)flush_until_seq;

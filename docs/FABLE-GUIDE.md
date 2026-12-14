@@ -402,6 +402,12 @@ page estimates local time from the browser clock and the response's
 `uptime_ms`. The ring survives journal wrap and lost trace lines. Save
 it before restarting or flashing the speaker. No NVS writes are involved.
 
+`track_phase` means the next decoded AAC packet matched a deferred
+`flushFromTS` and was blocked by the outgoing track's 1024-sample grid.
+Only a gap at the end of the last published block qualifies. This evidence
+takes precedence over packet age because a full decode queue can stop TCP
+reads while the new audio is already on the receiver.
+
 A `START STALL` while playing with a mapped anchor and no acquisition
 for 3 s opens a single `start_stall` event. Its start time includes the
 initial wait from the anchor. Packet and decoder ages are sampled at

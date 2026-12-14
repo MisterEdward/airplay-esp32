@@ -313,7 +313,7 @@ async function loadDropouts(t,uptime){
     var r=await fetch('/api/dropouts',{cache:'no-store'});
     if(!r.ok)throw Error();
     var h=await r.json(),boot=Date.now()-h.uptime_ms;
-    var labels={start_stall:'Stalled start',tcp:'TCP data',udp:'UDP data',ptp:'PTP clock',ptp_jump:'PTP jump',decoder:'Decoder',underrun:'Underrun'};
+    var labels={start_stall:'Stalled start',track_phase:'Track boundary (RTP phase)',tcp:'TCP data',udp:'UDP data',ptp:'PTP clock',ptp_jump:'PTP jump',decoder:'Decoder',underrun:'Underrun'};
     var body=el('gap-body');
     body.textContent='';gapLive=null;
     for(var e of h.events){

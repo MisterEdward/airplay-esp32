@@ -273,12 +273,14 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
   // not a break: the phone carries on from where it stopped, and muting there
   // cut a hole where its new frames joined the buffered ones.
   const uint32_t frame_samples = state->engine_v2.timeline.frame_samples;
+  bool short_step = false;
   if (state->aac_diag_rtp_valid) {
     const int32_t delta =
         (int32_t)(packet->rtp_timestamp - state->aac_diag_last_rtp);
     if (state->aac_diag_epoch != packet->epoch) {
       state->aac_prime_left = AAC_PRIME_FRAMES;
     } else if (delta != (int32_t)frame_samples) {
+      short_step = delta > 0 && delta < (int32_t)frame_samples;
       ESP_LOGW(TAG,
                "RTP step %" PRId32 " at rtp=%" PRIu32 " (expected %" PRIu32 ")",
                delta, packet->rtp_timestamp, frame_samples);
@@ -318,6 +320,13 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
     return false;
   }
 
+  // Only inspect the ring on a possible partial last AAC packet, after
+  // both RTP gates, immediately before the producer would wait.
+  if (short_step &&
+      audio_timeline_phase_blocked(&state->engine_v2.timeline, packet->epoch,
+                                   packet->rtp_timestamp)) {
+    audio_trace_track_blocked(packet->epoch, packet->rtp_timestamp);
+  }
   if (!audio_engine_v2_push_pcm_wait(&state->engine_v2, packet->epoch,
                                      packet->rtp_timestamp, decode_buffer,
                                      (size_t)decoded_samples, (uint8_t)channels,

@@ -27,6 +27,9 @@ void audio_trace_ready(void);
 void audio_trace_data(void);
 void audio_trace_anchor(void);
 void audio_trace_seek(int64_t flush_us);
+// Diagnostic only. Neither call changes the timeline or arms a flush.
+void audio_trace_track_boundary(uint32_t sid, uint32_t from_rtp);
+void audio_trace_track_blocked(uint32_t epoch, uint32_t rtp);
 void audio_trace_epoch(uint32_t epoch);
 void audio_trace_pause(void);
 void audio_trace_packet(void);

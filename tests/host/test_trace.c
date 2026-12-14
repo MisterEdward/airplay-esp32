@@ -26,6 +26,78 @@ static void render(bool scheduled, size_t concealed) {
                      8, pcm, 353, concealed);
 }
 
+static void phase_setup(uint32_t from, uint32_t step) {
+  audio_trace_setup(77, 800000, true);
+  audio_trace_epoch(1);
+  audio_trace_drain();
+  e.scheduler.epoch = 1;
+  e.scheduler.cursor_rtp = from - step - 192U * 1024;
+  render(true, 0);
+  audio_trace_packet();
+  audio_trace_track_boundary(77, from);
+  audio_trace_pcm(1, from - step);
+  fake_now_us += 4458000;
+  e.scheduler.cursor_rtp = from - step + 1024;
+}
+
+static void check_phase_gap(unsigned missing, const char *cause) {
+  audio_dropout_t entry;
+  bool ongoing;
+  uint32_t id = trace.gap.count + 1;
+  e.scheduler.cursor_rtp += missing;
+  render(missing != 0, missing);
+  assert(audio_trace_dropout(id, &entry, &ongoing) && ongoing);
+  assert(!strcmp(entry.cause, cause));
+  fake_now_us += 8000;
+  e.scheduler.cursor_rtp += 353;
+  render(true, 0);
+  assert(audio_trace_dropout(id, &entry, &ongoing) && !ongoing);
+  assert(!strcmp(entry.cause, cause) && entry.duration_ms == 8);
+}
+
+static void test_track_phase(void) {
+  // Two earlier boundaries and the 16 -> I Decided transition on c0bdfdb.
+  const uint32_t cases[][3] = {{2183922324U, 222, 81},
+                               {2212080174U, 922, 271},
+                               {4191360637U, 778, 205},
+                               {0, 222, 0}}; // RTP wrap and an exact block end
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+    uint32_t from = cases[i][0];
+    phase_setup(from, cases[i][1]);
+    audio_trace_track_boundary(77, from); // duplicate
+    audio_trace_track_blocked(1, from);
+    if (i == 1)
+      audio_trace_pcm(1, from); // producer woke before the render trace
+    check_phase_gap(cases[i][2], "track_phase");
+    check_phase_gap(5, "tcp"); // one-shot evidence
+  }
+
+  phase_setup(10000, 778);
+  audio_trace_track_boundary(77, 20000); // superseded before decode
+  audio_trace_track_blocked(1, 10000);
+  check_phase_gap(205, "tcp");
+  phase_setup(10000, 778);
+  audio_trace_track_blocked(2, 10000); // stale worker
+  check_phase_gap(205, "tcp");
+  phase_setup(10000, 1024);
+  audio_trace_track_blocked(1, 10000); // same phase
+  check_phase_gap(205, "tcp");
+  phase_setup(10000, 778);
+  audio_trace_track_blocked(1, 10000);
+  e.scheduler.cursor_rtp -= 4096;
+  check_phase_gap(205, "tcp"); // an unrelated earlier hole
+  phase_setup(10000, 778);
+  audio_trace_track_blocked(1, 10000);
+  e.scheduler.cursor_rtp += 1;
+  render(true, 0); // clean transition
+  check_phase_gap(205, "tcp");
+  phase_setup(10000, 778);
+  audio_trace_track_blocked(1, 10000);
+  audio_trace_epoch(1); // immediate flush invalidates the evidence
+  render(true, 0);
+  check_phase_gap(205, "tcp");
+}
+
 static void test_start_stall(void) {
   audio_dropout_t entry;
   bool ongoing;
@@ -173,5 +245,6 @@ int main(void) {
   assert(audio_trace_dropout(AUDIO_DROPOUT_CAPACITY + 4, &entry, &ongoing));
   assert(ongoing && entry.duration_ms == 0);
   test_start_stall();
+  test_track_phase();
   puts("Engine v2 event tests passed");
 }

@@ -28,6 +28,8 @@ static audio_dropout_t history[AUDIO_DROPOUT_CAPACITY];
 static struct {
   uint32_t sid, epoch, first_rtp, last_rtp;
   bool tcp, started, have_pcm, scheduled;
+  bool boundary_valid, phase_blocked;
+  uint32_t boundary_rtp, old_end_rtp;
   int64_t connect, setup, ready, data, anchor, flush, first;
   int64_t packet, decode;
   audio_gap_t gap;
@@ -102,7 +104,8 @@ static void gap(event_t *e, int64_t us, bool playing, bool media, bool ptp) {
     g->acquired = playing && media;
     return;
   }
-  e->cause = g->cause;
+  if (g->cause)
+    e->cause = g->cause;
   sample_ages(e, ptp);
   audio_gap_edge_t edge = audio_gap_update(g, us, playing, media, e->cause);
   if (edge != GAP_NONE) {
@@ -145,6 +148,7 @@ static void stop(void) {
   event_t e = {.sid = trace.sid, .epoch = trace.epoch};
   gap(&e, esp_timer_get_time(), false, false, false);
   trace.scheduled = false;
+  trace.boundary_valid = trace.phase_blocked = false;
   trace.flush = trace.first = 0;
 }
 
@@ -183,6 +187,32 @@ void audio_trace_anchor(void) {
 void audio_trace_seek(int64_t flush_us) {
   portENTER_CRITICAL(&mux);
   trace.flush = flush_us;
+  portEXIT_CRITICAL(&mux);
+}
+
+void audio_trace_track_boundary(uint32_t sid, uint32_t from_rtp) {
+  portENTER_CRITICAL(&mux);
+  if (trace.tcp && sid == trace.sid) {
+    trace.boundary_rtp = from_rtp;
+    trace.boundary_valid = true;
+  }
+  portEXIT_CRITICAL(&mux);
+}
+
+void audio_trace_track_blocked(uint32_t epoch, uint32_t rtp) {
+  portENTER_CRITICAL(&mux);
+  if (epoch == trace.epoch && trace.boundary_valid &&
+      rtp == trace.boundary_rtp) {
+    trace.boundary_valid = false;
+    // The overlap must be with the last PCM actually published. The
+    // first packet accepted by the sequence gate can be on another grid.
+    uint32_t step = rtp - trace.last_rtp;
+    if (trace.have_pcm && trace.scheduled && step > 0 &&
+        step < AUDIO_TIMELINE_FRAME_SAMPLES) {
+      trace.phase_blocked = true;
+      trace.old_end_rtp = trace.last_rtp + AUDIO_TIMELINE_FRAME_SAMPLES;
+    }
+  }
   portEXIT_CRITICAL(&mux);
 }
 
@@ -253,12 +283,24 @@ void audio_trace_render(const audio_engine_v2_t *engine, uint32_t epoch,
   }
   bool acquire = scheduled && !trace.scheduled;
   trace.scheduled = scheduled;
+  bool track_gap = false;
+  if (trace.phase_blocked) {
+    // Retiring the last old block can wake the decoder before this trace
+    // runs. Match the render cursor, independent of the current occupancy.
+    int32_t past = (int32_t)(s->cursor_rtp - trace.old_end_rtp);
+    if (past > 0 || !scheduled) {
+      track_gap =
+          past >= 0 && (size_t)past <= frames && (!scheduled || concealed);
+      trace.phase_blocked = false;
+    }
+  }
   if (!acquire && !trace.flush && !concealed && scheduled && !trace.gap.cause) {
     portEXIT_CRITICAL(&mux);
     return;
   }
   event_t e = {.epoch = epoch,
                .sid = trace.sid,
+               .cause = track_gap ? "track_phase" : NULL,
                .blocks =
                    __atomic_load_n(&engine->timeline.count, __ATOMIC_RELAXED)};
   if (acquire) {
