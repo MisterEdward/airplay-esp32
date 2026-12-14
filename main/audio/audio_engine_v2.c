@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "audio_engine_v2.h"
+#include "audio_trace.h"
 
 #include <inttypes.h>
 #include <string.h>
@@ -19,7 +20,6 @@ static const char *TAG = "audio_v2";
 #define AUDIO_V2_PUSH_WAIT_SLICE_MS 50U
 
 /* Startup watchdog: first report, then the interval between repeats. */
-#define START_STALL_AFTER_US  3000000LL
 #define START_STALL_REPEAT_US 10000000LL
 
 esp_err_t audio_engine_v2_init(audio_engine_v2_t *engine,
@@ -138,7 +138,7 @@ bool audio_engine_v2_set_frame_samples(audio_engine_v2_t *engine,
 }
 
 /* Startup watchdog report.  Logs the engine's state once a start has waited
- * START_STALL_AFTER_US past its first anchor, then every
+ * AUDIO_START_STALL_US past its first anchor, then every
  * START_STALL_REPEAT_US for as long as it stays stuck.  Called from the
  * render path and from every anchor, so a stall still shows when nothing is
  * rendering. */
@@ -147,8 +147,9 @@ static void start_watchdog_check(audio_engine_v2_t *engine, int64_t now_us) {
       engine->start_watchdog_epoch != engine->scheduler.epoch ||
       engine->scheduler.state == AUDIO_SCHED_PLAYING ||
       engine->start_watchdog_anchor_us <= 0 ||
-      now_us - engine->start_watchdog_anchor_us < START_STALL_AFTER_US ||
-      now_us - engine->start_watchdog_report_us < START_STALL_REPEAT_US) {
+      now_us - engine->start_watchdog_anchor_us < AUDIO_START_STALL_US ||
+      (engine->start_watchdog_report_us &&
+       now_us - engine->start_watchdog_report_us < START_STALL_REPEAT_US)) {
     return;
   }
   engine->start_watchdog_report_us = now_us;
@@ -156,6 +157,7 @@ static void start_watchdog_check(audio_engine_v2_t *engine, int64_t now_us) {
   memset(&diag, 0, sizeof(diag));
   (void)audio_timeline_get_diag(&engine->timeline, engine->scheduler.epoch,
                                 engine->scheduler.wanted_rtp, &diag);
+  audio_trace_start_stall(engine, now_us, diag.count);
   ESP_LOGE(TAG,
            "START STALL: %" PRId64 " s since anchor, renders=%" PRIu64
            " epoch=%" PRIu32 " anchor=%" PRIu32

@@ -56,6 +56,44 @@ static void emit(event_t e, kind_t kind) {
   events[(head + count++) % PENDING] = e;
 }
 
+static void sample_ages(event_t *e, bool ptp) {
+  ptp_stats_t stats;
+  ptp_clock_get_stats(&stats);
+  e->packet = ms(esp_timer_get_time(), trace.packet);
+  e->decode = ms(esp_timer_get_time(), trace.decode);
+  e->ptp = (int)stats.last_sample_age_ms;
+  if (!e->cause)
+    e->cause = audio_gap_cause(trace.tcp, ptp, e->packet, e->ptp, e->decode,
+                               stats.last_jump_age_ms < 1000);
+}
+
+// A START STALL can precede the first acquired block. Count it once,
+// including the full wait from the watchdog's first anchor. The normal
+// gap path closes it on media, pause, teardown or an epoch transition.
+void audio_trace_start_stall(const audio_engine_v2_t *engine, int64_t now_us,
+                             size_t blocks) {
+  portENTER_CRITICAL(&mux);
+  int64_t start = engine->start_watchdog_anchor_us;
+  audio_gap_t *g = &trace.gap;
+  if (engine->playing && engine->clock_map.valid &&
+      engine->start_watchdog_armed &&
+      engine->start_watchdog_epoch == trace.epoch &&
+      engine->scheduler.epoch == trace.epoch &&
+      engine->scheduler.state != AUDIO_SCHED_PAUSED &&
+      engine->scheduler.state != AUDIO_SCHED_PLAYING && start > 0 &&
+      now_us - start >= AUDIO_START_STALL_US && !trace.scheduled &&
+      !g->acquired && audio_gap_begin(g, start, "start_stall") == GAP_START) {
+    event_t e = {.sid = trace.sid,
+                 .epoch = trace.epoch,
+                 .blocks = blocks,
+                 .at = journal_ms(start),
+                 .cause = g->cause};
+    sample_ages(&e, false);
+    emit(e, DRY);
+  }
+  portEXIT_CRITICAL(&mux);
+}
+
 static void gap(event_t *e, int64_t us, bool playing, bool media, bool ptp) {
   audio_gap_t *g = &trace.gap;
   if (g->cause && playing && !media)
@@ -64,15 +102,8 @@ static void gap(event_t *e, int64_t us, bool playing, bool media, bool ptp) {
     g->acquired = playing && media;
     return;
   }
-  ptp_stats_t stats;
-  ptp_clock_get_stats(&stats);
-  e->packet = ms(esp_timer_get_time(), trace.packet);
-  e->decode = ms(esp_timer_get_time(), trace.decode);
-  e->ptp = (int)stats.last_sample_age_ms;
-  e->cause = g->cause
-                 ? g->cause
-                 : audio_gap_cause(trace.tcp, ptp, e->packet, e->ptp, e->decode,
-                                   stats.last_jump_age_ms < 1000);
+  e->cause = g->cause;
+  sample_ages(e, ptp);
   audio_gap_edge_t edge = audio_gap_update(g, us, playing, media, e->cause);
   if (edge != GAP_NONE) {
     e->ms = us > g->since_us ? ms(us, g->since_us) : 0;

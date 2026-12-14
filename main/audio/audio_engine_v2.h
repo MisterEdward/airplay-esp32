@@ -15,6 +15,8 @@
 #include "audio_scheduler.h"
 #include "audio_timeline.h"
 
+#define AUDIO_START_STALL_US 3000000LL
+
 typedef struct {
   audio_epoch_t epoch;
   audio_timeline_t timeline;

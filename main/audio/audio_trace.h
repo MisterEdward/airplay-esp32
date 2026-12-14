@@ -31,6 +31,8 @@ void audio_trace_epoch(uint32_t epoch);
 void audio_trace_pause(void);
 void audio_trace_packet(void);
 void audio_trace_pcm(uint32_t epoch, uint32_t rtp);
+void audio_trace_start_stall(const audio_engine_v2_t *engine, int64_t now_us,
+                             size_t blocks);
 void audio_trace_render(const audio_engine_v2_t *engine, uint32_t epoch,
                         int64_t local_ns, int64_t network_ns, bool ptp,
                         bool locked, uint32_t backlog, const int16_t *pcm,

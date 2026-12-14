@@ -26,6 +26,62 @@ static void render(bool scheduled, size_t concealed) {
                      8, pcm, 353, concealed);
 }
 
+static void test_start_stall(void) {
+  audio_dropout_t entry;
+  bool ongoing;
+  audio_trace_status_t status;
+  audio_trace_epoch(1);
+  audio_trace_drain();
+  e.playing = true;
+  e.scheduler.epoch = e.start_watchdog_epoch = 1;
+  e.scheduler.state = AUDIO_SCHED_PREROLL;
+  e.start_watchdog_armed = true;
+  int64_t start = fake_now_us;
+  e.start_watchdog_anchor_us = start;
+  fake_now_us += AUDIO_START_STALL_US;
+  uint32_t first = trace.gap.count + 1;
+  e.clock_map.valid = false;
+  audio_trace_start_stall(&e, fake_now_us, 192);
+  e.clock_map.valid = true;
+  e.playing = false;
+  audio_trace_start_stall(&e, fake_now_us, 192);
+  e.playing = true;
+  e.scheduler.state = AUDIO_SCHED_PAUSED;
+  audio_trace_start_stall(&e, fake_now_us, 192);
+  e.scheduler.state = AUDIO_SCHED_PREROLL;
+  e.start_watchdog_epoch = 2;
+  audio_trace_start_stall(&e, fake_now_us, 192);
+  e.start_watchdog_epoch = 1;
+  audio_trace_start_stall(&e, fake_now_us - 1, 1);
+  assert(!audio_trace_dropout(first, &entry, &ongoing));
+  assert(!count);
+  audio_trace_start_stall(&e, fake_now_us, 1);
+  assert(count == 1 && events[head].kind == DRY && events[head].blocks == 1);
+  assert(audio_trace_dropout(first, &entry, &ongoing) && ongoing);
+  assert(entry.start_ms == start / 1000 && entry.duration_ms == 3000);
+  assert(!strcmp(entry.cause, "start_stall"));
+  fake_now_us += 10000000;
+  audio_trace_start_stall(&e, fake_now_us, 76);
+  render(false, 0);
+  assert(count == 1 && !trace.gap.acquired);
+  audio_trace_status(&status);
+  assert(status.dropouts == first && !strcmp(status.cause, "start_stall"));
+  int64_t elapsed = status.dropout_ms;
+  render(true, 0);
+  assert(audio_trace_dropout(first, &entry, &ongoing) && !ongoing);
+  assert(entry.duration_ms == 13000);
+  audio_trace_status(&status);
+  assert(!status.cause && status.dropout_ms == elapsed);
+  audio_trace_epoch(1);
+  e.scheduler.state = AUDIO_SCHED_PREROLL;
+  e.start_watchdog_anchor_us = fake_now_us;
+  fake_now_us += 4000000;
+  audio_trace_start_stall(&e, fake_now_us, 76);
+  audio_trace_pause();
+  assert(audio_trace_dropout(first + 1, &entry, &ongoing) && !ongoing);
+  assert(entry.duration_ms == 4000);
+}
+
 int main(void) {
   audio_dropout_t entry;
   bool ongoing;
@@ -116,5 +172,6 @@ int main(void) {
   assert(!audio_trace_dropout(4, &entry, &ongoing));
   assert(audio_trace_dropout(AUDIO_DROPOUT_CAPACITY + 4, &entry, &ongoing));
   assert(ongoing && entry.duration_ms == 0);
+  test_start_stall();
   puts("Engine v2 event tests passed");
 }

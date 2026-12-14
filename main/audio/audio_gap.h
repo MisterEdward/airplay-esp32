@@ -31,6 +31,16 @@ static inline const char *audio_gap_cause(bool tcp, bool ptp, int packet_ms,
 
 typedef enum { GAP_NONE, GAP_START, GAP_END } audio_gap_edge_t;
 
+static inline audio_gap_edge_t audio_gap_begin(audio_gap_t *g, int64_t us,
+                                               const char *cause) {
+  if (g->cause)
+    return GAP_NONE;
+  g->count++;
+  g->since_us = us;
+  g->cause = cause;
+  return GAP_START;
+}
+
 static inline audio_gap_edge_t audio_gap_update(audio_gap_t *g, int64_t us,
                                                 bool playing, bool media,
                                                 const char *cause) {
@@ -38,14 +48,8 @@ static inline audio_gap_edge_t audio_gap_update(audio_gap_t *g, int64_t us,
     g->acquired = false;
   else if (media)
     g->acquired = true;
-  if (g->acquired && !media) {
-    if (g->cause)
-      return GAP_NONE;
-    g->count++;
-    g->since_us = us;
-    g->cause = cause;
-    return GAP_START;
-  }
+  if (g->acquired && !media)
+    return audio_gap_begin(g, us, cause);
   if (!g->cause)
     return GAP_NONE;
   if (us > g->since_us)

@@ -374,6 +374,13 @@ page estimates local time from the browser clock and the response's
 `uptime_ms`. The ring survives journal wrap and lost trace lines. Save
 it before restarting or flashing the speaker. No NVS writes are involved.
 
+A `START STALL` while playing with a mapped anchor and no acquisition
+for 3 s opens a single `start_stall` event. Its start time includes the
+initial wait from the anchor. Packet and decoder ages are sampled at
+detection. Repeated watchdog reports do not count again. The event ends
+at scheduled media, pause or a new epoch. Waiting without an anchor,
+normal preroll below 3 s and silence encoded in music do not count.
+
 `GET /api/debug/stall?ms=N` stops buffered reads for 0–60000 ms (0 cancels).
 It starts before the next recv, possibly after the current recv returns.
 Use the logged start and end. The TCP connection can still receive bytes
