@@ -69,9 +69,19 @@ Order matters: section A makes everything after it measurable.
     pool) and evaluate `0ac2b57` (warm PTP re-lock, in
     `archive/perf-session-start-rtsp-path`; touches sync).  *Improves:*
     click-to-sound under 1 s (1.73 s measured on the old engine).
+    On 13 Dec, six v2 Music starts took a median 2,422 ms from click
+    to first sample. From SETUP reply to data accept the median was
+    136 ms, up from 25–30 ms in November (guide §7). The buffered
+    accept loop polls every 100 ms again. Time it separately in C10
+    before attributing the full regression to polling.
 11. **Smooth, fast seek.**  A fade-out instead of the hard cut (guide §7)
     and a target under 0.6 s to sound (median 0.68 s on the old engine).
     *Improves:* seek feels like a HomePod's.
+    The 13 Dec baseline across all three A1 runs and the B7 control
+    is 790 ms from immediate flush to nonzero PCM (16 seeks, range
+    638–1,082 ms, two over 1 s). The seek overlapping a deliberate
+    3 s reader stall took 2,518 ms. Including it gives 806 ms over
+    17 seeks. These are pre-gain measurements, before DAC output.
 12. **Remembered pairing.**  Keep the phone as a known controller so a
     reconnect skips pair-setup; prototype in `archive/proto-fast-pairing`.
     *Improves:* near-instant reconnects.
@@ -112,8 +122,11 @@ Order matters: section A makes everything after it measurable.
 
 Rewriting core systems is not worth it now:
 
-- The CPU is not the bottleneck: the AAC decoder used ~9 % of a core, and
-  the EQ ~7 % (an estimate).  The link is the bottleneck.
+- Measure CPU and link load independently. In two warm four-second
+  snapshots on v2 (`c8e1a9a`, Music, Warm + air), `audio_play` used
+  62.94% and 65.02% of a core. `audio_decode` used 15.90% and 16.44%.
+  The old decoder measurement and EQ estimate do not establish which
+  resource limits this build.
 - A rewrite resets months of measured sync behaviour.  The engine v2 port
   showed the cost: diagnostics and hardening were lost.
 - Staying close to upstream (now GPL-3.0, same licence) keeps its future
@@ -127,10 +140,10 @@ What is worth it is small, measured changes that use the S3:
     ~20 ms.  Make the I2S ISR and the render hot path IRAM-safe, and check
     flash auto-suspend for this chip.  *Improves:* removes a whole class of
     bugs instead of avoiding writes one caller at a time.
-23. **Measure the CPU first.**  `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS` is
-    off, so there are no per-task CPU numbers.  `archive/fable-5.1` has a
-    task-stats endpoint.  *Improves:* optimizations aimed by data, not
-    guesses.
+23. **Measure the CPU first.** A4 enabled 64-bit FreeRTOS runtime stats.
+    Use successive `/api/tasks` snapshots (guide §5) to isolate EQ and
+    tracing costs at the same sample rate and source position. Measure
+    both cores, including idle, before changing priorities or DSP code.
 24. **Core and priority layout.**  Decide on purpose which core runs Wi-Fi
     and lwIP and which runs render, decode and PTP, and document the
     priorities.  *Improves:* less jitter while the network bursts.
