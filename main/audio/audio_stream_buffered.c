@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <errno.h>
+#include <inttypes.h>
 #include <netinet/in.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -182,21 +183,41 @@ static void buffered_audio_task(void *pvParameters) {
       audio_trace_packet();
       state->stats.packets_received++;
 
+      if (packet_len < 12) {
+        state->stats.packets_dropped++;
+        continue;
+      }
       uint32_t seq_no = (packet[1] << 16) | (packet[2] << 8) | packet[3];
-      uint32_t timestamp =
-          (packet[4] << 24) | (packet[5] << 16) | (packet[6] << 8) | packet[7];
+      uint32_t timestamp = ((uint32_t)packet[4] << 24) | (packet[5] << 16) |
+                           (packet[6] << 8) | packet[7];
 
       // Snapshot the epoch before the gate so a seek that lands between the
       // gate and the decode invalidates this packet rather than letting it
       // reach the timeline of the new segment.
-      const uint32_t epoch = audio_epoch_get(&state->engine_v2.epoch);
+      uint32_t epoch;
+      audio_seek_result_t result;
+      do {
+        epoch = audio_epoch_get(&state->engine_v2.epoch);
+        result = audio_seek_packet(&state->seek_gate, seq_no);
+        if (result == SEEK_RETRY) {
+          vTaskDelay(1);
+        }
+      } while (result == SEEK_RETRY && stream->running);
+      if (!stream->running) {
+        break;
+      }
       (void)__atomic_add_fetch(&state->engine_v2.diag_rx_packets, 1U,
                                __ATOMIC_RELAXED);
 
       // Drop stale pre-seek/old-track packets before AES and AAC work.  The
       // bytes still have to be drained from TCP (done above), but they no
       // longer consume decoder time or enter the PCM ring buffer.
-      if (!audio_stream_accept_timestamp(state, timestamp)) {
+      if (result == SEEK_OLD) {
+        state->seek_backlog_dropped++;
+      }
+      if (result == SEEK_OLD ||
+          (!audio_seek_ordered(&state->seek_gate) &&
+           !audio_stream_accept_timestamp(state, timestamp))) {
         state->stats.packets_dropped++;
         (void)__atomic_add_fetch(&state->engine_v2.diag_gate_drops, 1U,
                                  __ATOMIC_RELAXED);
@@ -220,6 +241,13 @@ static void buffered_audio_task(void *pvParameters) {
 
       state->stats.last_seq = (uint16_t)(seq_no & 0xFFFF);
       state->stats.last_timestamp = timestamp;
+      if (result == SEEK_FIRST || result == SEEK_RENUMBERED) {
+        state->seek_backlog_ended = true;
+        ESP_LOGI(TAG,
+                 "Seek: seq=%" PRIu32 " rtp=%" PRIu32 " backlog=%" PRIu32 "%s",
+                 seq_no & SEEK_SEQ_MASK, timestamp, state->seek_backlog_dropped,
+                 result == SEEK_RENUMBERED ? " renumbered" : "");
+      }
 
       state->blocks_read++;
       state->blocks_read_in_sequence++;

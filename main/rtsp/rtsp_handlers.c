@@ -1878,7 +1878,7 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
   int64_t flush_us = esp_timer_get_time();
   // AirPlay 2 FLUSHBUFFERED carries an optional bplist with:
   //   flushFromSeq / flushFromTS  — first sequence/timestamp to discard
-  //   flushUntilSeq / flushUntilTS — last sequence/timestamp to discard
+  //   flushUntilSeq — first sequence to keep, flushUntilTS — old RTP end
   //
   // If flushFromSeq is absent → immediate flush (stop and discard everything).
   // If flushFromSeq is present → deferred flush: drop exactly the packets
@@ -1887,7 +1887,7 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
   //   audio_receiver_set_deferred_flush()).
   bool has_deferred = false;
   bool has_until = false;
-  int64_t immediate_until_seq = 0, immediate_until_ts = 0;
+  uint32_t immediate_until_seq = 0;
   if (body && body_len >= 8 && memcmp(body, "bplist00", 8) == 0) {
     int64_t flush_from_seq = 0, flush_from_ts = 0;
     int64_t flush_until_seq = 0, flush_until_ts = 0;
@@ -1913,9 +1913,8 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
       // (audio_receiver_set_deferred_flush), which would land seconds into
       // the next track; the engine's RTP-phase handling covers the boundary.
     } else {
-      has_until = got_until_seq && got_until_ts;
-      immediate_until_seq = flush_until_seq;
-      immediate_until_ts = flush_until_ts;
+      has_until = !got_from_seq && got_until_seq;
+      immediate_until_seq = (uint32_t)flush_until_seq;
       ESP_LOGI(TAG,
                "sid=%" PRIu32 " FLUSHBUFFERED immediate untilSeq=%" PRId64
                " untilTS=%" PRId64 "%s",
@@ -1927,11 +1926,7 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
   if (!has_deferred) {
     // Immediate flush: discard everything and reset now.
     if (has_until) {
-      // The engine tells old backlog from the new position by the break in
-      // the RTP sequence (audio_receiver_seek_flush), not by flushUntilSeq.
-      (void)immediate_until_seq;
-      (void)immediate_until_ts;
-      audio_receiver_seek_flush();
+      audio_receiver_seek_flush_until(immediate_until_seq);
     } else {
       audio_receiver_seek_flush();
     }

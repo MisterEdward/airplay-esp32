@@ -1303,33 +1303,46 @@ static esp_err_t stall_handler(httpd_req_t *req) {
   return httpd_resp_sendstr(req, body);
 }
 
-/* Diagnostic: GET /api/debug/seek_mode[?kb=N][&guard=0|1]
- * kb = audioBufferSize advertised in the next SETUP, in KiB. */
+/* Diagnostic: GET /api/debug/seek_mode[?kb=N][&guard=0|1][&seq=0|1]
+ * kb applies to the next SETUP. seq applies at the next immediate flush. */
 static esp_err_t seek_mode_handler(httpd_req_t *req) {
-  char query[32] = {0};
+  char query[48] = {0};
   char value[8] = {0};
   esp_err_t parsed = httpd_req_get_url_query_str(req, query, sizeof(query));
   if (parsed == ESP_ERR_HTTPD_RESULT_TRUNC) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
   if (parsed == ESP_OK) {
-    esp_err_t found =
-        httpd_query_key_value(query, "guard", value, sizeof(value));
-    if (found != ESP_ERR_NOT_FOUND) {
+    const char *names[] = {"guard", "seq"};
+    int switches[] = {-1, -1};
+    for (size_t i = 0; i < 2; i++) {
+      esp_err_t found =
+          httpd_query_key_value(query, names[i], value, sizeof(value));
+      if (found == ESP_ERR_NOT_FOUND) {
+        continue;
+      }
       if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                   "guard must be 0 or 1");
+                                   "guard and seq must be 0 or 1");
       }
-      audio_receiver_set_anchor_guard(value[0] == '1');
+      switches[i] = value[0] == '1';
+    }
+    if (switches[0] >= 0) {
+      audio_receiver_set_anchor_guard(switches[0]);
+    }
+    if (switches[1] >= 0) {
+      audio_receiver_set_seq_gate(switches[1]);
     }
     if (httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
       audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
     }
   }
-  char body[64];
-  snprintf(body, sizeof(body), "{\"audio_buffer_kb\":%u,\"guard\":%s}",
+  char body[80];
+  snprintf(body, sizeof(body),
+           "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
-           audio_receiver_get_anchor_guard() ? "true" : "false");
+           audio_receiver_get_anchor_guard() ? "true" : "false",
+           audio_receiver_get_seq_gate() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);
 }

@@ -106,6 +106,16 @@ static void decode_task(void *arg) {
     (void)__atomic_add_fetch(&worker->state->engine_v2.diag_dequeued, 1U,
                              __ATOMIC_RELAXED);
 
+    // Keep new audio compressed until SETRATEANCHORTIME. Another flush
+    // invalidates this job even when it replaces a still-pending hold.
+    while (worker->running && audio_seek_held(&worker->state->seek_gate) &&
+           job->generation ==
+               __atomic_load_n(&worker->cancel_generation, __ATOMIC_ACQUIRE) &&
+           audio_epoch_matches(&worker->state->engine_v2.epoch,
+                               job->packet.epoch)) {
+      vTaskDelay(1);
+      busy_since = xTaskGetTickCount();
+    }
     const uint32_t current_generation =
         __atomic_load_n(&worker->cancel_generation, __ATOMIC_ACQUIRE);
 
@@ -115,7 +125,14 @@ static void decode_task(void *arg) {
     if (worker->running && job->generation == current_generation &&
         audio_epoch_matches(&worker->state->engine_v2.epoch,
                             job->packet.epoch)) {
-      if (!audio_stream_decode_encoded_packet(worker->state, &job->packet)) {
+      if (audio_seek_ordered(&worker->state->seek_gate) &&
+          !audio_stream_accept_timestamp(worker->state,
+                                         job->packet.rtp_timestamp)) {
+        worker->state->stats.packets_dropped++;
+        (void)__atomic_add_fetch(&worker->state->engine_v2.diag_gate_drops, 1U,
+                                 __ATOMIC_RELAXED);
+      } else if (!audio_stream_decode_encoded_packet(worker->state,
+                                                     &job->packet)) {
         worker->state->stats.packets_dropped++;
       }
     } else {

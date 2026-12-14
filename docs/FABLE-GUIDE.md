@@ -329,12 +329,22 @@ scripts/fable/stalltest.sh mystall 3000 15000
 `seektest.sh` saves the full journal and a slice for this run, plus the
 Mac's Send-Q (`sendq-mytag.txt`). A sustained backlog before a flush can
 delay the first packet of the new position. In v2, `/api/debug/seek_mode`
-accepts `kb` for the next SETUP and `guard=0|1` for the next immediate
-buffered seek. The default `guard=1` checks the queued PCM again when the
-first new block is published after the anchor. It allows the entire decode
-queue and timeline plus 10 s of headroom. `guard=0` restores the previous
-one-sided trim. This switch is volatile. The v1 hold/drop switch is gone. Confirm alignment by ear with an iPhone sending
-to Bedroom Speakers and the Mac together.
+accepts `kb` for the next SETUP and two volatile switches.
+
+- `seq=1` (default) uses the **latest** immediate `flushUntilSeq`, modulo
+  2^23. The reader drains older packets before decryption. The worker holds
+  new AAC in the decode queue until the next anchor, then applies the RTP
+  gates in decode order. An anchor cannot clear an unread boundary. A new
+  stream or plain flush clears it. A backward jump of 16384 or more starts
+  a new numbering space. Look for `Seek: seq=… rtp=… backlog=…`. With
+  `seq=0` or no usable boundary the old first-RTP-break heuristic applies.
+  Deferred flushes retain the measured iPhone behavior in §3.
+- `guard=1` (default) checks queued PCM at the anchor and again at publication
+  until the first matching block. It allows the entire decode queue and
+  timeline plus 10 s of headroom. `guard=0` restores the one-sided trim.
+
+Change one switch at a time between tests. Confirm alignment by ear with an
+iPhone sending to Bedroom Speakers and the Mac together.
 
 **Raw pipe:** `curl -X POST --data-binary @1mb.bin http://192.168.68.104/api/speedtest/upload -w '%{speed_upload}'`.
 

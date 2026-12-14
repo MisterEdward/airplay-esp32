@@ -20,6 +20,7 @@
 #include "audio_engine_v2.h"
 #include "audio_packet.h"
 #include "audio_receiver.h"
+#include "audio_seek_gate.h"
 #include "audio_stream.h"
 #include "audio_timing.h"
 #include "rtp_resend.h"
@@ -141,15 +142,13 @@ typedef struct audio_receiver_state {
   // seek: flush empties buffer before anchor arrives, so seek detection in
   // set_anchor_time would otherwise find no oldest_rtp and skip arming).
   bool arm_gate_on_next_anchor;
-  // Set by audio_receiver_seek_flush(): after an immediate FLUSHBUFFERED an
-  // iPhone first drains several seconds of the old position from its own send
-  // queue, then starts the new position.  The backlog carries on the RTP
-  // sequence from the last frame before the flush, so it is dropped frame by
-  // frame until the sequence breaks, before it is decrypted or decoded.
+  // The latest immediate FLUSHBUFFERED supersedes every earlier boundary.
+  audio_seek_gate_t seek_gate;
+  // With no sequence number, fall back to the first break in RTP.
   bool seek_backlog_valid;
   uint32_t seek_backlog_next_rtp;
   uint32_t seek_backlog_dropped;
-  // Set when that gate saw the sequence break, so the newest frame read is on
+  // Set when either gate admits new audio, so the newest frame read is on
   // the new position.  A realtime flush clears seek_backlog_valid without one.
   bool seek_backlog_ended;
 

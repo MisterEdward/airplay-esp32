@@ -132,11 +132,12 @@ void audio_receiver_flush(void);
 
 /**
  * Flush audio buffer for a mid-stream seek (FLUSH / immediate FLUSHBUFFERED).
- * Identical to audio_receiver_flush(): the timeline re-prerolls from whatever
- * anchor the sender supplies next, so the seek costs no more than the new
- * stream's own lead time.
+ * Use the sequence boundary when available, including sequence zero.
  */
 void audio_receiver_seek_flush(void);
+void audio_receiver_seek_flush_until(uint32_t until_seq);
+void audio_receiver_set_seq_gate(bool enable);
+bool audio_receiver_get_seq_gate(void);
 
 // Pause buffered TCP reads for up to 60 s. Zero cancels.
 void audio_receiver_debug_stall(uint32_t ms);

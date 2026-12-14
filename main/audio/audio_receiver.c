@@ -379,6 +379,15 @@ uint32_t audio_receiver_get_advertised_latency_us(void) {
 }
 
 static bool anchor_guard = true;
+static bool seq_gate = true;
+
+bool audio_receiver_get_seq_gate(void) {
+  return __atomic_load_n(&seq_gate, __ATOMIC_RELAXED);
+}
+
+void audio_receiver_set_seq_gate(bool enable) {
+  __atomic_store_n(&seq_gate, enable, __ATOMIC_RELAXED);
+}
 
 bool audio_receiver_get_anchor_guard(void) {
   return __atomic_load_n(&anchor_guard, __ATOMIC_RELAXED);
@@ -584,6 +593,9 @@ void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
                                       esp_timer_get_time());
     }
   }
+  if (gates_armed) {
+    audio_seek_release(&receiver.seek_gate);
+  }
 }
 
 // Snapshot the RTP position at the moment of pause so that Path B in
@@ -732,6 +744,11 @@ esp_err_t audio_receiver_start_buffered(uint16_t tcp_port) {
     return ESP_OK;
   }
 
+  audio_seek_arm(&receiver.seek_gate, false, 0);
+  receiver.seek_backlog_valid = false;
+  receiver.seek_backlog_ended = false;
+  receiver.arm_gate_on_next_anchor = false;
+
   // Starting a stream resets all timing state (including pause tracking)
   audio_receiver_reset_stats();
   audio_receiver_reset_engine_v2();
@@ -832,9 +849,6 @@ void audio_receiver_stop(void) {
   memset(&receiver.client_control_addr, 0,
          sizeof(receiver.client_control_addr));
   audio_receiver_reset_resend_state();
-  receiver.seek_backlog_valid = false;
-  receiver.seek_backlog_ended = false;
-
   audio_receiver_flush();
 }
 
@@ -888,7 +902,7 @@ bool audio_receiver_has_data(void) {
          audio_timeline_count(&receiver.engine_v2.timeline) > 0;
 }
 
-void audio_receiver_flush(void) {
+static void flush_pipeline(void) {
   // Flush is an explicit reset — clear all timing state including pause
   // tracking.  The sender will provide fresh anchor times after flush.
   // Also disarm any pending deferred flush so it does not fire on the
@@ -904,32 +918,36 @@ void audio_receiver_flush(void) {
   receiver.blocks_read_in_sequence = 1;
 }
 
-void audio_receiver_seek_flush(void) {
-  // Mid-stream seek flush (FLUSH / immediate FLUSHBUFFERED).  Same as
-  // audio_receiver_flush(); the timeline re-prerolls from the new anchor by
-  // itself.  Also disarms any pending deferred flush (audio_timing_reset
-  // clears it).
-  //
-  // What arrives before that anchor is kept.  An iPhone streams the new
-  // position's audio straight after FLUSHBUFFERED and sends the anchor 2-3 s
-  // later; a blanket gate here threw those seconds away, and the start then
-  // waited for the clock to reach the first frame kept.  Only the old
-  // position's backlog is dropped: it carries on the RTP sequence from the
-  // last frame before the flush.  That gate is armed before the flush.  Armed
-  // after it, the reader slipped a backlog frame into the new epoch between
-  // the two, and as the timeline's first block it fixed the RTP phase, so the
-  // new position's frames were phase-blocked and the decoder stalled.
+void audio_receiver_flush(void) {
+  audio_seek_reset(&receiver.seek_gate);
+  flush_pipeline();
+  receiver.seek_backlog_valid = false;
+  receiver.seek_backlog_ended = false;
+  audio_seek_arm(&receiver.seek_gate, false, 0);
+}
+
+static void seek_flush(bool ordered, uint32_t until_seq) {
+  // Publish the new boundary only after the epoch and both gates are reset.
+  // A reader already past the check still owns an old-epoch packet.
+  audio_seek_reset(&receiver.seek_gate);
   receiver.seek_backlog_next_rtp =
       receiver.stats.last_timestamp + receiver.engine_v2.timeline.frame_samples;
   receiver.seek_backlog_dropped = 0;
-  receiver.seek_backlog_valid = receiver.engine_v2_ready;
+  receiver.seek_backlog_valid = receiver.engine_v2_ready && !ordered;
   receiver.seek_backlog_ended = false;
-  audio_receiver_flush();
-  // Request that the RTP gate be armed as soon as the next anchor arrives.
-  // This covers the forward-seek case where the buffer is already empty by
-  // the time SETRATEANCHORTIME arrives, so the seek-detection heuristic
-  // (which needs oldest_rtp from the buffer) would otherwise miss arming it.
+  flush_pipeline();
   receiver.arm_gate_on_next_anchor = true;
+  audio_seek_arm(&receiver.seek_gate, ordered, until_seq);
+}
+
+void audio_receiver_seek_flush(void) {
+  seek_flush(false, 0);
+}
+
+void audio_receiver_seek_flush_until(uint32_t until_seq) {
+  seek_flush(receiver.stream == receiver.buffered_stream &&
+                 audio_receiver_get_seq_gate(),
+             until_seq);
 }
 
 void audio_receiver_realtime_flush(bool until_valid, uint32_t until_rtp) {
@@ -938,8 +956,6 @@ void audio_receiver_realtime_flush(bool until_valid, uint32_t until_rtp) {
     return;
   }
   audio_receiver_flush();
-  receiver.seek_backlog_valid = false;
-  receiver.seek_backlog_ended = false;
   // A realtime sender streams the new audio over UDP straight after FLUSH,
   // and macOS sends its next anchor ~1.6 s later.  The blanket gate of a
   // buffered seek flush threw all of that away, and the start then waited
