@@ -39,6 +39,9 @@ typedef enum {
 typedef struct {
   uint32_t fade_in_frames;
   uint32_t fade_out_frames;
+  uint32_t wait_limit_frames; // Maximum silent media before fade-in.
+  uint32_t waited_frames;
+  uint32_t fade_delay_frames; // Zero prefix in the block spanning the limit.
   // Linear fade position in Q23 (0..2^23) and per-frame step.  Direction
   // changes reverse the step from the CURRENT level, so a pause requested in
   // the middle of a fade-in ramps back down from where it is rather than
@@ -59,7 +62,8 @@ void audio_envelope_fade_in(audio_envelope_t *env);
 
 /** Start a fade on a media block, returning true only on transition.
  * With wait_for_pcm, a closed envelope waits for the first block with a
- * nonzero sample in either channel. A cancelled fade-out reverses as usual. */
+ * nonzero sample in either channel or 50 ms of silent media, whichever
+ * comes first. A cancelled fade-out reverses as usual. */
 bool audio_envelope_start_media(audio_envelope_t *env, const int16_t *pcm,
                                 size_t frames, bool wait_for_pcm);
 

@@ -344,15 +344,21 @@ accepts `kb` for the next SETUP and the following volatile switches.
   timeline plus 10 s of headroom. `guard=0` restores the one-sided trim.
 - On the I2S output, `fade=1` (default) holds the 150 ms AirPlay fade at
   zero until the first media block with a nonzero sample after resampling
-  and EQ. `fade=0` starts it on the first media block, including AAC priming
-  zeros. Both modes render the same frames. An open envelope stays open
-  across a mid-track RTP step. The seek trace detects PCM before output gain.
+  and EQ, for at most 50 ms of silent media (2400 frames at 48 kHz). Longer
+  silent passages spend the ramp starting exactly at that limit. Scheduled
+  silence does not count. A cut, flush or completed pause clears the wait.
+  `fade=0` starts on the first media block, including AAC priming zeros.
+  Both modes render the same frames. An open envelope stays open across
+  a mid-track RTP step. The seek trace detects PCM before output gain.
 
-For the pop test, set and verify the mode before each trial. Interleave
-20 seeks and 10 skips per mode in randomized pairs, matching the track and
-position within each pair. Keep the order hidden until the listener has
-reported every trial. Test with Edward at home during daytime. Count pops
-per action and per mode. Equal totals reject this hypothesis.
+For the pop test, set and verify the mode before each trial. First try
+10 seeks to the same sustained bass passage with `fade=0`. Require at
+least three pops, otherwise try a different passage. If none qualifies,
+report an inconclusive test. Exclude pilots from the blind comparison.
+Randomize 20 seeks per mode in the qualifying passage, then 10 skips per
+mode. Keep assignments hidden until all individual responses are recorded.
+Report all trials, counts and two-sided exact randomization probabilities
+by action. Finish with a group sync check by ear with the Mac.
 
 Change one switch at a time between tests. Confirm alignment by ear with an
 iPhone sending to Bedroom Speakers and the Mac together.

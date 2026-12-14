@@ -441,6 +441,7 @@ static void playback_task(void *arg) {
         active = requested;
         s_active_source = active;
         switch_pending = false;
+        audio_envelope_cut(&s_env);
         audio_resample_reset();
         peq_reset();
         audio_envelope_set_volume_now(&s_env, current_volume_target(active));
@@ -521,6 +522,7 @@ static void playback_task(void *arg) {
     // actual audio instead of being cut by playing=false.
     if (s_pause_pending && audio_envelope_is_silent(&s_env)) {
       s_pause_pending = false;
+      audio_envelope_cut(&s_env); // A pause during priming clears the wait.
       audio_receiver_pause();
       // A flush resets the resampler, a pause did not: on resume its filter
       // still held the last music samples and played them, unenveloped, in

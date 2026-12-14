@@ -12,8 +12,8 @@ static void test_start(void) {
   audio_envelope_t env;
   audio_envelope_init(&env, RATE, 150, 100);
   int16_t pcm[BLOCK * 2] = {0};
-  // Priming and longer digital silence must leave the entire ramp available.
-  for (int i = 0; i < 40; ++i) {
+  // Priming must leave the entire ramp available.
+  for (int i = 0; i < 5; ++i) {
     assert(!audio_envelope_start_media(&env, pcm, BLOCK, true));
     assert(!audio_envelope_apply(&env, pcm, BLOCK, UNITY));
     assert(audio_envelope_is_silent(&env) && env.level_q23 == 0);
@@ -39,6 +39,37 @@ static void test_start(void) {
   assert(audio_envelope_state(&env) == ENVELOPE_OPEN);
   assert(!audio_envelope_start_media(&env, pcm, BLOCK, true));
   assert(audio_envelope_state(&env) == ENVELOPE_OPEN);
+}
+
+static void test_wait_limit(void) {
+  audio_envelope_t env;
+  audio_envelope_init(&env, RATE, 150, 100);
+  int16_t pcm[BLOCK * 2] = {0};
+  // Two consecutive flushes, each after 48 ms of silent media. Neither
+  // partial wait can count towards the next position.
+  for (int epoch = 0; epoch < 3; ++epoch) {
+    for (int i = 0; i < 6; ++i) {
+      assert(!audio_envelope_start_media(&env, pcm, BLOCK, true));
+      assert(!audio_envelope_apply(&env, pcm, BLOCK, UNITY));
+    }
+    if (epoch < 2)
+      audio_envelope_cut(&env);
+  }
+  // At frame 2400 the remaining 288 frames of this block advance the ramp.
+  assert(audio_envelope_start_media(&env, pcm, BLOCK, true));
+  assert(!audio_envelope_apply(&env, pcm, BLOCK, UNITY));
+  assert(env.level_q23 == (7 * BLOCK - 2400) * env.step_q23);
+  audio_envelope_cut(&env);
+  for (int i = 0; i < 6; ++i)
+    assert(!audio_envelope_start_media(&env, pcm, BLOCK, true));
+  audio_envelope_fade_out(&env); // Pause while still waiting.
+  for (int i = 0; i < 6; ++i)
+    assert(!audio_envelope_start_media(&env, pcm, BLOCK, true));
+  assert(audio_envelope_start_media(&env, pcm, 96, true));
+  audio_envelope_apply(&env, pcm, 96, UNITY);
+  assert(env.level_q23 == 0);
+  audio_envelope_apply(&env, pcm, 1, UNITY);
+  assert(env.level_q23 == env.step_q23);
 }
 
 // An 80 Hz tone starting at its peak after an all-zero prefix. Measure the
@@ -67,6 +98,7 @@ static int onset(int zeros, bool wait_for_pcm) {
 
 int main(void) {
   test_start();
+  test_wait_limit();
   int worst[2] = {0};
   for (int n = 38 * 48; n <= 46 * 48; ++n) {
     for (int mode = 0; mode <= 1; ++mode) {
@@ -75,10 +107,12 @@ int main(void) {
         worst[mode] = jump;
     }
   }
-  assert(worst[0] > 5000 && worst[1] < 220);
+  assert(worst[0] == 5838 && worst[1] == 213);
+  assert(onset(43 * 48, true) == 30);
   assert(onset(5 * BLOCK, true) == 0);
-  assert(onset(259 * 48, false) == 26000 && onset(259 * 48, true) < 220);
+  assert(onset(259 * 48, false) == 26000 && onset(259 * 48, true) == 26000);
   printf("fade onset (legacy / first PCM): 43 ms %d / %d, "
-         "max over 38-46 ms %d / %d\n",
-         onset(43 * 48, false), onset(43 * 48, true), worst[0], worst[1]);
+         "max over 38-46 ms %d / %d, 259 ms %d / %d\n",
+         onset(43 * 48, false), onset(43 * 48, true), worst[0], worst[1],
+         onset(259 * 48, false), onset(259 * 48, true));
 }
