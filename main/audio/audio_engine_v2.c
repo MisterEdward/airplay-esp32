@@ -208,18 +208,24 @@ bool audio_engine_v2_set_anchor(audio_engine_v2_t *engine, uint32_t anchor_rtp,
       &engine->clock_map, (uint32_t)engine->format.sample_rate, anchor_rtp,
       anchor_network_ns, playout_offset_ns);
   if (ok) {
+    const int64_t now_us = esp_timer_get_time();
+    // Defer both clocks if the map arrives before Play.
+    const int64_t ready_us =
+        engine->scheduler.prefer_exact_start && !engine->playing ? 0 : now_us;
     if (engine->scheduler.state == AUDIO_SCHED_WAIT_ANCHOR) {
+      if (engine->scheduler.prefer_exact_start) {
+        engine->scheduler.preroll_started_us = ready_us;
+      }
       engine->scheduler.state = AUDIO_SCHED_PREROLL;
       engine->scheduler.wait_reason = AUDIO_SCHED_WAIT_PREROLL;
     }
     /* A realtime sender re-anchors every second or so.  Timing the stall
      * from the latest anchor would restart the clock each time and the
      * watchdog would never fire, so it runs from the attempt's first. */
-    const int64_t now_us = esp_timer_get_time();
     if (!engine->start_watchdog_armed ||
         engine->start_watchdog_epoch != engine->scheduler.epoch) {
       engine->start_watchdog_armed = true;
-      engine->start_watchdog_anchor_us = now_us;
+      engine->start_watchdog_anchor_us = ready_us;
       engine->start_watchdog_report_us = 0;
       engine->start_watchdog_epoch = engine->scheduler.epoch;
       engine->start_watchdog_anchor_rtp = anchor_rtp;
@@ -251,7 +257,11 @@ void audio_engine_v2_wait_for_anchor(audio_engine_v2_t *engine,
   engine->scheduler.drift_servo_accum = 0;
   engine->scheduler.drift_servo_phase = 0;
   engine->scheduler.drift_servo_warmup = 0;
-  engine->scheduler.preroll_started_us = now_us;
+  engine->scheduler.preroll_started_us =
+      engine->scheduler.prefer_exact_start ? 0 : now_us;
+  if (engine->scheduler.prefer_exact_start) {
+    engine->start_watchdog_armed = false;
+  }
 }
 
 void audio_engine_v2_set_playing(audio_engine_v2_t *engine, bool playing) {
@@ -265,6 +275,7 @@ void audio_engine_v2_set_playing(audio_engine_v2_t *engine, bool playing) {
    * because playing was already true can leave a PAUSED/IDLE scheduler
    * stranded, while blindly calling set_paused(false) can kick a running
    * scheduler back to PREROLL. */
+  const bool resuming = playing && !engine->playing;
   engine->playing = playing;
 
   if (!playing) {
@@ -278,10 +289,17 @@ void audio_engine_v2_set_playing(audio_engine_v2_t *engine, bool playing) {
   switch (engine->scheduler.state) {
   case AUDIO_SCHED_PLAYING:
   case AUDIO_SCHED_WAIT_ANCHOR:
-  case AUDIO_SCHED_PREROLL:
   case AUDIO_SCHED_RECOVERING:
     /* Already active for this epoch.  Do not disturb cursor/preroll. */
     return;
+
+  case AUDIO_SCHED_PREROLL:
+    // FLUSH followed by an anchor while paused. Only the first Play
+    // makes that map usable. Repeated Play must not extend either timer.
+    if (!resuming || !engine->scheduler.prefer_exact_start) {
+      return;
+    }
+    break;
 
   case AUDIO_SCHED_PAUSED:
   case AUDIO_SCHED_IDLE:
@@ -294,8 +312,14 @@ void audio_engine_v2_set_playing(audio_engine_v2_t *engine, bool playing) {
     engine->scheduler.wait_reason = engine->clock_map.valid
                                         ? AUDIO_SCHED_WAIT_PREROLL
                                         : AUDIO_SCHED_WAIT_CLOCK_MAP;
-    engine->scheduler.preroll_started_us = esp_timer_get_time();
-    return;
+    break;
+  }
+  engine->scheduler.preroll_started_us =
+      engine->scheduler.prefer_exact_start && !engine->clock_map.valid
+          ? 0
+          : esp_timer_get_time();
+  if (engine->scheduler.prefer_exact_start && engine->start_watchdog_armed) {
+    engine->start_watchdog_anchor_us = engine->scheduler.preroll_started_us;
   }
 }
 

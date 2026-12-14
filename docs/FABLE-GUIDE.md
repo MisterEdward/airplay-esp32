@@ -329,7 +329,7 @@ scripts/fable/stalltest.sh mystall 3000 15000
 `seektest.sh` saves the full journal and a slice for this run, plus the
 Mac's Send-Q (`sendq-mytag.txt`). A sustained backlog before a flush can
 delay the first packet of the new position. In v2, `/api/debug/seek_mode`
-accepts `kb` for the next SETUP and two volatile switches.
+accepts `kb` for the next SETUP and three volatile switches.
 
 - `seq=1` (default) uses the **latest** immediate `flushUntilSeq`, modulo
   2^23. The reader drains older packets before decryption. The worker holds
@@ -342,6 +342,12 @@ accepts `kb` for the next SETUP and two volatile switches.
 - `guard=1` (default) checks queued PCM at the anchor and again at publication
   until the first matching block. It allows the entire decode queue and
   timeline plus 10 s of headroom. `guard=0` restores the one-sided trim.
+- `exact=1` (default) applies at the next buffered epoch. The one-second
+  fallback timer starts when Play and a valid clock map are both present.
+  Even after expiry, the scheduler waits one render if the next exact RTP
+  has enough contiguous PCM for fallback. A short run that would fall below
+  that minimum can still start immediately. `exact=0` restores the
+  `c0bdfdb` timeout and future-sample policy. Realtime streams are unchanged.
 
 Change one switch at a time between tests. Confirm alignment by ear with an
 iPhone sending to Bedroom Speakers and the Mac together.

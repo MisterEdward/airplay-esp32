@@ -386,6 +386,7 @@ void audio_scheduler_init(audio_scheduler_t *scheduler,
   *scheduler = (audio_scheduler_t){
       .state = AUDIO_SCHED_IDLE,
       .preroll_samples = preroll_samples,
+      .prefer_exact_start = true,
       .fallback_after_us = fallback_after_us,
   };
 }
@@ -398,7 +399,8 @@ void audio_scheduler_begin_epoch(audio_scheduler_t *scheduler, uint32_t epoch,
   scheduler->state = AUDIO_SCHED_WAIT_ANCHOR;
   scheduler->epoch = epoch;
   scheduler->cursor_rtp = 0;
-  scheduler->preroll_started_us = now_us;
+  // FLUSH can precede the resume anchor by the entire duration of a pause.
+  scheduler->preroll_started_us = scheduler->prefer_exact_start ? 0 : now_us;
   scheduler->wanted_rtp = 0;
   scheduler->raw_playout_error_samples = 0;
   scheduler->raw_error_span_valid = false;
@@ -649,12 +651,14 @@ size_t audio_scheduler_render(audio_scheduler_t *scheduler,
       scheduler->drift_servo_warmup = 0;
       step_reset(scheduler);
     } else {
-      /* fallback_after_us is an elapsed-time timeout.  Both timestamps
-       * must use the same monotonic local clock.  preroll_started_us is set
-       * from esp_timer_get_time() when an epoch/anchor wait begins, while
-       * output_network_ns belongs to the sender's clock domain and must not
-       * be compared with it. */
+      /* Measure elapsed time on the local monotonic clock. The sender's
+       * output_network_ns can be in a completely different clock domain. */
       int64_t now_us = esp_timer_get_time();
+      if (scheduler->prefer_exact_start &&
+          scheduler->state == AUDIO_SCHED_WAIT_ANCHOR) {
+        // The render task can observe a valid map before the state update.
+        scheduler->preroll_started_us = now_us;
+      }
       bool fallback_due = scheduler->fallback_after_us > 0 &&
                           scheduler->preroll_started_us > 0 &&
                           now_us >= scheduler->preroll_started_us &&
@@ -673,10 +677,21 @@ size_t audio_scheduler_render(audio_scheduler_t *scheduler,
       if (fallback_due) {
         scheduler->fallback_attempts++;
       }
-      if (fallback_due &&
-          audio_timeline_find_contiguous_from(
-              timeline, scheduler->epoch, wanted_rtp, fallback_samples,
-              AUDIO_V2_BLOCK_SAMPLES, &start_rtp)) {
+      bool can_start = fallback_due && audio_timeline_find_contiguous_from(
+                                           timeline, scheduler->epoch,
+                                           wanted_rtp, fallback_samples,
+                                           AUDIO_V2_BLOCK_SAMPLES, &start_rtp);
+      if (can_start && scheduler->prefer_exact_start &&
+          start_rtp != wanted_rtp) {
+        /* Starting a future block now bakes up to 8 ms of lead into the
+         * cursor. Wait one render if its exact target will still have the
+         * fallback runway. A short isolated run may only qualify now. */
+        uint32_t next;
+        can_start = !audio_timeline_find_contiguous_from(
+            timeline, scheduler->epoch, wanted_rtp + (uint32_t)samples,
+            fallback_samples, 0U, &next);
+      }
+      if (can_start) {
         scheduler->cursor_rtp = start_rtp;
         /* O(1) recovery jump: skipped READY slots are reclaimed lazily. */
         audio_timeline_set_playback_floor(timeline, scheduler->epoch,

@@ -43,6 +43,13 @@ touch "$out/esp_err.h" "$out/esp_log.h" "$out/esp_heap_caps.h" \
   "$out/freertos/FreeRTOS.h" "$out/freertos/task.h"
 $CC $FLAGS -I "$out" -I main/audio tests/host/test_timeline.c -o "$out/test_timeline"
 "$out/test_timeline"
+# Drive the real engine, scheduler, clock map and PCM ring with a fake timer.
+$CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio \
+  -include tests/host/fakes_audio.h tests/host/test_resume.c \
+  main/audio/audio_engine_v2.c main/audio/audio_scheduler.c \
+  main/audio/audio_clock_map.c main/audio/audio_timeline.c main/audio/audio_epoch.c \
+  -o "$out/test_resume"
+"$out/test_resume"
 python3 -B tests/host/test_fable.py
 python3 -B tests/host/test_firmware_id.py
 # Engine v2 scheduler (from upstream, with its own harness).

@@ -34,6 +34,7 @@ typedef struct {
   uint32_t cursor_rtp;
   uint32_t wanted_rtp;
   uint32_t preroll_samples;
+  bool prefer_exact_start; // Buffered streams only, latched at epoch change.
   int64_t preroll_started_us;
   int64_t fallback_after_us;
   /* Raw block-boundary error is useful for debugging but contains the

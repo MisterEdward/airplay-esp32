@@ -183,6 +183,9 @@ static void audio_receiver_reset_engine_v2(void) {
     return;
   }
   audio_decode_worker_discard_pending(receiver.decode_worker);
+  receiver.engine_v2.scheduler.prefer_exact_start =
+      receiver.stream == receiver.buffered_stream &&
+      audio_receiver_get_exact_start();
   audio_trace_epoch(
       audio_engine_v2_begin_epoch(&receiver.engine_v2, esp_timer_get_time()));
   // aac_diag_rtp_valid stays set: the first frame of the new epoch then
@@ -380,6 +383,15 @@ uint32_t audio_receiver_get_advertised_latency_us(void) {
 
 static bool anchor_guard = true;
 static bool seq_gate = true;
+static bool exact_start = true;
+
+bool audio_receiver_get_exact_start(void) {
+  return __atomic_load_n(&exact_start, __ATOMIC_RELAXED);
+}
+
+void audio_receiver_set_exact_start(bool enable) {
+  __atomic_store_n(&exact_start, enable, __ATOMIC_RELAXED);
+}
 
 bool audio_receiver_get_seq_gate(void) {
   return __atomic_load_n(&seq_gate, __ATOMIC_RELAXED);
