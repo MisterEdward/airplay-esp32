@@ -361,7 +361,22 @@ Plugging the board into the Mac once left it in ROM download mode
 since_abnormal, last_abnormal and by_reason. The previous boot's final
 3 KiB of log data appear at the top of `/api/logs/download` after a soft
 reset. Retained lines begin with `| ` so A1 skips their old timestamps.
-Both counters and tail live in RTC memory. Power loss clears them.
+The tally, tail and histories below live in RTC memory. Power loss clears
+them. No NVS writes are involved.
+
+- `info.boots.recent` lists the last eight boots, newest first. `reset`
+  is the hardware or SDK reason. `initiator` identifies the previous
+  firmware request (`web_restart`, `wifi_config`, `ota_update`,
+  `ota_verify_timeout`, `wifi_watchdog`, `wifi_watchdog_sleep`). An
+  unmarked or mismatched reset reports `unknown`, including the first
+  update from firmware without this history. A marked reset includes
+  `previous_uptime_s`. Watchdog entries include `down_s` and `attempts`.
+- `info.boots.wifi_disconnects` holds the last 16 groups of station
+  disconnects with the numeric ESP-IDF reason, boot number, first and last
+  uptime in seconds, number of repeats including the first event, and
+  last attempt in the outage. Consecutive identical reasons coalesce
+  until the station gets an IP. Intentional shutdown is excluded.
+  For a watchdog on boot N, inspect disconnects on boot N−1.
 
 **Task CPU.** The first `GET /api/tasks` after boot sets the baseline
 and returns null percentages. Sample again after a few seconds. Each

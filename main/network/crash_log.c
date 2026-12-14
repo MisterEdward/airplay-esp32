@@ -3,6 +3,8 @@
 
 #include "esp_attr.h"
 #include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -16,6 +18,7 @@
 // is deliberately small.  At the usual ~150 bytes per line this holds the
 // last twenty or so lines, which is what a post-mortem actually needs.
 #define CRASH_LOG_BYTES 3072
+#define HISTORY_MAGIC   0xFAB1D101u
 
 typedef struct {
   uint32_t magic;
@@ -27,6 +30,10 @@ typedef struct {
   uint32_t head;   // next write offset into text[]
   uint32_t filled; // bytes ever written, capped at CRASH_LOG_BYTES
   char text[CRASH_LOG_BYTES];
+  // Append-only extension: preserve the old tally and 3 KiB tail offsets.
+  uint32_t history_magic;
+  retained_boot_t pending;
+  crash_history_t history;
 } crash_ring_t;
 
 // Uninitialised by the startup code on purpose: whatever the previous boot
@@ -94,6 +101,95 @@ static void adopt_previous_tail(void) {
   s_prev_len = n;
 }
 
+static portMUX_TYPE history_lock = portMUX_INITIALIZER_UNLOCKED;
+
+const char *crash_log_source_name(uint8_t source) {
+  switch (source) {
+  case RESTART_WEB:
+    return "web_restart";
+  case RESTART_WIFI_CONFIG:
+    return "wifi_config";
+  case RESTART_OTA:
+    return "ota_update";
+  case RESTART_VERIFY_TIMEOUT:
+    return "ota_verify_timeout";
+  case RESTART_WIFI_WATCHDOG:
+    return "wifi_watchdog";
+  case RESTART_WIFI_SLEEP:
+    return "wifi_watchdog_sleep";
+  default:
+    return "unknown";
+  }
+}
+
+// Called once, before the event loop or HTTP server can access the history.
+static void record_boot(esp_reset_reason_t reason) {
+  crash_history_t *h = &s_ring.history;
+  if (s_ring.history_magic != HISTORY_MAGIC ||
+      h->boots[0].boot != s_ring.boots) {
+    // Includes upgrades from a tally-only image and skipped boots after a
+    // downgrade. The original boot counters and text remain independent.
+    memset(h, 0, sizeof(*h));
+    s_ring.pending = (retained_boot_t){0};
+    s_ring.history_magic = HISTORY_MAGIC;
+  }
+  retained_boot_t next = s_ring.pending;
+  s_ring.pending = (retained_boot_t){0};
+  // A panic during shutdown must not masquerade as an intentional reset.
+  bool sleep = next.source == RESTART_WIFI_SLEEP;
+  if (reason != (sleep ? ESP_RST_DEEPSLEEP : ESP_RST_SW) ||
+      next.boot != s_ring.boots || next.source > RESTART_WIFI_SLEEP) {
+    next = (retained_boot_t){0};
+  }
+  next.boot = s_ring.boots + 1;
+  next.reason = reason;
+  memmove(h->boots + 1, h->boots, sizeof(h->boots) - sizeof(next));
+  h->boots[0] = next;
+}
+
+void crash_log_note_restart(restart_source_t source, uint32_t down_s,
+                            uint32_t attempts) {
+  uint32_t now_s = esp_timer_get_time() / 1000000LL;
+  portENTER_CRITICAL(&history_lock);
+  s_ring.pending = (retained_boot_t){.boot = s_ring.boots,
+                                     .previous_uptime_s = now_s,
+                                     .down_s = down_s,
+                                     .attempts = attempts,
+                                     .source = source};
+  portEXIT_CRITICAL(&history_lock);
+}
+
+void crash_log_wifi_disconnect(uint8_t reason, uint32_t attempt) {
+  uint32_t now_s = esp_timer_get_time() / 1000000LL;
+  portENTER_CRITICAL(&history_lock);
+  retained_wifi_t *w = s_ring.history.wifi;
+  // Collapse retries only within one outage. Getting an IP resets attempt.
+  if (w->boot == s_ring.boots && w->reason == reason && attempt > 1 &&
+      attempt == w->attempts + 1) {
+    w->count++;
+    w->last_s = now_s;
+    w->attempts = attempt;
+  } else {
+    memmove(w + 1, w, sizeof(s_ring.history.wifi) - sizeof(*w));
+    *w = (retained_wifi_t){.boot = s_ring.boots,
+                           .first_s = now_s,
+                           .last_s = now_s,
+                           .attempts = attempt,
+                           .count = 1,
+                           .reason = reason};
+  }
+  portEXIT_CRITICAL(&history_lock);
+}
+
+void crash_log_get_history(crash_history_t *out) {
+  if (!out) {
+    return;
+  }
+  portENTER_CRITICAL(&history_lock);
+  *out = s_ring.history;
+  portEXIT_CRITICAL(&history_lock);
+}
+
 esp_err_t crash_log_init(void) {
   const esp_reset_reason_t reason = esp_reset_reason();
   const bool sane = ring_is_sane();
@@ -109,6 +205,7 @@ esp_err_t crash_log_init(void) {
     s_ring.magic = CRASH_LOG_MAGIC;
   }
 
+  record_boot(reason);
   s_ring.boots++;
   if (reason < CRASH_LOG_REASONS) {
     s_ring.by_reason[reason]++;

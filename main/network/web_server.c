@@ -302,6 +302,7 @@ static esp_err_t wifi_config_handler(httpd_req_t *req) {
       ESP_LOGI(TAG, "WiFi credentials saved. We are restarting...");
       // Schedule restart
       vTaskDelay(pdMS_TO_TICKS(1000));
+      crash_log_note_restart(RESTART_WIFI_CONFIG, 0, 0);
       wifi_shutdown_for_restart();
       esp_restart();
     } else {
@@ -914,6 +915,7 @@ static esp_err_t ota_update_handler(httpd_req_t *req) {
   // Send response before restarting
   httpd_resp_sendstr(req, "Firmware update complete, rebooting now!\n");
   vTaskDelay(pdMS_TO_TICKS(500));
+  crash_log_note_restart(RESTART_OTA, 0, 0);
   wifi_shutdown_for_restart();
   esp_restart();
 
@@ -1011,6 +1013,49 @@ static esp_err_t tasks_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+static void append_retained_history(cJSON *boots) {
+  crash_history_t history;
+  crash_log_get_history(&history);
+  cJSON *recent = cJSON_AddArrayToObject(boots, "recent");
+  cJSON *wifi = cJSON_AddArrayToObject(boots, "wifi_disconnects");
+  if (!recent || !wifi) {
+    return;
+  }
+  for (size_t i = 0; i < CRASH_BOOT_HISTORY && history.boots[i].boot; ++i) {
+    const retained_boot_t *b = &history.boots[i];
+    cJSON *entry = cJSON_CreateObject();
+    if (!entry) {
+      return;
+    }
+    cJSON_AddItemToArray(recent, entry);
+    cJSON_AddNumberToObject(entry, "boot", b->boot);
+    cJSON_AddStringToObject(entry, "reset", crash_log_reason_name(b->reason));
+    cJSON_AddStringToObject(entry, "initiator",
+                            crash_log_source_name(b->source));
+    if (b->source) {
+      cJSON_AddNumberToObject(entry, "previous_uptime_s", b->previous_uptime_s);
+    }
+    if (b->source == RESTART_WIFI_WATCHDOG || b->source == RESTART_WIFI_SLEEP) {
+      cJSON_AddNumberToObject(entry, "down_s", b->down_s);
+      cJSON_AddNumberToObject(entry, "attempts", b->attempts);
+    }
+  }
+  for (size_t i = 0; i < CRASH_WIFI_HISTORY && history.wifi[i].boot; ++i) {
+    const retained_wifi_t *w = &history.wifi[i];
+    cJSON *entry = cJSON_CreateObject();
+    if (!entry) {
+      return;
+    }
+    cJSON_AddItemToArray(wifi, entry);
+    cJSON_AddNumberToObject(entry, "boot", w->boot);
+    cJSON_AddNumberToObject(entry, "reason", w->reason);
+    cJSON_AddNumberToObject(entry, "first_s", w->first_s);
+    cJSON_AddNumberToObject(entry, "last_s", w->last_s);
+    cJSON_AddNumberToObject(entry, "count", w->count);
+    cJSON_AddNumberToObject(entry, "attempts", w->attempts);
+  }
+}
+
 static esp_err_t system_info_handler(httpd_req_t *req) {
   cJSON *json = cJSON_CreateObject();
   cJSON *info = cJSON_CreateObject();
@@ -1096,6 +1141,7 @@ static esp_err_t system_info_handler(httpd_req_t *req) {
     }
   }
   cJSON_AddItemToObject(bootj, "by_reason", byreason);
+  append_retained_history(bootj);
   cJSON_AddItemToObject(info, "boots", bootj);
   cJSON_AddNumberToObject(info, "uptime_s",
                           (double)(esp_timer_get_time() / 1000000));
@@ -1426,6 +1472,7 @@ static esp_err_t system_restart_handler(httpd_req_t *req) {
 
   ESP_LOGI(TAG, "Restart requested via web interface");
   vTaskDelay(pdMS_TO_TICKS(500));
+  crash_log_note_restart(RESTART_WEB, 0, 0);
   wifi_shutdown_for_restart();
   esp_restart();
 

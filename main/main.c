@@ -1,6 +1,7 @@
 #include "audio_arbiter.h"
 #include "audio_output.h"
 #include "audio_receiver.h"
+#include "crash_log.h"
 #include "device_status.h"
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
@@ -81,6 +82,7 @@ static void ota_verify_timer_cb(void *arg) {
            "restarting so the bootloader rolls back",
            OTA_VERIFY_TIMEOUT_S);
   vTaskDelay(pdMS_TO_TICKS(500));
+  crash_log_note_restart(RESTART_VERIFY_TIMEOUT, 0, 0);
   wifi_shutdown_for_restart();
   esp_restart();
 }

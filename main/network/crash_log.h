@@ -57,3 +57,46 @@ void crash_log_get_stats(crash_log_stats_t *out);
 
 /** Human-readable name for an esp_reset_reason_t value. */
 const char *crash_log_reason_name(int reason);
+
+// Retained separately from the text tail. No strings or pointers in RTC.
+#define CRASH_BOOT_HISTORY 8
+#define CRASH_WIFI_HISTORY 16
+
+typedef enum {
+  RESTART_UNKNOWN = 0,
+  RESTART_WEB,
+  RESTART_WIFI_CONFIG,
+  RESTART_OTA,
+  RESTART_VERIFY_TIMEOUT,
+  RESTART_WIFI_WATCHDOG,
+  RESTART_WIFI_SLEEP,
+} restart_source_t;
+
+typedef struct {
+  uint32_t boot;
+  uint32_t previous_uptime_s;
+  uint32_t down_s;
+  uint32_t attempts;
+  uint8_t reason; // esp_reset_reason_t observed at startup
+  uint8_t source; // restart_source_t requested by the previous boot
+} retained_boot_t;
+
+typedef struct {
+  uint32_t boot;
+  uint32_t first_s;
+  uint32_t last_s;
+  uint32_t attempts;
+  uint32_t count;
+  uint8_t reason; // WIFI_EVENT_STA_DISCONNECTED
+} retained_wifi_t;
+
+typedef struct {
+  retained_boot_t boots[CRASH_BOOT_HISTORY];
+  retained_wifi_t wifi[CRASH_WIFI_HISTORY];
+} crash_history_t;
+
+void crash_log_note_restart(restart_source_t source, uint32_t down_s,
+                            uint32_t attempts);
+void crash_log_wifi_disconnect(uint8_t reason, uint32_t attempt);
+void crash_log_get_history(crash_history_t *out);
+const char *crash_log_source_name(uint8_t source);
