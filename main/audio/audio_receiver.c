@@ -380,6 +380,38 @@ uint32_t audio_receiver_get_advertised_latency_us(void) {
 
 static bool anchor_guard = true;
 static bool seq_gate = true;
+static bool history_enabled;
+static int16_t *history_pcm;
+
+bool audio_receiver_get_history(void) {
+  return __atomic_load_n(&history_enabled, __ATOMIC_ACQUIRE);
+}
+
+static void apply_history_mode(void) {
+  if (receiver.engine_v2_ready) {
+    bool buffered = receiver.stream == receiver.buffered_stream;
+    audio_timeline_set_history(
+        &receiver.engine_v2.timeline,
+        buffered && audio_receiver_get_history() ? history_pcm : NULL);
+  }
+}
+
+bool audio_receiver_set_history(bool enabled) {
+  // Only the HTTP task allocates. Keep the allocation across toggles so a
+  // render copy can finish safely after a disable. Never use internal RAM.
+  if (enabled && !history_pcm) {
+#ifdef CONFIG_SPIRAM
+    history_pcm = heap_caps_malloc(
+        AUDIO_HISTORY_FRAMES * AUDIO_V2_MAX_CHANNELS * sizeof(*history_pcm),
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+    if (!history_pcm)
+      return false;
+  }
+  __atomic_store_n(&history_enabled, enabled, __ATOMIC_RELEASE);
+  apply_history_mode();
+  return true;
+}
 
 bool audio_receiver_get_seq_gate(void) {
   return __atomic_load_n(&seq_gate, __ATOMIC_RELAXED);
@@ -498,6 +530,13 @@ void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
     if (receiver.paused_rtp_valid) {
       reference_rtp = receiver.paused_rtp;
       receiver.paused_rtp_valid = false; // one-shot: consume after use
+      if (receiver.stream == receiver.buffered_stream &&
+          receiver.engine_v2_ready && audio_receiver_get_history()) {
+        audio_engine_v2_t *engine = &receiver.engine_v2;
+        audio_timeline_resume_history(&engine->timeline,
+                                      audio_epoch_get(&engine->epoch),
+                                      reference_rtp, rtp_time);
+      }
       // Compute the pause duration from the RTP snapshot so we can notify
       // the PTP clock without tracking a separate wall-clock timestamp.
       // anchor_local_time_ns/1000 is the µs when the anchor was set;
@@ -687,6 +726,7 @@ void audio_receiver_set_stream_type(audio_stream_type_t type) {
   }
 
   receiver.stream->type = type;
+  apply_history_mode();
 }
 
 esp_err_t audio_receiver_start(uint16_t data_port, uint16_t control_port) {

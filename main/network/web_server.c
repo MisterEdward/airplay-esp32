@@ -1349,19 +1349,19 @@ static esp_err_t stall_handler(httpd_req_t *req) {
   return httpd_resp_sendstr(req, body);
 }
 
-/* Diagnostic: GET /api/debug/seek_mode[?kb=N][&guard=0|1][&seq=0|1][&fade=0|1]
- * kb applies to the next SETUP, seq at the next immediate flush and fade
- * while the AirPlay envelope is closed. */
+/* GET /api/debug/seek_mode. kb applies to the next SETUP, seq at the next
+ * immediate flush, fade while the envelope is closed and history from the
+ * next buffered read. All switches are volatile. */
 static esp_err_t seek_mode_handler(httpd_req_t *req) {
-  char query[48] = {0};
+  char query[64] = {0};
   char value[8] = {0};
   esp_err_t parsed = httpd_req_get_url_query_str(req, query, sizeof(query));
   if (parsed == ESP_ERR_HTTPD_RESULT_TRUNC) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
   if (parsed == ESP_OK) {
-    const char *names[] = {"guard", "seq", "fade"};
-    int switches[] = {-1, -1, -1};
+    const char *names[] = {"guard", "seq", "fade", "history"};
+    int switches[] = {-1, -1, -1, -1};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
       esp_err_t found =
           httpd_query_key_value(query, names[i], value, sizeof(value));
@@ -1369,10 +1369,15 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
         continue;
       }
       if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                   "guard, seq and fade must be 0 or 1");
+        return httpd_resp_send_err(
+            req, HTTPD_400_BAD_REQUEST,
+            "guard, seq, fade and history must be 0 or 1");
       }
       switches[i] = value[0] == '1';
+    }
+    if (switches[3] >= 0 && !audio_receiver_set_history(switches[3])) {
+      return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                 "PSRAM unavailable for resume history");
     }
     if (switches[0] >= 0) {
       audio_receiver_set_anchor_guard(switches[0]);
@@ -1389,11 +1394,13 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
   }
   char body[96];
   snprintf(body, sizeof(body),
-           "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s}",
+           "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s,"
+           "\"history\":%s}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
            audio_receiver_get_seq_gate() ? "true" : "false",
-           audio_output_get_fade_on_pcm() ? "true" : "false");
+           audio_output_get_fade_on_pcm() ? "true" : "false",
+           audio_receiver_get_history() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);

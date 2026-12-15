@@ -145,6 +145,9 @@ void audio_receiver_set_keep_open(bool enable);
 bool audio_receiver_get_keep_open(void);
 void audio_receiver_set_anchor_guard(bool enable);
 bool audio_receiver_get_anchor_guard(void);
+// Volatile buffered resume history. Enabling requires a PSRAM allocation.
+bool audio_receiver_set_history(bool enabled);
+bool audio_receiver_get_history(void);
 
 /**
  * Flush for a plain RTSP FLUSH.  On the realtime stream only audio from

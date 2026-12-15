@@ -28,6 +28,18 @@
  * ~2 s ahead of that, so a 192-slot ALAC ring overflows continuously. */
 #define AUDIO_V2_TIMELINE_BLOCKS 192
 
+// Separate from the 192 live slots. Only the renderer touches these samples.
+#define AUDIO_HISTORY_FRAMES (44U * AUDIO_TIMELINE_FRAME_SAMPLES)
+
+typedef struct {
+  int16_t *pcm; // Optional stereo PSRAM storage owned by the receiver.
+  uint32_t generation;
+  uint32_t end_rtp; // Exclusive end of a contiguous run of played samples.
+  uint32_t frames;
+  uint32_t next;
+  uint32_t replay_frames; // Authorized suffix, starting at the resume anchor.
+} audio_history_t;
+
 /* Slot metadata, kept separate from the PCM payload.
  *
  * Every lookup, contiguity scan and diagnostic pass walks descriptors only.
@@ -100,6 +112,8 @@ typedef struct {
   uint32_t seek_anchor;
   uint32_t seek_span;
 
+  audio_history_t history;
+
   /* Signalled by the consumer whenever a slot is released, so producers can
    * block instead of polling for space. */
   SemaphoreHandle_t space_available;
@@ -132,6 +146,12 @@ void audio_timeline_signal_space(audio_timeline_t *timeline);
 bool audio_timeline_set_frame_samples(audio_timeline_t *timeline,
                                       uint32_t frame_samples);
 size_t audio_timeline_count(audio_timeline_t *timeline);
+
+// Storage must remain alive through all in-flight reads, even after disable.
+void audio_timeline_set_history(audio_timeline_t *timeline, int16_t *pcm);
+// Only an explicit pause and a matching same-epoch anchor can expose the past.
+bool audio_timeline_resume_history(audio_timeline_t *timeline, uint32_t epoch,
+                                   uint32_t paused_rtp, uint32_t anchor_rtp);
 
 /* Drop every READY block of `epoch` that extends past `rtp`, keeping earlier
  * blocks and the RTP origin intact.  This is the AirPlay 2 deferred

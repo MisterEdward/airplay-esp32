@@ -17,6 +17,51 @@ static inline int32_t rtp_diff(uint32_t a, uint32_t b) {
   return (int32_t)(a - b);
 }
 
+static void reset_history(audio_history_t *h) {
+  h->generation++;
+  h->frames = 0;
+  h->next = 0;
+  h->replay_frames = 0;
+}
+
+void audio_timeline_set_history(audio_timeline_t *t, int16_t *pcm) {
+  portENTER_CRITICAL(&t->lock);
+  if (t->history.pcm != pcm) {
+    reset_history(&t->history);
+    t->history.pcm = pcm;
+  }
+  portEXIT_CRITICAL(&t->lock);
+}
+
+bool audio_timeline_resume_history(audio_timeline_t *t, uint32_t epoch,
+                                   uint32_t paused_rtp, uint32_t anchor_rtp) {
+  portENTER_CRITICAL(&t->lock);
+  audio_history_t *h = &t->history;
+  // Normally the pause cursor is exactly end_rtp. A second pause during
+  // replay can still be inside the retained interval. Unsigned subtraction
+  // handles RTP wrap and puts future or expired anchors outside the window.
+  uint32_t past = h->end_rtp - anchor_rtp;
+  bool armed = false;
+  if (t->base_valid && t->base_epoch == epoch) {
+    armed = past && past <= h->frames &&
+            h->end_rtp - paused_rtp <= h->replay_frames;
+    h->replay_frames = armed ? past : 0;
+  }
+  portEXIT_CRITICAL(&t->lock);
+  return armed;
+}
+
+// Called with the timeline locked. History never counts as lead or keeps
+// the old phase alive. Only the exact requested RTP can enter this window.
+static uint32_t history_available(const audio_timeline_t *t, uint32_t epoch,
+                                  uint32_t cursor) {
+  const audio_history_t *h = &t->history;
+  if (!h->replay_frames || !t->base_valid || t->base_epoch != epoch)
+    return 0;
+  uint32_t behind = h->end_rtp - cursor;
+  return behind <= h->replay_frames ? behind : 0;
+}
+
 static inline int16_t *slot_pcm(const audio_timeline_t *t, uint16_t index) {
   return &t->pcm_pool[(size_t)index * t->slot_pcm_samples];
 }
@@ -72,6 +117,7 @@ static uint16_t ready_index_for_start(const audio_timeline_t *t, uint32_t epoch,
 static bool ensure_base_locked(audio_timeline_t *t, uint32_t epoch,
                                uint32_t frame_start) {
   if (!t->base_valid || t->base_epoch != epoch) {
+    reset_history(&t->history);
     t->base_valid = true;
     t->base_epoch = epoch;
     t->base_rtp = frame_start;
@@ -88,6 +134,7 @@ static bool ensure_base_locked(audio_timeline_t *t, uint32_t epoch,
    * epoch.  While blocks are still outstanding the old phase must stand, so
    * the new track only lands after the outgoing one has played out. */
   if (t->count == 0U && t->writing_count == 0U) {
+    reset_history(&t->history);
     t->base_rtp = frame_start;
     return true;
   }
@@ -99,6 +146,10 @@ static bool ensure_base_locked(audio_timeline_t *t, uint32_t epoch,
  * next block's first RTP.  At most one physical ring revolution is searched. */
 static bool find_covering_or_next_locked(audio_timeline_t *t, uint32_t epoch,
                                          uint32_t target, uint32_t *start_out) {
+  if (history_available(t, epoch, target)) {
+    *start_out = target;
+    return true;
+  }
   if (!t->base_valid || t->base_epoch != epoch || t->count == 0U) {
     return false;
   }
@@ -195,6 +246,7 @@ void audio_timeline_clear_slots(audio_timeline_t *t) {
   }
   t->count = 0U;
   t->base_valid = false;
+  reset_history(&t->history);
   t->playback_floor_valid = false;
   t->seek_span = 0;
 
@@ -294,6 +346,8 @@ size_t audio_timeline_discard_from(audio_timeline_t *t, uint32_t epoch,
 
   size_t dropped = 0U;
   portENTER_CRITICAL(&t->lock);
+  if (t->base_epoch == epoch)
+    reset_history(&t->history);
 
   for (uint16_t i = 0; i < t->capacity; ++i) {
     audio_timeline_desc_t *d = &t->desc[i];
@@ -585,6 +639,13 @@ bool audio_timeline_find_contiguous_from(audio_timeline_t *timeline,
 
   uint32_t cursor = start;
   uint32_t remaining = required_samples;
+  // A preroll can straddle the join. Continue checking live slots from
+  // exactly the end of history, with no second future-block search.
+  uint32_t past = history_available(timeline, epoch, cursor);
+  if (past > remaining)
+    past = remaining;
+  cursor += past;
+  remaining -= past;
   while (remaining > 0U) {
     const uint32_t block_start = block_start_for_cursor(timeline, cursor);
     if (ready_index_for_start(timeline, epoch, block_start) == UINT16_MAX) {
@@ -677,6 +738,41 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
       break;
     }
 
+    audio_history_t *h = &t->history;
+    const uint32_t generation = h->generation;
+    const uint32_t past = history_available(t, epoch, cursor);
+    if (past && channels == AUDIO_V2_MAX_CHANNELS) {
+      uint32_t pos = h->next + AUDIO_HISTORY_FRAMES - past;
+      if (pos >= AUDIO_HISTORY_FRAMES)
+        pos -= AUDIO_HISTORY_FRAMES;
+      n = requested - produced;
+      if (n > past)
+        n = past;
+      if (n > AUDIO_HISTORY_FRAMES - pos)
+        n = AUDIO_HISTORY_FRAMES - pos;
+      const int16_t *src = h->pcm + pos * channels;
+      portEXIT_CRITICAL(&t->lock);
+
+      // The single consumer owns all history copies. A flush can revoke
+      // this range while unlocked but cannot free or overwrite the PCM.
+      memcpy(out + produced * channels, src, n * channels * sizeof(int16_t));
+      portENTER_CRITICAL(&t->lock);
+      bool valid = generation == h->generation && past <= h->replay_frames;
+      if (valid)
+        h->replay_frames = past - (uint32_t)n;
+      portEXIT_CRITICAL(&t->lock);
+      if (!valid) {
+        memset(out + produced * channels, 0, n * channels * sizeof(int16_t));
+        if (concealed)
+          *concealed += n;
+        produced += n;
+        break;
+      }
+      cursor += (uint32_t)n;
+      produced += n;
+      continue;
+    }
+
     block_start = block_start_for_cursor(t, cursor);
     index = ready_index_for_start(t, epoch, block_start);
 
@@ -686,6 +782,7 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
         break;
       }
       /* Conceal only the real hole up to the next READY AAC frame. */
+      reset_history(h);
       n = conceal_span_locked(t, epoch, cursor, block_start,
                               requested - produced);
       portEXIT_CRITICAL(&t->lock);
@@ -710,12 +807,30 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
       n = avail;
     }
     t->desc[index].reading = true;
+    int16_t *history = channels == AUDIO_V2_MAX_CHANNELS &&
+                               t->frame_samples == AUDIO_TIMELINE_FRAME_SAMPLES
+                           ? h->pcm
+                           : NULL;
+    const uint32_t next = h->next;
     portEXIT_CRITICAL(&t->lock);
 
     /* Phase 2: the PSRAM copy runs with interrupts enabled.  The slot is
      * pinned by `reading`, so no producer can recycle it underneath us. */
     memcpy(&out[produced * channels], &slot_pcm(t, index)[off * channels],
            n * channels * sizeof(int16_t));
+
+    // Save exactly what was consumed, including partial AAC frames, before
+    // any drift trim or output processing. Never copy PCM under the lock.
+    if (history) {
+      size_t first = AUDIO_HISTORY_FRAMES - next;
+      if (first > n)
+        first = n;
+      memcpy(history + next * channels, out + produced * channels,
+             first * channels * sizeof(int16_t));
+      if (first < n)
+        memcpy(history, out + (produced + first) * channels,
+               (n - first) * channels * sizeof(int16_t));
+    }
 
     /* Phase 3: release ownership and retire the block once fully consumed. */
     portENTER_CRITICAL(&t->lock);
@@ -724,6 +839,18 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
     const bool still_valid = desc->used && desc->epoch == epoch &&
                              desc->rtp_start == block_start && t->base_valid &&
                              t->base_epoch == epoch;
+    if (still_valid && history && generation == h->generation) {
+      if (h->end_rtp != cursor)
+        h->frames = 0;
+      h->frames += (uint32_t)n;
+      if (h->frames > AUDIO_HISTORY_FRAMES)
+        h->frames = AUDIO_HISTORY_FRAMES;
+      h->end_rtp = cursor + (uint32_t)n;
+      h->next = next + (uint32_t)n;
+      if (h->next >= AUDIO_HISTORY_FRAMES)
+        h->next -= AUDIO_HISTORY_FRAMES;
+      h->replay_frames = 0;
+    }
     if (still_valid && off + n >= t->frame_samples) {
       desc->used = false;
       if (t->count > 0U) {

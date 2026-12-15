@@ -350,6 +350,17 @@ accepts `kb` for the next SETUP and the following volatile switches.
   `fade=0` starts on the first media block, including AAC priming zeros.
   Both modes render the same frames. An open envelope stays open across
   a mid-track RTP step. The seek trace detects PCM before output gain.
+- `history=0` (boot default) uses the original live ring alone. For buffered
+  stereo, `history=1` saves up to 45,056 consumed PCM frames (1.022 s at
+  44.1 kHz) in a separate circular window. Only a same-epoch pause snapshot
+  and a resume anchor inside that window can expose it. The scheduler still
+  asks for the exact RTP, and the 192 live AAC slots remain available.
+  A flush, phase change, hole or disable invalidates the window. Enabling
+  reserves 176 KiB of PSRAM until reboot. If allocation fails the request
+  returns HTTP 500 and leaves the switches unchanged. No setting is saved.
+  Switch during ordinary playback between trials, let at least two seconds
+  play, then pause and resume. Allow the replay to finish before switching
+  again. Compare anchor-to-acquire time, error, gaps and the verse by ear.
 
 For the pop test, set and verify the mode before each trial. First try
 10 seeks to the same sustained bass passage with `fade=0`. Require at
