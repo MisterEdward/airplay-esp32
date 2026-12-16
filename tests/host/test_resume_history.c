@@ -96,7 +96,7 @@ static double replay(resume_t r, bool enabled, int pipeline_ms) {
   audio_scheduler_init(&s, RATE * 180 / 1000, 1000000);
   audio_scheduler_begin_epoch(&s, EPOCH, fake_now_us);
   audio_scheduler_set_paused(&s, true);
-  assert(audio_timeline_resume_history(&ring, EPOCH, paused, r.anchor) ==
+  assert(audio_timeline_resume_history(&ring, EPOCH, paused, r.anchor, true) ==
          enabled);
   int64_t now = fake_now_us * 1000;
   assert(
@@ -142,35 +142,45 @@ static void boundaries(void) {
   uint32_t start;
   assert(
       !audio_timeline_find_contiguous_from(&ring, EPOCH, oldest, 1, 0, &start));
-  assert(!audio_timeline_resume_history(&ring, EPOCH + 1, paused, oldest));
-  assert(!audio_timeline_resume_history(&ring, EPOCH, paused, oldest - 1));
-  assert(!audio_timeline_resume_history(&ring, EPOCH, paused, paused + 1));
-  assert(!audio_timeline_resume_history(&ring, EPOCH, paused - 1, oldest));
-  assert(audio_timeline_resume_history(&ring, EPOCH, paused, paused - 20000));
+  assert(
+      !audio_timeline_resume_history(&ring, EPOCH + 1, paused, oldest, true));
+  assert(
+      !audio_timeline_resume_history(&ring, EPOCH, paused, oldest - 1, true));
+  assert(
+      !audio_timeline_resume_history(&ring, EPOCH, paused, paused + 1, true));
+  assert(
+      !audio_timeline_resume_history(&ring, EPOCH, paused - 1, oldest, true));
+  assert(audio_timeline_resume_history(&ring, EPOCH, paused, paused - 20000,
+                                       true));
   // A positive lead can put the first requested RTP before the new anchor.
   assert(!audio_timeline_find_contiguous_from(&ring, EPOCH, paused - 20001, 1,
                                               0, &start));
-  assert(audio_timeline_resume_history(&ring, EPOCH, paused, oldest));
+  assert(audio_timeline_resume_history(&ring, EPOCH, paused, oldest, true));
   assert(audio_timeline_find_contiguous_from(
       &ring, EPOCH, oldest, AUDIO_HISTORY_FRAMES + 5000, 0, &start));
   assert(start == oldest);
   consume(oldest, 5000);
-  assert(audio_timeline_resume_history(&ring, EPOCH, oldest + 5000, oldest));
+  assert(
+      audio_timeline_resume_history(&ring, EPOCH, oldest + 5000, oldest, true));
   consume(oldest, AUDIO_HISTORY_FRAMES);
   assert(audio_timeline_count(&ring) == LEAD);
   consume(paused, 3000);
   assert(audio_timeline_count(&ring) == LEAD - 3);
 
   paused = prepare(100000, true);
-  assert(audio_timeline_resume_history(&ring, EPOCH, paused, paused - 30000));
+  assert(audio_timeline_resume_history(&ring, EPOCH, paused, paused - 30000,
+                                       true));
   audio_timeline_set_history(&ring, NULL);
   audio_timeline_set_history(&ring, storage);
-  assert(!audio_timeline_resume_history(&ring, EPOCH, paused, paused - 30000));
+  assert(!audio_timeline_resume_history(&ring, EPOCH, paused, paused - 30000,
+                                        true));
   paused = prepare(100000, true);
-  assert(audio_timeline_resume_history(&ring, EPOCH, paused, paused - 30000));
+  assert(audio_timeline_resume_history(&ring, EPOCH, paused, paused - 30000,
+                                       true));
   audio_timeline_clear(&ring);
   push(100000);
-  assert(!audio_timeline_resume_history(&ring, EPOCH, paused, paused - 30000));
+  assert(!audio_timeline_resume_history(&ring, EPOCH, paused, paused - 30000,
+                                        true));
 
   // A hole severs the retained run. History cannot pin an outgoing phase.
   audio_timeline_clear(&ring);
@@ -183,10 +193,11 @@ static void boundaries(void) {
                              &concealed) == FRAME);
   assert(concealed == FRAME);
   consume(2 * FRAME, FRAME);
-  assert(!audio_timeline_resume_history(&ring, EPOCH, 3 * FRAME, 0));
+  assert(!audio_timeline_resume_history(&ring, EPOCH, 3 * FRAME, 0, true));
   assert(!audio_timeline_phase_blocked(&ring, EPOCH, 3 * FRAME + 222));
   push(3 * FRAME + 222);
-  assert(!audio_timeline_resume_history(&ring, EPOCH, 3 * FRAME, 2 * FRAME));
+  assert(
+      !audio_timeline_resume_history(&ring, EPOCH, 3 * FRAME, 2 * FRAME, true));
 }
 
 static void revoked_copy(void) {
@@ -195,7 +206,7 @@ static void revoked_copy(void) {
     uint32_t start = paused;
     if (replaying) {
       start -= 30000;
-      assert(audio_timeline_resume_history(&ring, EPOCH, paused, start));
+      assert(audio_timeline_resume_history(&ring, EPOCH, paused, start, true));
     }
     flush_during_copy = true;
     int16_t pcm[2 * QUANTUM];
@@ -206,8 +217,8 @@ static void revoked_copy(void) {
     for (int i = 0; i < 2 * QUANTUM; ++i)
       assert(!pcm[i]);
     push(100000);
-    assert(
-        !audio_timeline_resume_history(&ring, EPOCH, paused, paused - 30000));
+    assert(!audio_timeline_resume_history(&ring, EPOCH, paused, paused - 30000,
+                                          true));
   }
 }
 
@@ -218,8 +229,8 @@ static void short_history(void) {
   push(0);
   consume(100, FRAME - 100);
   push(2 * FRAME);
-  assert(!audio_timeline_resume_history(&ring, EPOCH, FRAME, 99));
-  assert(audio_timeline_resume_history(&ring, EPOCH, FRAME, 100));
+  assert(!audio_timeline_resume_history(&ring, EPOCH, FRAME, 99, true));
+  assert(audio_timeline_resume_history(&ring, EPOCH, FRAME, 100, true));
   uint32_t start;
   assert(!audio_timeline_find_contiguous_from(&ring, EPOCH, 100, FRAME, 0,
                                               &start));
@@ -231,8 +242,64 @@ static void short_history(void) {
   assert(!audio_timeline_has_playable_from(&ring, EPOCH, 100));
 }
 
+static audio_history_stats_t stats(void) {
+  audio_history_stats_t s;
+  audio_timeline_history_stats(&ring, &s);
+  return s;
+}
+
+static void diagnostics(void) {
+  assert(stats().last == NULL);
+  uint32_t p = prepare(100000, false);
+  assert(!audio_timeline_resume_history(&ring, EPOCH, p, p - 100, true));
+  assert(stats().miss_disabled == 1 && stats().available_frames == 0);
+  p = prepare(100000, true);
+  assert(!audio_timeline_resume_history(&ring, EPOCH + 1, p, p - 100, true));
+  assert(stats().miss_epoch == 1);
+  assert(!audio_timeline_resume_history(&ring, EPOCH, p, p - 100, false));
+  assert(!audio_timeline_resume_history(&ring, EPOCH, p - 1, p - 100, true));
+  assert(stats().miss_snapshot == 2);
+  assert(!audio_timeline_resume_history(&ring, EPOCH, p,
+                                        p - AUDIO_HISTORY_FRAMES - 1, true));
+  assert(stats().miss_window == 1 &&
+         stats().past_frames == AUDIO_HISTORY_FRAMES + 1);
+  assert(audio_timeline_resume_history(&ring, EPOCH, p, p - 30000, true));
+  assert(stats().armed == 1 && stats().past_frames == 30000);
+  assert(stats().available_frames == AUDIO_HISTORY_FRAMES &&
+         !stats().served_frames);
+  // The output deadline can already be past the anchor at the first read.
+  consume(p - 28000, 700);
+  assert(stats().served_frames == 700);
+  consume(p - 27300, 28000);
+  assert(stats().served_frames == 28000);
+  for (int skip = 1; skip <= FRAME; skip *= FRAME) {
+    p = prepare(100000, true);
+    consume(p + skip, 100);
+    assert(!audio_timeline_resume_history(&ring, EPOCH, p + skip + 100, p - 500,
+                                          true));
+    assert(!strcmp(stats().last, "discontinuity") &&
+           stats().available_frames == 100);
+    assert(!stats().served_frames);
+  }
+  audio_timeline_clear(&ring);
+  push(0);
+  consume(0, FRAME);
+  int16_t pcm[2 * QUANTUM];
+  size_t lost;
+  assert(audio_timeline_read(&ring, EPOCH, FRAME, pcm, QUANTUM, 2, true,
+                             &lost) == QUANTUM);
+  assert(lost == QUANTUM);
+  assert(
+      !audio_timeline_resume_history(&ring, EPOCH, FRAME + QUANTUM, 1, true));
+  assert(stats().miss_discontinuity == 3 && !stats().available_frames);
+  assert(
+      !audio_timeline_resume_history(&ring, EPOCH, FRAME + QUANTUM, 1, true));
+  assert(stats().miss_window == 2 && stats().miss_discontinuity == 3);
+}
+
 int main(void) {
   assert(audio_timeline_init(&ring, LEAD, FRAME) == ESP_OK);
+  diagnostics();
   const resume_t cases[] = {{1102781412, 1102754737, 1102787751, 21},
                             {1103790249, 1103763453, 1103796258, 25},
                             {1104411503, 1104384343, 1104418005, 16},

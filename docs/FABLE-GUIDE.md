@@ -361,6 +361,14 @@ accepts `kb` for the next SETUP and the following volatile switches.
   Switch during ordinary playback between trials, let at least two seconds
   play, then pause and resume. Allow the replay to finish before switching
   again. Compare anchor-to-acquire time, error, gaps and the verse by ear.
+  Each buffered resume anchor logs one `history:` decision. In `/api/status`,
+  `timing.history` counts `armed`, `miss_disabled`, `miss_epoch` (including
+  invalid base), `miss_snapshot`, `miss_discontinuity` and `miss_window` in RAM.
+  A discontinuity means a hole or skipped read shortened the available run
+  since the previous resume. A full refill clears that indication. Check
+  `last`, `past_frames`, `available_frames` and `served_frames` after playback
+  resumes. Arming alone does not establish that any PCM was replayed. A
+  deadline later than the anchor can consume less than the requested suffix.
 
 For the pop test, set and verify the mode before each trial. First try
 10 seeks to the same sustained bass passage with `fade=0`. Require at

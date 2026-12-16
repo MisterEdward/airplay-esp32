@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "audio_history_stats.h"
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
@@ -38,6 +39,9 @@ typedef struct {
   uint32_t frames;
   uint32_t next;
   uint32_t replay_frames; // Authorized suffix, starting at the resume anchor.
+  bool discontinuity;
+  bool count_replay;
+  audio_history_stats_t stats;
 } audio_history_t;
 
 /* Slot metadata, kept separate from the PCM payload.
@@ -151,7 +155,10 @@ size_t audio_timeline_count(audio_timeline_t *timeline);
 void audio_timeline_set_history(audio_timeline_t *timeline, int16_t *pcm);
 // Only an explicit pause and a matching same-epoch anchor can expose the past.
 bool audio_timeline_resume_history(audio_timeline_t *timeline, uint32_t epoch,
-                                   uint32_t paused_rtp, uint32_t anchor_rtp);
+                                   uint32_t paused_rtp, uint32_t anchor_rtp,
+                                   bool have_snapshot);
+void audio_timeline_history_stats(audio_timeline_t *timeline,
+                                  audio_history_stats_t *out);
 
 /* Drop every READY block of `epoch` that extends past `rtp`, keeping earlier
  * blocks and the RTP origin intact.  This is the AirPlay 2 deferred

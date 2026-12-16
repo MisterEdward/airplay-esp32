@@ -11,6 +11,7 @@ typedef uint32_t TickType_t;
 #define ESP_ERR_INVALID_ARG          1
 #define ESP_ERR_NO_MEM               2
 #define ESP_LOGW(tag, ...)           ((void)(tag))
+#define ESP_LOGI(tag, ...) ((void)(tag), (void)sizeof(printf(__VA_ARGS__)))
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(lock)     ((void)(lock))
 #define portEXIT_CRITICAL(lock)      ((void)(lock))

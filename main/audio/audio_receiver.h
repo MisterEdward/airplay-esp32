@@ -4,6 +4,7 @@
 #pragma once
 
 #include "esp_err.h"
+#include "audio_history_stats.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -219,6 +220,8 @@ uint32_t audio_receiver_get_advertised_latency_us(void);
  */
 void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
                                     uint32_t rtp_time);
+void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
+                                    uint32_t rtp_time, bool resuming);
 
 /**
  * Enable or pause playout scheduling.
@@ -315,6 +318,7 @@ typedef struct {
   uint32_t packets_received;
   uint32_t packets_dropped;
   uint32_t decrypt_errors;
+  audio_history_stats_t history;
 } audio_receiver_diag_t;
 
 void audio_receiver_get_diag(audio_receiver_diag_t *out);

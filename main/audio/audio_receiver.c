@@ -431,6 +431,11 @@ void audio_receiver_set_anchor_guard(bool enable) {
 
 void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
                                     uint32_t rtp_time) {
+  audio_receiver_set_rate_anchor(clock_id, network_time_ns, rtp_time, false);
+}
+
+void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
+                                    uint32_t rtp_time, bool resuming) {
   if (!receiver.stream) {
     return;
   }
@@ -527,16 +532,10 @@ void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
     //   - Otherwise fall back to the elapsed-time estimate (covers the edge
     //     case where a track changes without a prior PAUSE signal).
     uint32_t reference_rtp;
-    if (receiver.paused_rtp_valid) {
+    bool have_snapshot = receiver.paused_rtp_valid;
+    if (have_snapshot) {
       reference_rtp = receiver.paused_rtp;
       receiver.paused_rtp_valid = false; // one-shot: consume after use
-      if (receiver.stream == receiver.buffered_stream &&
-          receiver.engine_v2_ready && audio_receiver_get_history()) {
-        audio_engine_v2_t *engine = &receiver.engine_v2;
-        audio_timeline_resume_history(&engine->timeline,
-                                      audio_epoch_get(&engine->epoch),
-                                      reference_rtp, rtp_time);
-      }
       // Compute the pause duration from the RTP snapshot so we can notify
       // the PTP clock without tracking a separate wall-clock timestamp.
       // anchor_local_time_ns/1000 is the µs when the anchor was set;
@@ -564,6 +563,16 @@ void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
           (int32_t)((elapsed_us * (int64_t)sample_rate) / 1000000LL);
       reference_rtp =
           receiver.timing.anchor_rtp_time + (uint32_t)elapsed_samples;
+    }
+    // A rapid Play can cancel the pause ramp before a snapshot exists.
+    // Count that miss without authorizing the elapsed-time estimate.
+    if ((have_snapshot || resuming) &&
+        receiver.stream == receiver.buffered_stream &&
+        receiver.engine_v2_ready) {
+      audio_engine_v2_t *engine = &receiver.engine_v2;
+      audio_timeline_resume_history(&engine->timeline,
+                                    audio_epoch_get(&engine->epoch),
+                                    reference_rtp, rtp_time, have_snapshot);
     }
     int32_t delta = (int32_t)(rtp_time - reference_rtp);
     int32_t abs_delta = delta < 0 ? -delta : delta;
@@ -1112,6 +1121,8 @@ void audio_receiver_get_diag(audio_receiver_diag_t *out) {
   out->packets_received = receiver.stats.packets_received;
   out->packets_dropped = receiver.stats.packets_dropped;
   out->decrypt_errors = receiver.stats.decrypt_errors;
+  if (receiver.engine_v2_ready)
+    audio_timeline_history_stats(&receiver.engine_v2.timeline, &out->history);
   if (!engine_v2_active()) {
     return;
   }

@@ -22,6 +22,8 @@ static void reset_history(audio_history_t *h) {
   h->frames = 0;
   h->next = 0;
   h->replay_frames = 0;
+  h->discontinuity = false;
+  h->count_replay = false;
 }
 
 void audio_timeline_set_history(audio_timeline_t *t, int16_t *pcm) {
@@ -33,21 +35,63 @@ void audio_timeline_set_history(audio_timeline_t *t, int16_t *pcm) {
   portEXIT_CRITICAL(&t->lock);
 }
 
+void audio_timeline_history_stats(audio_timeline_t *t,
+                                  audio_history_stats_t *out) {
+  portENTER_CRITICAL(&t->lock);
+  *out = t->history.stats;
+  portEXIT_CRITICAL(&t->lock);
+}
+
 bool audio_timeline_resume_history(audio_timeline_t *t, uint32_t epoch,
-                                   uint32_t paused_rtp, uint32_t anchor_rtp) {
+                                   uint32_t paused_rtp, uint32_t anchor_rtp,
+                                   bool have_snapshot) {
   portENTER_CRITICAL(&t->lock);
   audio_history_t *h = &t->history;
   // Normally the pause cursor is exactly end_rtp. A second pause during
   // replay can still be inside the retained interval. Unsigned subtraction
   // handles RTP wrap and puts future or expired anchors outside the window.
   uint32_t past = h->end_rtp - anchor_rtp;
-  bool armed = false;
-  if (t->base_valid && t->base_epoch == epoch) {
-    armed = past && past <= h->frames &&
-            h->end_rtp - paused_rtp <= h->replay_frames;
+  bool same_epoch = t->base_valid && t->base_epoch == epoch;
+  bool matches = have_snapshot && h->end_rtp - paused_rtp <= h->replay_frames;
+  bool armed = same_epoch && matches && past && past <= h->frames;
+  if (same_epoch && have_snapshot && h->pcm)
     h->replay_frames = armed ? past : 0;
+
+  audio_history_stats_t *s = &h->stats;
+  // When the window is empty the pause cursor is the only known reference.
+  int32_t requested = rtp_diff(h->frames ? h->end_rtp : paused_rtp, anchor_rtp);
+  s->past_frames =
+      (h->frames || have_snapshot) && requested > 0 ? (uint32_t)requested : 0;
+  s->available_frames = h->frames;
+  s->served_frames = 0;
+  if (!h->pcm) {
+    s->last = "disabled";
+    s->miss_disabled++;
+  } else if (!same_epoch) {
+    s->last = "epoch";
+    s->miss_epoch++;
+  } else if (armed) {
+    s->last = "armed";
+    s->armed++;
+  } else if (!have_snapshot || (h->frames && !matches)) {
+    s->last = "snapshot";
+    s->miss_snapshot++;
+  } else if (h->discontinuity && s->past_frames > h->frames) {
+    s->last = "discontinuity";
+    s->miss_discontinuity++;
+  } else {
+    s->last = "window";
+    s->miss_window++;
   }
+  h->discontinuity = false;
+  h->count_replay = armed;
+  audio_history_stats_t decision = *s;
   portEXIT_CRITICAL(&t->lock);
+  ESP_LOGI(TAG,
+           "history: epoch=%" PRIu32 " result=%s past=%" PRIu32
+           " available=%" PRIu32,
+           epoch, decision.last, decision.past_frames,
+           decision.available_frames);
   return armed;
 }
 
@@ -758,8 +802,11 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
       memcpy(out + produced * channels, src, n * channels * sizeof(int16_t));
       portENTER_CRITICAL(&t->lock);
       bool valid = generation == h->generation && past <= h->replay_frames;
-      if (valid)
+      if (valid) {
         h->replay_frames = past - (uint32_t)n;
+        if (h->count_replay)
+          h->stats.served_frames += (uint32_t)n;
+      }
       portEXIT_CRITICAL(&t->lock);
       if (!valid) {
         memset(out + produced * channels, 0, n * channels * sizeof(int16_t));
@@ -783,6 +830,7 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
       }
       /* Conceal only the real hole up to the next READY AAC frame. */
       reset_history(h);
+      h->discontinuity = h->pcm != NULL;
       n = conceal_span_locked(t, epoch, cursor, block_start,
                               requested - produced);
       portEXIT_CRITICAL(&t->lock);
@@ -840,11 +888,15 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
                              desc->rtp_start == block_start && t->base_valid &&
                              t->base_epoch == epoch;
     if (still_valid && history && generation == h->generation) {
-      if (h->end_rtp != cursor)
+      if (h->frames && h->end_rtp != cursor) {
+        h->discontinuity = true;
         h->frames = 0;
+      }
       h->frames += (uint32_t)n;
       if (h->frames > AUDIO_HISTORY_FRAMES)
         h->frames = AUDIO_HISTORY_FRAMES;
+      if (h->frames == AUDIO_HISTORY_FRAMES)
+        h->discontinuity = false;
       h->end_rtp = cursor + (uint32_t)n;
       h->next = next + (uint32_t)n;
       if (h->next >= AUDIO_HISTORY_FRAMES)

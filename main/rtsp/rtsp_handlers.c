@@ -2056,8 +2056,9 @@ static void handle_setrateanchortime(int socket, rtsp_conn_t *conn,
       uint64_t frac = network_time_frac >> 32;
       frac = (frac * 1000000000ULL) >> 32;
       uint64_t network_time_ns = network_time_secs * 1000000000ULL + frac;
-      audio_receiver_set_anchor_time(clock_id, network_time_ns,
-                                     (uint32_t)rtp_time);
+      audio_receiver_set_rate_anchor(clock_id, network_time_ns,
+                                     (uint32_t)rtp_time,
+                                     rate > 0 && conn->stream_paused);
     }
   }
   t_anchor_us = esp_timer_get_time();

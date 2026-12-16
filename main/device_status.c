@@ -207,6 +207,21 @@ cJSON *device_status_build_json(void) {
   cJSON_AddStringToObject(timing, "dropout_cause",
                           trace.cause ? trace.cause : "");
   cJSON_AddNumberToObject(timing, "trace_lost", trace.lost);
+  const audio_history_stats_t *h = &diag.history;
+  cJSON *history = cJSON_AddObjectToObject(timing, "history");
+  if (history) {
+    cJSON_AddNumberToObject(history, "armed", h->armed);
+    cJSON_AddNumberToObject(history, "miss_snapshot", h->miss_snapshot);
+    cJSON_AddNumberToObject(history, "miss_window", h->miss_window);
+    cJSON_AddNumberToObject(history, "miss_epoch", h->miss_epoch);
+    cJSON_AddNumberToObject(history, "miss_disabled", h->miss_disabled);
+    cJSON_AddNumberToObject(history, "miss_discontinuity",
+                            h->miss_discontinuity);
+    cJSON_AddStringToObject(history, "last", h->last ? h->last : "none");
+    cJSON_AddNumberToObject(history, "past_frames", h->past_frames);
+    cJSON_AddNumberToObject(history, "available_frames", h->available_frames);
+    cJSON_AddNumberToObject(history, "served_frames", h->served_frames);
+  }
   cJSON_AddItemToObject(root, "timing", timing);
 
   ptp_stats_t ps;
