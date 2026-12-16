@@ -21,6 +21,7 @@
 #include "audio_packet.h"
 #include "audio_receiver.h"
 #include "audio_seek_gate.h"
+#include "audio_splice.h"
 #include "audio_stream.h"
 #include "audio_timing.h"
 #include "rtp_resend.h"
@@ -65,6 +66,8 @@ typedef struct audio_receiver_state {
   bool aac_diag_rtp_valid;
   // Buffered frames still to be silenced after a break in the RTP sequence.
   uint8_t aac_prime_left;
+  bool aac_reopened;
+  audio_splice_t splice;
 
   // Last SETRATEANCHORTIME, kept in the sender's PTP domain so it can be
   // re-armed once the PTP clock locks.  An anchor that arrives while the

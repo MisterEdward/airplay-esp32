@@ -28,7 +28,7 @@ static audio_dropout_t history[AUDIO_DROPOUT_CAPACITY];
 static struct {
   uint32_t sid, epoch, first_rtp, last_rtp;
   bool tcp, started, have_pcm, scheduled;
-  bool boundary_valid, phase_blocked;
+  bool boundary_valid, phase_blocked, cut_pending;
   uint32_t boundary_rtp, old_end_rtp;
   int64_t connect, setup, ready, data, anchor, flush, first;
   int64_t packet, decode;
@@ -159,6 +159,7 @@ void audio_trace_setup(uint32_t sid, int64_t connected_us, bool tcp) {
     trace.started = false;
   trace.sid = sid;
   trace.tcp = tcp;
+  trace.cut_pending = false;
   trace.connect = connected_us;
   trace.setup = esp_timer_get_time();
   trace.ready = trace.data = trace.anchor = trace.packet = trace.decode = 0;
@@ -195,8 +196,26 @@ void audio_trace_track_boundary(uint32_t sid, uint32_t from_rtp) {
   if (trace.tcp && sid == trace.sid) {
     trace.boundary_rtp = from_rtp;
     trace.boundary_valid = true;
+    trace.cut_pending = true;
   }
   portEXIT_CRITICAL(&mux);
+}
+
+uint32_t audio_trace_take_track_cut(uint32_t epoch, uint32_t rtp) {
+  uint32_t step = 0;
+  portENTER_CRITICAL(&mux);
+  // A pause stops gap diagnostics but keeps the same queued stream. Only
+  // a new session, epoch or later announcement invalidates the pending cut.
+  if (trace.cut_pending && epoch == trace.epoch) {
+    uint32_t offset = trace.boundary_rtp - rtp;
+    if ((int32_t)offset < (int32_t)AUDIO_TIMELINE_FRAME_SAMPLES) {
+      trace.cut_pending = false;
+      if (offset < AUDIO_TIMELINE_FRAME_SAMPLES)
+        step = offset;
+    }
+  }
+  portEXIT_CRITICAL(&mux);
+  return step;
 }
 
 void audio_trace_track_blocked(uint32_t epoch, uint32_t rtp) {
@@ -220,6 +239,7 @@ void audio_trace_epoch(uint32_t epoch) {
   portENTER_CRITICAL(&mux);
   stop();
   trace.epoch = epoch;
+  trace.cut_pending = false;
   trace.have_pcm = false;
   trace.anchor = trace.decode = 0;
   portEXIT_CRITICAL(&mux);

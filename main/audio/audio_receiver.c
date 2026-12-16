@@ -185,10 +185,9 @@ static void audio_receiver_reset_engine_v2(void) {
   audio_decode_worker_discard_pending(receiver.decode_worker);
   audio_trace_epoch(
       audio_engine_v2_begin_epoch(&receiver.engine_v2, esp_timer_get_time()));
-  // aac_diag_rtp_valid stays set: the first frame of the new epoch then
-  // differs from the last one decoded in epoch, which primes the decoder
-  // (audio_stream_decode_encoded_packet()). The AAC decoder is not reset by
-  // a flush, so its overlap buffers still hold the old position.
+  // Keep aac_diag_rtp_valid for the default epoch-based priming mute.
+  // A flush leaves the codec open with its old overlap buffers. The splice
+  // experiment tracks actual codec reopens separately.
   // aac_prime_left is left alone too: the decode worker owns it under the
   // decoder mutex, and may already have primed a frame of the new epoch.
   receiver.engine_v2_anchor_pending = false;
@@ -329,6 +328,7 @@ void audio_receiver_set_format(const audio_format_t *format) {
 
   audio_decoder_config_t cfg = {.format = *format};
   receiver.decoder = audio_decoder_create(&cfg);
+  receiver.aac_reopened = receiver.aac_diag_rtp_valid;
   if (receiver.decoder_mutex) {
     xSemaphoreGive(receiver.decoder_mutex);
   }
@@ -380,6 +380,16 @@ uint32_t audio_receiver_get_advertised_latency_us(void) {
 
 static bool anchor_guard = true;
 static bool seq_gate = true;
+static bool splice_enabled;
+
+void audio_receiver_set_splice(bool enabled) {
+  __atomic_store_n(&splice_enabled, enabled, __ATOMIC_RELAXED);
+}
+
+bool audio_receiver_get_splice(void) {
+  return __atomic_load_n(&splice_enabled, __ATOMIC_RELAXED);
+}
+
 static bool history_enabled;
 static int16_t *history_pcm;
 

@@ -46,6 +46,16 @@ touch "$out/esp_err.h" "$out/esp_log.h" "$out/esp_heap_caps.h" \
   "$out/freertos/FreeRTOS.h" "$out/freertos/task.h"
 $CC $FLAGS -I "$out" -I main/audio tests/host/test_timeline.c -o "$out/test_timeline"
 "$out/test_timeline"
+# Buffered AAC, deferred RTSP boundary, engine and ring. Stub the codec and RTOS.
+mkdir "$out/lwip"
+touch "$out/lwip/sockets.h"
+$CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio -I main/network \
+  -include tests/host/fakes_splice.h tests/host/test_splice.c \
+  main/audio/audio_buffer.c main/audio/audio_stream.c main/audio/audio_splice.c \
+  main/audio/audio_trace.c main/audio/audio_engine_v2.c main/audio/audio_epoch.c \
+  main/audio/audio_scheduler.c main/audio/audio_clock_map.c main/audio/audio_timeline.c \
+  -o "$out/test_splice"
+"$out/test_splice"
 # Recorded iPhone anchors with the real clock map, scheduler and timeline.
 $CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio \
   tests/host/test_resume_history.c main/audio/audio_clock_map.c \

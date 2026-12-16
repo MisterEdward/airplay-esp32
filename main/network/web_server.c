@@ -1351,7 +1351,8 @@ static esp_err_t stall_handler(httpd_req_t *req) {
 
 /* GET /api/debug/seek_mode. kb applies to the next SETUP, seq at the next
  * immediate flush, fade while the envelope is closed and history from the
- * next buffered read. All switches are volatile. */
+ * next buffered read. Splice applies at the next buffered epoch so a
+ * partial grid block cannot be orphaned. All switches are volatile. */
 static esp_err_t seek_mode_handler(httpd_req_t *req) {
   char query[64] = {0};
   char value[8] = {0};
@@ -1360,8 +1361,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
   if (parsed == ESP_OK) {
-    const char *names[] = {"guard", "seq", "fade", "history"};
-    int switches[] = {-1, -1, -1, -1};
+    const char *names[] = {"guard", "seq", "fade", "history", "splice"};
+    int switches[] = {-1, -1, -1, -1, -1};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
       esp_err_t found =
           httpd_query_key_value(query, names[i], value, sizeof(value));
@@ -1371,7 +1372,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
         return httpd_resp_send_err(
             req, HTTPD_400_BAD_REQUEST,
-            "guard, seq, fade and history must be 0 or 1");
+            "guard, seq, fade, history and splice must be 0 or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1388,19 +1389,23 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     if (switches[2] >= 0) {
       audio_output_set_fade_on_pcm(switches[2]);
     }
+    if (switches[4] >= 0) {
+      audio_receiver_set_splice(switches[4]);
+    }
     if (httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
       audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
     }
   }
-  char body[96];
+  char body[128];
   snprintf(body, sizeof(body),
            "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s,"
-           "\"history\":%s}",
+           "\"history\":%s,\"splice\":%s}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
            audio_receiver_get_seq_gate() ? "true" : "false",
            audio_output_get_fade_on_pcm() ? "true" : "false",
-           audio_receiver_get_history() ? "true" : "false");
+           audio_receiver_get_history() ? "true" : "false",
+           audio_receiver_get_splice() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);

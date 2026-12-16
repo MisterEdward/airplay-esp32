@@ -1907,12 +1907,13 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
                "FLUSHBUFFERED deferred: fromSeq=%" PRId64 " fromTS=%" PRId64
                " untilSeq=%" PRId64 " untilTS=%" PRId64,
                flush_from_seq, flush_from_ts, flush_until_seq, flush_until_ts);
-      // Nothing is armed for it.  Measured on the iPhone (docs/FABLE-GUIDE.md
+      // Measured on the iPhone (docs/FABLE-GUIDE.md
       // section 3): the range [fromSeq, untilSeq) names packets the sender
       // never sends, and the next track arrives at flushFromTS, contiguous.
       // Upstream's engine arms a cut at flushUntilTS instead
       // (audio_receiver_set_deferred_flush), which would land seconds into
-      // the next track. Only the gap diagnostics record this boundary.
+      // the next track. The optional AAC splice uses only flushFromTS and
+      // requires confirmation from the next decoded packet.
     } else {
       has_until = !got_from_seq && got_until_seq;
       immediate_until_seq = (uint32_t)flush_until_seq;

@@ -21,8 +21,7 @@
 // which ends the wait at once, so the bound is only a backstop.
 #define AUDIO_DECODE_PUSH_TIMEOUT_MS 600000U
 
-// Frames silenced after a break in the buffered stream's RTP sequence, while
-// the AAC decoder's overlap buffers still hold the audio from before it.
+// Frames silenced while the AAC decoder builds clean overlap.
 #define AAC_PRIME_FRAMES 2U
 
 static const char *TAG = "audio_stream";
@@ -249,11 +248,33 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
     return false;
   }
 
+  audio_splice_t *splice = &state->splice;
+  if (splice->epoch != packet->epoch) {
+    bool was_enabled = splice->enabled;
+    *splice = (audio_splice_t){.epoch = packet->epoch,
+                               .enabled = audio_receiver_get_splice()};
+    if (splice->enabled) {
+      // Do not carry an unfinished legacy RTP-step mute into this mode.
+      if (!was_enabled)
+        state->aac_prime_left = 0;
+      ESP_LOGI(TAG, "splice enabled: epoch=%" PRIu32, packet->epoch);
+    }
+  }
+  const uint32_t frame_samples = state->engine_v2.timeline.frame_samples;
+  bool packing = splice->enabled &&
+                 frame_samples == AUDIO_TIMELINE_FRAME_SAMPLES &&
+                 state->stream && audio_decoder_is_aac(state->decoder) &&
+                 state->stream->format.channels == AUDIO_V2_MAX_CHANNELS &&
+                 capacity_samples >= 2U * AUDIO_SPLICE_SCRATCH;
+  if (packing)
+    capacity_samples -= AUDIO_SPLICE_SCRATCH;
   audio_decode_info_t info = {0};
   const int decoded_samples =
       audio_decoder_decode(state->decoder, packet->payload, packet->payload_len,
                            decode_buffer, capacity_samples, &info);
   if (decoded_samples <= 0) {
+    if (info.aac_reset)
+      state->aac_reopened = true;
     (void)__atomic_add_fetch(&state->engine_v2.diag_decode_fail, 1U,
                              __ATOMIC_RELAXED);
     xSemaphoreGive(state->decoder_mutex);
@@ -266,27 +287,32 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
     channels = 2;
   }
 
-  // Decoded frames must advance by exactly one timeline frame.  A break means a
-  // packet was lost or reordered, which the timeline will show as a hole, or a
-  // seek or flush.  Either way the decoder's overlap buffers hold the wrong
-  // audio, so the next frames are silenced.  A pause resumed in sequence is
-  // not a break: the phone carries on from where it stopped, and muting there
-  // cut a hole where its new frames joined the buffered ones.
-  const uint32_t frame_samples = state->engine_v2.timeline.frame_samples;
+  packing = packing && channels == AUDIO_V2_MAX_CHANNELS &&
+            (uint32_t)decoded_samples == frame_samples;
+  if (!packing) {
+    splice->held = 0;
+    splice->pending = false;
+  }
+  // An immediate flush changes epoch but keeps the codec open. In the
+  // experiment only a real reopen arms the two-block priming mute.
+  if (packing && state->aac_reopened)
+    state->aac_prime_left = AAC_PRIME_FRAMES;
   bool short_step = false;
   if (state->aac_diag_rtp_valid) {
     const int32_t delta =
         (int32_t)(packet->rtp_timestamp - state->aac_diag_last_rtp);
-    if (state->aac_diag_epoch != packet->epoch) {
+    bool restart = state->aac_diag_epoch != packet->epoch;
+    bool step = delta != (int32_t)frame_samples;
+    if (!packing && (restart || step))
       state->aac_prime_left = AAC_PRIME_FRAMES;
-    } else if (delta != (int32_t)frame_samples) {
+    if (!restart && step) {
       short_step = delta > 0 && delta < (int32_t)frame_samples;
       ESP_LOGW(TAG,
                "RTP step %" PRId32 " at rtp=%" PRIu32 " (expected %" PRIu32 ")",
                delta, packet->rtp_timestamp, frame_samples);
-      state->aac_prime_left = AAC_PRIME_FRAMES;
     }
   }
+  state->aac_reopened = false;
   state->aac_diag_epoch = packet->epoch;
   state->aac_diag_last_rtp = packet->rtp_timestamp;
   state->aac_diag_rtp_valid = true;
@@ -322,19 +348,28 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
 
   // Only inspect the ring on a possible partial last AAC packet, after
   // both RTP gates, immediately before the producer would wait.
-  if (short_step &&
+  if (short_step && !splice->pending &&
       audio_timeline_phase_blocked(&state->engine_v2.timeline, packet->epoch,
                                    packet->rtp_timestamp)) {
     audio_trace_track_blocked(packet->epoch, packet->rtp_timestamp);
   }
-  if (!audio_engine_v2_push_pcm_wait(&state->engine_v2, packet->epoch,
-                                     packet->rtp_timestamp, decode_buffer,
-                                     (size_t)decoded_samples, (uint8_t)channels,
-                                     AUDIO_DECODE_PUSH_TIMEOUT_MS)) {
-    return false;
+  if (packing) {
+    uint32_t step =
+        audio_trace_take_track_cut(packet->epoch, packet->rtp_timestamp);
+    int16_t *scratch = decode_buffer + capacity_samples * AUDIO_V2_MAX_CHANNELS;
+    if (!audio_splice_push(splice, &state->engine_v2, packet->rtp_timestamp,
+                           decode_buffer, scratch, step,
+                           AUDIO_DECODE_PUSH_TIMEOUT_MS))
+      return false;
+  } else {
+    if (!audio_engine_v2_push_pcm_wait(
+            &state->engine_v2, packet->epoch, packet->rtp_timestamp,
+            decode_buffer, (size_t)decoded_samples, (uint8_t)channels,
+            AUDIO_DECODE_PUSH_TIMEOUT_MS)) {
+      return false;
+    }
+    audio_trace_pcm(packet->epoch, packet->rtp_timestamp);
   }
-
-  audio_trace_pcm(packet->epoch, packet->rtp_timestamp);
   // The arrival was already counted by the TCP reader that enqueued it; this
   // path owns the decode side of the tally.
   state->stats.packets_decoded++;

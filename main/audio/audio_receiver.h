@@ -149,6 +149,9 @@ bool audio_receiver_get_anchor_guard(void);
 // Volatile buffered resume history. Enabling requires a PSRAM allocation.
 bool audio_receiver_set_history(bool enabled);
 bool audio_receiver_get_history(void);
+// Volatile. The buffered decoder latches the request at each new epoch.
+void audio_receiver_set_splice(bool enabled);
+bool audio_receiver_get_splice(void);
 
 /**
  * Flush for a plain RTSP FLUSH.  On the realtime stream only audio from

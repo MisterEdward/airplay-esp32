@@ -17,6 +17,7 @@ typedef struct {
 
 typedef struct {
   int channels;
+  bool aac_reset;
 } audio_decode_info_t;
 
 audio_decoder_t *audio_decoder_create(const audio_decoder_config_t *config);

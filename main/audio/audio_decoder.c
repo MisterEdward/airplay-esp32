@@ -290,6 +290,8 @@ int audio_decoder_decode(audio_decoder_t *decoder, const uint8_t *input,
     if (err != ESP_AUDIO_ERR_OK) {
       ESP_LOGW(TAG, "AAC decode error %d — resetting decoder", err);
       aac_decoder_reset(decoder);
+      if (info)
+        info->aac_reset = true;
       return -1;
     }
 

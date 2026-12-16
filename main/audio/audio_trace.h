@@ -27,8 +27,10 @@ void audio_trace_ready(void);
 void audio_trace_data(void);
 void audio_trace_anchor(void);
 void audio_trace_seek(int64_t flush_us);
-// Diagnostic only. Neither call changes the timeline or arms a flush.
+// The active buffered session owns the deferred boundary announcement.
 void audio_trace_track_boundary(uint32_t sid, uint32_t from_rtp);
+// Worker only. Take the announced offset inside this AAC packet, or zero.
+uint32_t audio_trace_take_track_cut(uint32_t epoch, uint32_t rtp);
 void audio_trace_track_blocked(uint32_t epoch, uint32_t rtp);
 void audio_trace_epoch(uint32_t epoch);
 void audio_trace_pause(void);

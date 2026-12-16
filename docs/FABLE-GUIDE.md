@@ -369,6 +369,17 @@ accepts `kb` for the next SETUP and the following volatile switches.
   `last`, `past_frames`, `available_frames` and `served_frames` after playback
   resumes. Arming alone does not establish that any PCM was replayed. A
   deadline later than the anchor can consume less than the requested suffix.
+- `splice=0` (boot default) keeps the original AAC phase wait and priming
+  mute. The buffered worker samples the switch on the first decode of each
+  epoch. Readback shows the request. Look for `splice enabled: epoch=` in
+  the log to confirm activation. With `splice=1`, a deferred `flushFromTS`
+  inside a stereo AAC packet holds the crossing block until the following
+  RTP confirms the cut. The `splice: epoch=… cut=… grid=… prefix=…` line
+  records a match. Complete 1024-frame blocks stay on the original grid.
+  A late announcement cannot edit PCM already queued. Only a decoder reopen
+  primes two blocks in this mode. Check immediate seeks for stale overlap
+  since an immediate flush keeps the decoder open. Test natural boundaries
+  without seeking near the end. Count only observed partial-packet cuts.
 
 For the pop test, set and verify the mode before each trial. First try
 10 seeks to the same sustained bass passage with `fade=0`. Require at
