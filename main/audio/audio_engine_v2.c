@@ -14,6 +14,21 @@
 
 static const char *TAG = "audio_v2";
 
+/* Contiguous decoded audio required before the first sample plays.  A
+ * volatile probe knob (debug API "preroll"), read when a stream's format is
+ * set; 180 ms is the stock value. */
+static volatile uint32_t s_preroll_ms = 180U;
+
+void audio_engine_v2_set_preroll_ms(uint32_t ms) {
+  if (ms >= 20U && ms <= 1000U) {
+    s_preroll_ms = ms;
+  }
+}
+
+uint32_t audio_engine_v2_get_preroll_ms(void) {
+  return s_preroll_ms;
+}
+
 /* Longest single blocking slice used while waiting for timeline space.  A
  * shorter slice keeps the decode task responsive to epoch changes even if the
  * consumer never signals. */
@@ -42,7 +57,7 @@ esp_err_t audio_engine_v2_init(audio_engine_v2_t *engine,
 
   engine->format = *format;
   uint32_t preroll_samples =
-      (uint32_t)((uint64_t)format->sample_rate * 180U / 1000U);
+      (uint32_t)((uint64_t)format->sample_rate * s_preroll_ms / 1000U);
   audio_scheduler_init(&engine->scheduler, preroll_samples, 1000000LL);
   engine->playing = false;
   engine->initialized = true;
@@ -116,7 +131,7 @@ void audio_engine_v2_set_format(audio_engine_v2_t *engine,
   }
   engine->format = *format;
   engine->scheduler.preroll_samples =
-      (uint32_t)((uint64_t)format->sample_rate * 180U / 1000U);
+      (uint32_t)((uint64_t)format->sample_rate * s_preroll_ms / 1000U);
 }
 
 bool audio_engine_v2_set_frame_samples(audio_engine_v2_t *engine,
