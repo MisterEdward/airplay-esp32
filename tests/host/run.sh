@@ -35,7 +35,8 @@ $CC $FLAGS -I main/audio tests/host/test_buffered_read.c -o "$out/test_buffered_
 
 $CC $FLAGS -I main/audio tests/host/test_seek_gate.c -o "$out/test_seek_gate"
 $CC $FLAGS -I main/plist -I main/network -I tests/host tests/host/test_apap_probe.c \
-  main/plist/bplist_dump.c main/network/airplay_profile.c main/plist/base64.c \
+  main/plist/bplist_dump.c main/plist/bplist_stream_reply.c \
+  main/network/airplay_profile.c main/plist/base64.c \
   -o "$out/test_apap_probe"
 "$out/test_apap_probe"
 "$out/test_seek_gate"

@@ -12,6 +12,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "audio_trace.h"
 #include "esp_timer.h"
 #include "esp_mac.h"
@@ -27,6 +28,7 @@
 #include "dac.h"
 #endif
 #include "bplist_dump.h"
+#include "bplist_stream_reply.h"
 #include "hap.h"
 #include "mdns_airplay.h"
 #include "ntp_clock.h"
@@ -1455,10 +1457,53 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
   }
 
   if (is_bplist) {
-    uint8_t plist_body[256];
-    size_t plist_len = bplist_build_stream_setup(
-        plist_body, sizeof(plist_body), stream_type, response_data_port,
-        conn->control_port, audio_receiver_get_advertised_buffer_bytes());
+    uint8_t plist_body[384];
+    size_t plist_len = 0;
+    // A sender that saw feature bit 59 describes the stream's transports in
+    // streams[].streamConnections and expects the reply in the same schema
+    // (no dataPort/controlPort; macOS _GeneralAudioSetup).  Answering with
+    // the legacy keys makes it tear the stream down at once.  Only RTP
+    // (+RTCP) is served; APAP/APAT/MediaDataControl fall back to the legacy
+    // reply, which the sender rejects.
+    uint32_t conn_mask = 0;
+    bool dynamic_id = false;
+    bool v2 =
+        body && body_len > 0 &&
+        bplist_stream_connections(body, body_len, 0, &conn_mask, &dynamic_id);
+    if (v2) {
+      ESP_LOGI(TAG,
+               "SETUP: streamConnections mask=0x%02" PRIx32
+               " dynamicStreamID=%d",
+               conn_mask, dynamic_id);
+    }
+    if (v2 && (conn_mask & BPLIST_CONN_RTP) &&
+        !(conn_mask & ~(BPLIST_CONN_RTP | BPLIST_CONN_RTCP))) {
+      int64_t stream_id = 0;
+      while (dynamic_id && stream_id == 0) {
+        stream_id = (int64_t)((((uint64_t)esp_random() << 32) | esp_random()) &
+                              INT64_MAX);
+      }
+      bplist_stream_reply_t reply = {
+          .type = stream_type,
+          .has_stream_id = dynamic_id,
+          .stream_id = stream_id,
+          .has_buffer_size = buffered,
+          .audio_buffer_size = audio_receiver_get_advertised_buffer_bytes(),
+          .rtp_port = response_data_port,
+          .rtcp_port = (conn_mask & BPLIST_CONN_RTCP) ? conn->control_port : 0,
+      };
+      plist_len =
+          bplist_build_stream_reply_v2(plist_body, sizeof(plist_body), &reply);
+      ESP_LOGI(TAG,
+               "SETUP response (streamConnections): type=%lld RTP port=%u "
+               "streamID=%lld",
+               (long long)stream_type, response_data_port,
+               (long long)stream_id);
+    } else {
+      plist_len = bplist_build_stream_setup(
+          plist_body, sizeof(plist_body), stream_type, response_data_port,
+          conn->control_port, audio_receiver_get_advertised_buffer_bytes());
+    }
     if (plist_len == 0) {
       audio_receiver_stop();
       rtsp_send_response(socket, conn, 500, "Internal Error", req->cseq, NULL,

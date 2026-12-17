@@ -124,6 +124,13 @@ static bool ref_at(const dump_ctx_t *c, size_t pos, uint64_t i, uint64_t *ref) {
 }
 
 static bool sensitive(const char *key) {
+  /* Exact names: the sender's device name and its PTP clock identity. */
+  static const char *exact[] = {"name", "ID", "ClockID"};
+  for (size_t e = 0; e < sizeof(exact) / sizeof(exact[0]); e++) {
+    if (strcmp(key, exact[e]) == 0) {
+      return true;
+    }
+  }
   static const char *words[] = {"seed",       "token",  "uuid",    "deviceid",
                                 "macaddress", "secret", "password"};
   char low[DUMP_KEY_MAX];
@@ -323,4 +330,109 @@ size_t bplist_dump_sanitized(const uint8_t *plist, size_t len, char *out,
   c.body_end = (size_t)c.otab;
   dump_obj(&c, top, 0, NULL, false);
   return c.pos;
+}
+
+/* ---- streamConnections lookup ------------------------------------------ */
+
+static bool init_ctx(dump_ctx_t *c, const uint8_t *plist, size_t len,
+                     uint64_t *top) {
+  memset(c, 0, sizeof(*c));
+  c->p = plist;
+  c->len = len;
+  if (!plist || len < 8 + 32 || memcmp(plist, "bplist00", 8) != 0) {
+    return false;
+  }
+  const uint8_t *t = plist + len - 32;
+  c->osz = t[6];
+  c->rsz = t[7];
+  c->nobj = be(t + 8, 8);
+  *top = be(t + 16, 8);
+  c->otab = be(t + 24, 8);
+  if (c->osz == 0 || c->osz > 8 || c->rsz == 0 || c->rsz > 8 || c->otab < 8 ||
+      c->otab >= len - 32 || c->nobj > (len - 32 - c->otab) / c->osz) {
+    return false;
+  }
+  c->body_end = (size_t)c->otab;
+  return true;
+}
+
+/* Value ref for key in the dict object idx. */
+static bool dict_lookup(const dump_ctx_t *c, uint64_t idx, const char *key,
+                        uint64_t *value) {
+  size_t off = 0;
+  uint64_t n = 0;
+  size_t data = 0;
+  if (!obj_offset(c, idx, &off) || (c->p[off] & 0xF0) != 0xD0 ||
+      !obj_count(c, off, &n, &data)) {
+    return false;
+  }
+  for (uint64_t i = 0; i < n; i++) {
+    uint64_t kref = 0;
+    char kbuf[DUMP_KEY_MAX];
+    if (!ref_at(c, data, i, &kref) || !read_key(c, kref, kbuf, sizeof(kbuf))) {
+      return false;
+    }
+    if (strcmp(kbuf, key) == 0) {
+      return ref_at(c, data, n + i, value);
+    }
+  }
+  return false;
+}
+
+bool bplist_stream_connections(const uint8_t *plist, size_t len,
+                               size_t stream_index, uint32_t *mask,
+                               bool *dynamic_id) {
+  dump_ctx_t c;
+  uint64_t top = 0;
+  uint64_t streams = 0;
+  uint64_t stream = 0;
+  uint64_t conns = 0;
+  size_t off = 0;
+  uint64_t n = 0;
+  size_t data = 0;
+  *mask = 0;
+  *dynamic_id = false;
+  if (!init_ctx(&c, plist, len, &top) ||
+      !dict_lookup(&c, top, "streams", &streams) ||
+      !obj_offset(&c, streams, &off) || (c.p[off] & 0xF0) != 0xA0 ||
+      !obj_count(&c, off, &n, &data) || stream_index >= n ||
+      !ref_at(&c, data, stream_index, &stream)) {
+    return false;
+  }
+  uint64_t flag = 0;
+  if (dict_lookup(&c, stream, "supportsDynamicStreamID", &flag) &&
+      obj_offset(&c, flag, &off) && c.p[off] == 0x09) {
+    *dynamic_id = true;
+  }
+  if (!dict_lookup(&c, stream, "streamConnections", &conns) ||
+      !obj_offset(&c, conns, &off) || (c.p[off] & 0xF0) != 0xD0 ||
+      !obj_count(&c, off, &n, &data)) {
+    return false;
+  }
+  static const struct {
+    const char *name;
+    uint32_t bit;
+  } types[] = {
+      {"streamConnectionTypeRTP", BPLIST_CONN_RTP},
+      {"streamConnectionTypeRTCP", BPLIST_CONN_RTCP},
+      {"streamConnectionTypeAPAP", BPLIST_CONN_APAP},
+      {"streamConnectionTypeAPAT", BPLIST_CONN_APAT},
+      {"streamConnectionTypeMediaDataControl", BPLIST_CONN_MDC},
+  };
+  for (uint64_t i = 0; i < n; i++) {
+    uint64_t kref = 0;
+    char kbuf[DUMP_KEY_MAX];
+    if (!ref_at(&c, data, i, &kref) ||
+        !read_key(&c, kref, kbuf, sizeof(kbuf))) {
+      return false;
+    }
+    uint32_t bit = BPLIST_CONN_OTHER;
+    for (size_t t = 0; t < sizeof(types) / sizeof(types[0]); t++) {
+      if (strcmp(kbuf, types[t].name) == 0) {
+        bit = types[t].bit;
+      }
+    }
+    *mask |= bit;
+  }
+  return true;
 }
