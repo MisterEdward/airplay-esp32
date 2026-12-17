@@ -28,6 +28,7 @@ struct audio_stream {
   const audio_stream_ops_t *ops;
   audio_stream_type_t type;
   bool running;
+  bool apap; // Immutable while the buffered TCP listener runs.
   audio_format_t format;
   audio_encrypt_t encrypt;
   void *ctx;

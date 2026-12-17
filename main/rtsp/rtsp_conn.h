@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "hap.h"
+#include "mdc_apap.h"
 
 /**
  * RTSP Connection State Management
@@ -43,6 +44,7 @@ struct rtsp_conn {
 
   // Audio streaming state
   bool stream_active;
+  mdc_apap_t apap; // sample_rate == 0 for RTP
   bool stream_paused;
   int64_t stream_type;    // 96=UDP realtime, 103=TCP buffered
   uint16_t data_port;     // UDP port for audio data (type 96)

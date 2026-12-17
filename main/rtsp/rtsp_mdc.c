@@ -27,7 +27,7 @@ static const char *TAG = "mdc";
 #define MDC_MSG_MAX           (32 * 1024)
 #define MDC_DUMP_BYTES        6144
 #define MDC_ACCEPT_TIMEOUT_MS 20000
-#define MDC_STACK             6144
+#define MDC_STACK             8192
 
 typedef struct {
   rtsp_conn_t *conn;
@@ -185,17 +185,21 @@ static void handle_message(mdc_state_t *m, const uint8_t *msg,
                            const mdc_header_t *h, char *dump) {
   m->messages++;
   log_message(m, h, msg, dump);
-  if (h->kind != MDC_KIND_RPLY) {
+  size_t written = 0;
+  // The log dump is no longer needed. Reuse its PSRAM for the plist reply.
+  if (h->kind == MDC_KIND_SYNC || h->kind == MDC_KIND_ASYN) {
     (void)rtsp_mdc_apply(m->conn, h->command, msg + MDC_HEADER_BYTES,
-                         h->total_len - MDC_HEADER_BYTES, &m->stop);
+                         h->total_len - MDC_HEADER_BYTES, &m->stop,
+                         (uint8_t *)dump, 512, &written);
   }
   if (h->kind != MDC_KIND_SYNC) {
     return;
   }
-  uint8_t reply[MDC_HEADER_BYTES + sizeof(mdc_empty_dict_plist)];
+  uint8_t reply[MDC_HEADER_BYTES + 512];
   size_t n =
       mdc_build_reply(reply, sizeof(reply), h->param, h->request_id, 0,
-                      mdc_empty_dict_plist, sizeof(mdc_empty_dict_plist));
+                      written ? (const uint8_t *)dump : mdc_empty_dict_plist,
+                      written ? written : sizeof(mdc_empty_dict_plist));
   if (n == 0 || !send_message(m, reply, n)) {
     ESP_LOGW(TAG, "sid=%" PRIu32 " reply to id=%" PRIu64 " failed", m->sid,
              h->request_id);

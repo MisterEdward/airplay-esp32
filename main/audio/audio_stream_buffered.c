@@ -12,6 +12,8 @@
 #include <unistd.h>
 
 #include "audio_buffered_read.h"
+#include "audio_apap_open.h"
+#include "apap_time.h"
 #include "audio_receiver_internal.h"
 
 #include "esp_heap_caps.h"
@@ -151,6 +153,9 @@ static void buffered_audio_task(void *pvParameters) {
       state->buffered_recv_buffer = packet;
     }
 
+    const bool apap = stream->apap;
+    bool logged_unit = false;
+    unsigned markers = 0;
     while (stream->running) {
       // Back-pressure: with the decode queue nearly full, pause reading and
       // let TCP flow control slow the sender.  Only the queue counts: the
@@ -163,18 +168,22 @@ static void buffered_audio_task(void *pvParameters) {
         vTaskDelay(pdMS_TO_TICKS(10));
       }
 
-      uint8_t len_buf[2];
-      if (read_exact(stream, state, client_sock, len_buf, 2) != 2) {
+      uint8_t len_buf[APAP_LENGTH_BYTES];
+      const size_t prefix = apap ? APAP_LENGTH_BYTES : 2;
+      if (read_exact(stream, state, client_sock, len_buf, prefix) !=
+          (ssize_t)prefix)
+        break;
+      size_t data_len = ((size_t)len_buf[0] << 8) | len_buf[1];
+      if (apap && apap_frame_length(len_buf, prefix, BUFFERED_AUDIO_PACKET_SIZE,
+                                    &data_len) != APAP_OK) {
+        ESP_LOGW(TAG, "Invalid APAP frame length");
         break;
       }
-
-      uint16_t data_len = (uint16_t)((len_buf[0] << 8) | len_buf[1]);
-      if (data_len < 2 || data_len > BUFFERED_AUDIO_PACKET_SIZE) {
-        ESP_LOGW(TAG, "Invalid buffered audio packet length: %u", data_len);
+      if (data_len < prefix || data_len > BUFFERED_AUDIO_PACKET_SIZE) {
+        ESP_LOGW(TAG, "Invalid buffered audio packet length: %zu", data_len);
         break;
       }
-
-      size_t packet_len = data_len - 2;
+      size_t packet_len = data_len - prefix;
       if (read_exact(stream, state, client_sock, packet, packet_len) !=
           (ssize_t)packet_len) {
         break;
@@ -187,9 +196,47 @@ static void buffered_audio_task(void *pvParameters) {
         state->stats.packets_dropped++;
         continue;
       }
-      uint32_t seq_no = (packet[1] << 16) | (packet[2] << 8) | packet[3];
-      uint32_t timestamp = ((uint32_t)packet[4] << 24) | (packet[5] << 16) |
-                           (packet[6] << 8) | packet[7];
+      uint32_t seq_no, timestamp;
+      const uint8_t *media = NULL;
+      size_t media_len = 0;
+      if (apap) {
+        // Authenticate before changing any gate. Markers have a time but
+        // no access unit and must not consume the first post-seek slot.
+        apap_header_t h;
+        int rc = apap_open_record(
+            packet, packet_len, stream->encrypt.key, state->decrypt_buffer,
+            state->decrypt_buffer_size, &h, &media, &media_len);
+        if (rc != APAP_OK) {
+          if (rc == APAP_ERR_AUTH)
+            state->stats.decrypt_errors++;
+          if (state->stats.packets_dropped++ < 3)
+            ESP_LOGW(TAG, "APAP rejected rc=%d bytes=%zu", rc, packet_len);
+          continue;
+        }
+        if (!media_len) {
+          if (++markers <= 4)
+            ESP_LOGI(TAG, "APAP marker seq=%lu", (unsigned long)h.seq);
+          logged_unit = false;
+          continue;
+        }
+        seq_no = h.seq;
+        if (!apap_sample(h.time_value, h.time_scale, stream->format.sample_rate,
+                         &timestamp)) {
+          state->stats.packets_dropped++;
+          continue;
+        }
+        if (!logged_unit) {
+          ESP_LOGI(TAG, "APAP AAC seq=%lu time=%lld/%lu sample=%lu bytes=%zu",
+                   (unsigned long)seq_no, (long long)h.time_value,
+                   (unsigned long)h.time_scale, (unsigned long)timestamp,
+                   media_len);
+          logged_unit = true;
+        }
+      } else {
+        seq_no = (packet[1] << 16) | (packet[2] << 8) | packet[3];
+        timestamp = ((uint32_t)packet[4] << 24) | (packet[5] << 16) |
+                    (packet[6] << 8) | packet[7];
+      }
 
       // Snapshot the epoch before the gate so a seek that lands between the
       // gate and the decode invalidates this packet rather than letting it
@@ -224,19 +271,24 @@ static void buffered_audio_task(void *pvParameters) {
         continue;
       }
 
-      uint8_t *decrypted = state->decrypt_buffer;
-      size_t decrypt_capacity = state->decrypt_buffer_size;
-      if (!decrypted) {
-        decrypted = packet + 12;
-        decrypt_capacity = packet_len > 12 ? packet_len - 12 : 0;
-      }
+      if (!apap) {
+        uint8_t *decrypted = state->decrypt_buffer;
+        size_t decrypt_capacity = state->decrypt_buffer_size;
+        if (!decrypted) {
+          decrypted = packet + 12;
+          decrypt_capacity = packet_len > 12 ? packet_len - 12 : 0;
+        }
 
-      int decrypted_len = audio_crypto_decrypt_buffered(
-          &stream->encrypt, packet, packet_len, decrypted, decrypt_capacity);
-      if (decrypted_len < 0) {
-        state->stats.decrypt_errors++;
-        state->stats.packets_dropped++;
-        continue;
+        int decrypted_len = audio_crypto_decrypt_buffered(
+            &stream->encrypt, packet, packet_len, decrypted, decrypt_capacity);
+        if (decrypted_len < 0) {
+          state->stats.decrypt_errors++;
+          state->stats.packets_dropped++;
+          continue;
+        }
+
+        media = decrypted;
+        media_len = (size_t)decrypted_len;
       }
 
       state->stats.last_seq = (uint16_t)(seq_no & 0xFFFF);
@@ -259,8 +311,8 @@ static void buffered_audio_task(void *pvParameters) {
       const audio_encoded_packet_t encoded = {
           .epoch = epoch,
           .rtp_timestamp = timestamp,
-          .payload = decrypted,
-          .payload_len = (size_t)decrypted_len,
+          .payload = media,
+          .payload_len = media_len,
           .prime_mute = audio_stream_aac_prime_mute_wanted(state),
       };
 
@@ -323,7 +375,8 @@ static esp_err_t buffered_start(audio_stream_t *stream, uint16_t port) {
   // Kept on the lwIP core so it does not migrate onto core 1 and compete with
   // the decoder and the I2S playback task.
   BaseType_t task_ret = xTaskCreatePinnedToCore(
-      buffered_audio_task, "buff_audio", AUDIO_BUFFERED_STACK_SIZE, stream, 5,
+      buffered_audio_task, "buff_audio",
+      AUDIO_BUFFERED_STACK_SIZE + (stream->apap ? 1024 : 0), stream, 5,
       &state->buffered_task_handle, AUDIO_BUFFERED_TASK_CORE);
   if (task_ret != pdPASS || !state->buffered_task_handle) {
     ESP_LOGE(TAG, "Failed to create buffered audio task");

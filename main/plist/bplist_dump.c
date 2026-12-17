@@ -437,6 +437,23 @@ bool bplist_stream_connections(const uint8_t *plist, size_t len,
   return true;
 }
 
+bool bplist_stream_apap_key(const uint8_t *plist, size_t len) {
+  dump_ctx_t c;
+  uint64_t top, ref, n, key;
+  size_t off, data;
+  return init_ctx(&c, plist, len, &top) &&
+         dict_lookup(&c, top, "streams", &ref) && obj_offset(&c, ref, &off) &&
+         (c.p[off] & 0xF0) == 0xA0 && obj_count(&c, off, &n, &data) && n == 1 &&
+         ref_at(&c, data, 0, &ref) && dict_lookup(&c, ref, "shk", &key) &&
+         obj_offset(&c, key, &off) && (c.p[off] & 0xF0) == 0x40 &&
+         obj_count(&c, off, &n, &data) && n == 32 && data + n <= c.body_end &&
+         dict_lookup(&c, ref, "streamConnections", &ref) &&
+         dict_lookup(&c, ref, "streamConnectionTypeAPAP", &ref) &&
+         dict_lookup(&c, ref, "streamConnectionKeyUseStreamEncryptionKey",
+                     &ref) &&
+         obj_offset(&c, ref, &off) && c.p[off] == 0x09;
+}
+
 bool bplist_stream_mdc_seed(const uint8_t *plist, size_t len,
                             size_t stream_index, uint64_t *seed) {
   dump_ctx_t c;
