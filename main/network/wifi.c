@@ -135,7 +135,8 @@ static void watchdog_callback(void *arg) {
   }
   bool again = s_watchdog_restarts == WATCHDOG_MAGIC;
   ESP_LOGW(TAG, "No WiFi for %lld s (%d attempts): %s", (long long)down_s,
-           s_retry_num, again ? "deep sleep 1 s (radio power-down)" : "restart");
+           s_retry_num,
+           again ? "deep sleep 1 s (radio power-down)" : "restart");
   crash_log_note_restart(again ? RESTART_WIFI_SLEEP : RESTART_WIFI_WATCHDOG,
                          (uint32_t)down_s, (uint32_t)s_retry_num);
   wifi_shutdown_for_restart();

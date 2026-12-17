@@ -8,9 +8,13 @@
 int airplay_profile_build(int mode, uint64_t stock, airplay_profile_t *out) {
   memset(out, 0, sizeof(*out));
   out->features = stock;
+  out->srcvers = AIRPLAY_STOCK_SOURCE_VERSION;
   switch (mode) {
   case AIRPLAY_PROFILE_STOCK:
     return 0;
+  case AIRPLAY_PROFILE_MDC_450:
+    out->srcvers = "450.1";
+    /* fall through */
   case AIRPLAY_PROFILE_MDC:
     out->features |= (1ULL << 59) | (1ULL << 60);
     out->ext[1] = 0x01; /* bit 72 */

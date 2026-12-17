@@ -1,4 +1,5 @@
 #include "rtsp_message.h"
+#include "mdns_airplay.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -189,34 +190,38 @@ int rtsp_send_response(int socket, rtsp_conn_t *conn, int status_code,
         snprintf(header, sizeof(header),
                  "RTSP/1.0 %d %s\r\n"
                  "CSeq: %d\r\n"
-                 "Server: AirTunes/377.40.00\r\n"
+                 "Server: AirTunes/%s\r\n"
                  "%s"
                  "Content-Length: %zu\r\n"
                  "\r\n",
-                 status_code, status_text, cseq, extra_headers, body_len);
+                 status_code, status_text, cseq, mdns_airplay_source_version(),
+                 extra_headers, body_len);
   } else if (extra_headers) {
     header_len = snprintf(header, sizeof(header),
                           "RTSP/1.0 %d %s\r\n"
                           "CSeq: %d\r\n"
-                          "Server: AirTunes/377.40.00\r\n"
+                          "Server: AirTunes/%s\r\n"
                           "%s"
                           "\r\n",
-                          status_code, status_text, cseq, extra_headers);
+                          status_code, status_text, cseq,
+                          mdns_airplay_source_version(), extra_headers);
   } else if (body && body_len > 0) {
     header_len = snprintf(header, sizeof(header),
                           "RTSP/1.0 %d %s\r\n"
                           "CSeq: %d\r\n"
-                          "Server: AirTunes/377.40.00\r\n"
+                          "Server: AirTunes/%s\r\n"
                           "Content-Length: %zu\r\n"
                           "\r\n",
-                          status_code, status_text, cseq, body_len);
+                          status_code, status_text, cseq,
+                          mdns_airplay_source_version(), body_len);
   } else {
-    header_len = snprintf(header, sizeof(header),
-                          "RTSP/1.0 %d %s\r\n"
-                          "CSeq: %d\r\n"
-                          "Server: AirTunes/377.40.00\r\n"
-                          "\r\n",
-                          status_code, status_text, cseq);
+    header_len =
+        snprintf(header, sizeof(header),
+                 "RTSP/1.0 %d %s\r\n"
+                 "CSeq: %d\r\n"
+                 "Server: AirTunes/%s\r\n"
+                 "\r\n",
+                 status_code, status_text, cseq, mdns_airplay_source_version());
   }
 
   // Build complete response
@@ -262,10 +267,11 @@ int rtsp_send_http_response(int socket, rtsp_conn_t *conn, int status_code,
                             "HTTP/1.1 %d %s\r\n"
                             "Content-Type: %s\r\n"
                             "Content-Length: %zu\r\n"
-                            "Server: AirTunes/377.40.00\r\n"
+                            "Server: AirTunes/%s\r\n"
                             "CSeq: 1\r\n"
                             "\r\n",
-                            status_code, status_text, content_type, body_len);
+                            status_code, status_text, content_type, body_len,
+                            mdns_airplay_source_version());
 
   // Build complete response
   size_t total_len = (size_t)header_len + body_len;

@@ -25,3 +25,4 @@ void mdns_airplay_init(void);
 esp_err_t mdns_airplay_set_probe(int mode);
 int mdns_airplay_probe_mode(void);
 uint64_t mdns_airplay_features(void);
+const char *mdns_airplay_source_version(void);

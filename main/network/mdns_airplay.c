@@ -25,7 +25,7 @@ static const char *TAG = "mdns_airplay";
 #else
 #define AIRPLAY_PROTOCOL_VERSION "2"
 #endif
-#define AIRPLAY_SOURCE_VERSION "377.40.00"
+#define AIRPLAY_SOURCE_VERSION AIRPLAY_STOCK_SOURCE_VERSION
 
 // Flags: 0x4 = audio receiver
 #define AIRPLAY_FLAGS "0x4"
@@ -56,6 +56,14 @@ int mdns_airplay_probe_mode(void) {
   return s_probe_mode;
 }
 
+const char *mdns_airplay_source_version(void) {
+  airplay_profile_t profile;
+  if (airplay_profile_build(s_probe_mode, AIRPLAY_STOCK_FEATURES, &profile)) {
+    return AIRPLAY_STOCK_SOURCE_VERSION;
+  }
+  return profile.srcvers;
+}
+
 uint64_t mdns_airplay_features(void) {
   airplay_profile_t profile;
   if (airplay_profile_build(s_probe_mode, AIRPLAY_STOCK_FEATURES, &profile)) {
@@ -80,6 +88,13 @@ static esp_err_t publish_profile(int mode) {
     err = mdns_service_txt_item_set("_raop", "_tcp", "ft", features_str);
   }
   if (err == ESP_OK) {
+    err = mdns_service_txt_item_set("_airplay", "_tcp", "srcvers",
+                                    profile.srcvers);
+  }
+  if (err == ESP_OK) {
+    err = mdns_service_txt_item_set("_raop", "_tcp", "vs", profile.srcvers);
+  }
+  if (err == ESP_OK) {
     if (fex_len > 0) {
       err = mdns_service_txt_item_set("_airplay", "_tcp", "fex", fex);
     } else {
@@ -87,8 +102,9 @@ static esp_err_t publish_profile(int mode) {
       (void)mdns_service_txt_item_remove("_airplay", "_tcp", "fex");
     }
   }
-  ESP_LOGW(TAG, "probe profile %d: features=%s fex=%s -> %s", mode,
-           features_str, fex_len ? fex : "-", esp_err_to_name(err));
+  ESP_LOGW(TAG, "probe profile %d: features=%s fex=%s srcvers=%s -> %s", mode,
+           features_str, fex_len ? fex : "-", profile.srcvers,
+           esp_err_to_name(err));
   return err;
 }
 
