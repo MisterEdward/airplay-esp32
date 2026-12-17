@@ -38,6 +38,9 @@ $CC $FLAGS -I main/plist -I main/network -I tests/host tests/host/test_apap_prob
   main/plist/bplist_dump.c main/plist/bplist_stream_reply.c \
   main/network/airplay_profile.c main/plist/base64.c \
   -o "$out/test_apap_probe"
+$CC $FLAGS -I main/rtsp -I main/plist tests/host/test_mdc_codec.c \
+  main/rtsp/mdc_codec.c main/plist/bplist_dump.c -o "$out/test_mdc_codec"
+"$out/test_mdc_codec"
 "$out/test_apap_probe"
 "$out/test_seek_gate"
 # Engine v2 event snapshots with a fake monotonic clock.

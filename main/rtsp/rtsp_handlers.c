@@ -31,6 +31,7 @@
 #include "bplist_stream_reply.h"
 #include "hap.h"
 #include "mdns_airplay.h"
+#include "rtsp_mdc.h"
 #include "ntp_clock.h"
 #include "ptp_clock.h"
 #include "plist.h"
@@ -1462,9 +1463,10 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
     // A sender that saw feature bit 59 describes the stream's transports in
     // streams[].streamConnections and expects the reply in the same schema
     // (no dataPort/controlPort; macOS _GeneralAudioSetup).  Answering with
-    // the legacy keys makes it tear the stream down at once.  Only RTP
-    // (+RTCP) is served; APAP/APAT/MediaDataControl fall back to the legacy
-    // reply, which the sender rejects.
+    // the legacy keys makes it tear the stream down at once.  RTP (+RTCP)
+    // and a MediaDataControl channel are served (the MDC listener only logs
+    // and acknowledges for now); APAP/APAT fall back to the legacy reply,
+    // which the sender rejects.
     uint32_t conn_mask = 0;
     bool dynamic_id = false;
     bool v2 =
@@ -1476,8 +1478,21 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
                " dynamicStreamID=%d",
                conn_mask, dynamic_id);
     }
+    uint16_t mdc_port = 0;
+    if (v2 && (conn_mask & BPLIST_CONN_MDC)) {
+      uint64_t seed = 0;
+      if (!bplist_stream_mdc_seed(body, body_len, 0, &seed) ||
+          rtsp_mdc_start(conn->sid, conn->hap_session, seed, &mdc_port) !=
+              ESP_OK) {
+        ESP_LOGW(TAG, "sid=%" PRIu32 " SETUP: MDC requested, not started",
+                 conn->sid);
+        mdc_port = 0;
+      }
+    }
     if (v2 && (conn_mask & BPLIST_CONN_RTP) &&
-        !(conn_mask & ~(BPLIST_CONN_RTP | BPLIST_CONN_RTCP))) {
+        !(conn_mask &
+          ~(BPLIST_CONN_RTP | BPLIST_CONN_RTCP | BPLIST_CONN_MDC)) &&
+        (mdc_port != 0 || !(conn_mask & BPLIST_CONN_MDC))) {
       int64_t stream_id = 0;
       while (dynamic_id && stream_id == 0) {
         stream_id = (int64_t)((((uint64_t)esp_random() << 32) | esp_random()) &
@@ -1491,13 +1506,14 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
           .audio_buffer_size = audio_receiver_get_advertised_buffer_bytes(),
           .rtp_port = response_data_port,
           .rtcp_port = (conn_mask & BPLIST_CONN_RTCP) ? conn->control_port : 0,
+          .mdc_port = mdc_port,
       };
       plist_len =
           bplist_build_stream_reply_v2(plist_body, sizeof(plist_body), &reply);
       ESP_LOGI(TAG,
                "SETUP response (streamConnections): type=%lld RTP port=%u "
-               "streamID=%lld",
-               (long long)stream_type, response_data_port,
+               "MDC port=%u streamID=%lld",
+               (long long)stream_type, response_data_port, mdc_port,
                (long long)stream_id);
     } else {
       plist_len = bplist_build_stream_setup(
@@ -2060,6 +2076,7 @@ static void handle_teardown(int socket, rtsp_conn_t *conn,
     rtsp_events_emit(RTSP_EVENT_PAUSED, NULL);
   }
   audio_output_resume(); // cancel any pending pause fade; flush shapes the end
+  rtsp_mdc_stop(conn->sid);
   audio_receiver_stop();
   audio_output_flush();
   // Drop PTP lock + offset history.  AirPlay group rejoins reuse the same

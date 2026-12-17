@@ -35,3 +35,8 @@ size_t bplist_dump_sanitized(const uint8_t *plist, size_t len, char *out,
 bool bplist_stream_connections(const uint8_t *plist, size_t len,
                                size_t stream_index, uint32_t *mask,
                                bool *dynamic_id);
+
+/* streams[i].streamConnections.streamConnectionTypeMediaDataControl
+ * .streamConnectionKeyEncryptionSeed as an unsigned 64-bit value. */
+bool bplist_stream_mdc_seed(const uint8_t *plist, size_t len,
+                            size_t stream_index, uint64_t *seed);

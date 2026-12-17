@@ -22,6 +22,11 @@ static const unsigned char k_setup_rtp[] = {
 #include "setup_rtp_fixture.inc"
 };
 
+/* Profile 3 shape: RTP plus MediaDataControl with a seed >= 2^63. */
+static const unsigned char k_setup_mdc[] = {
+#include "setup_mdc_fixture.inc"
+};
+
 /* A legacy stream SETUP without streamConnections. */
 static const unsigned char k_setup_legacy[] = {
 #include "setup_legacy_fixture.inc"
@@ -145,6 +150,21 @@ static void test_connections(void) {
                                     &mask, &dyn));
   assert(mask == 0 && !dyn);
   assert(!bplist_stream_connections((const uint8_t *)"x", 1, 0, &mask, &dyn));
+
+  assert(bplist_stream_connections(k_setup_mdc, sizeof(k_setup_mdc), 0, &mask,
+                                   &dyn));
+  assert(mask == (BPLIST_CONN_RTP | BPLIST_CONN_MDC) && dyn);
+  uint64_t seed = 0;
+  assert(bplist_stream_mdc_seed(k_setup_mdc, sizeof(k_setup_mdc), 0, &seed));
+  assert(seed == 0xF123456789ABCDEFULL);
+  assert(!bplist_stream_mdc_seed(k_setup_rtp, sizeof(k_setup_rtp), 0, &seed));
+  assert(!bplist_stream_mdc_seed(k_setup_mdc, sizeof(k_setup_mdc), 1, &seed));
+  unsigned char mbuf[sizeof(k_setup_mdc)];
+  for (int round = 0; round < 20000; round++) {
+    memcpy(mbuf, k_setup_mdc, sizeof(mbuf));
+    mbuf[rand() % sizeof(mbuf)] = (unsigned char)rand();
+    (void)bplist_stream_mdc_seed(mbuf, sizeof(mbuf), 0, &seed);
+  }
 
   /* Mutations must stay in bounds. */
   unsigned char buf[sizeof(k_setup_rtp)];
