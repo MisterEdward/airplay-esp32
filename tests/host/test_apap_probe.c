@@ -7,12 +7,24 @@
 
 #include "airplay_profile.h"
 #include "bplist_dump.h"
+#include "bplist_stream_reply.h"
 
 /* plistlib binary dump of a SETUP-like dictionary (see
  * docs/MDC.md): streams[0] with shk, streamConnections, a seed, plus
  * deviceID, groupUUID, a 60-character name and timingPeerInfo. */
 static const unsigned char k_setup[] = {
 #include "setup_fixture.inc"
+};
+
+/* The iPhone (iOS 27.3) stream SETUP shape after bit 59 is advertised:
+ * supportsDynamicStreamID and streamConnections {RTP}. */
+static const unsigned char k_setup_rtp[] = {
+#include "setup_rtp_fixture.inc"
+};
+
+/* A legacy stream SETUP without streamConnections. */
+static const unsigned char k_setup_legacy[] = {
+#include "setup_legacy_fixture.inc"
 };
 
 static void expect(const char *dump, const char *needle) {
@@ -44,7 +56,7 @@ static void test_dump(void) {
   expect(out, "streamConnectionKeyTransportProtocol: \"TCP\"");
   expect(out, "deviceID: str(17) <redacted>");
   expect(out, "groupUUID: str(9) <redacted>");
-  expect(out, "\"NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\"...");
+  expect(out, "name: str(60) <redacted>");
   expect(out, "- \"192.168.68.105\"");
   reject(out, "1234567890123");
   reject(out, "AA:BB");
@@ -109,8 +121,85 @@ static void test_profiles(void) {
   assert(airplay_profile_build(7, stock, &p) == -1);
 }
 
+static void test_connections(void) {
+  uint32_t mask = 0;
+  bool dyn = true;
+  assert(bplist_stream_connections(k_setup_rtp, sizeof(k_setup_rtp), 0, &mask,
+                                   &dyn));
+  assert(mask == BPLIST_CONN_RTP && dyn);
+  assert(!bplist_stream_connections(k_setup_rtp, sizeof(k_setup_rtp), 1, &mask,
+                                    &dyn));
+  assert(bplist_stream_connections(k_setup, sizeof(k_setup), 0, &mask, &dyn));
+  assert(mask == (BPLIST_CONN_APAP | BPLIST_CONN_MDC) && !dyn);
+  assert(!bplist_stream_connections(k_setup_legacy, sizeof(k_setup_legacy), 0,
+                                    &mask, &dyn));
+  assert(mask == 0 && !dyn);
+  assert(!bplist_stream_connections((const uint8_t *)"x", 1, 0, &mask, &dyn));
+
+  /* Mutations must stay in bounds. */
+  unsigned char buf[sizeof(k_setup_rtp)];
+  srand(11);
+  for (int round = 0; round < 20000; round++) {
+    memcpy(buf, k_setup_rtp, sizeof(buf));
+    buf[rand() % sizeof(buf)] = (unsigned char)rand();
+    (void)bplist_stream_connections(buf, sizeof(buf), 0, &mask, &dyn);
+  }
+}
+
+static void test_reply(void) {
+  uint8_t out[512];
+  char dump[2048];
+  bplist_stream_reply_t r = {.type = 103,
+                             .has_stream_id = true,
+                             .stream_id = 0x1234567890ABCDEFLL,
+                             .has_buffer_size = true,
+                             .audio_buffer_size = 524288,
+                             .rtp_port = 61347};
+  size_t n = bplist_build_stream_reply_v2(out, sizeof(out), &r);
+  assert(n > 0);
+  bplist_dump_sanitized(out, n, dump, sizeof(dump));
+  const char *want = "- dict{1}\n"
+                     "  streams: array[1]\n"
+                     "    - dict{4}\n"
+                     "      type: int 103\n"
+                     "      streamID: int 1311768467294899695\n"
+                     "      audioBufferSize: int 524288\n"
+                     "      streamConnections: dict{1}\n"
+                     "        streamConnectionTypeRTP: dict{1}\n"
+                     "          streamConnectionKeyPort: int 61347\n";
+  if (strcmp(dump, want) != 0) {
+    fprintf(stderr, "reply dump:\n%s", dump);
+    abort();
+  }
+  uint32_t mask = 0;
+  bool dyn = false;
+  assert(bplist_stream_connections(out, n, 0, &mask, &dyn));
+  assert(mask == BPLIST_CONN_RTP);
+
+  /* Optional connections and a minimal reply. */
+  r.rtcp_port = 56620;
+  r.mdc_port = 7001;
+  r.has_stream_id = false;
+  n = bplist_build_stream_reply_v2(out, sizeof(out), &r);
+  assert(n > 0);
+  assert(bplist_stream_connections(out, n, 0, &mask, &dyn));
+  assert(mask == (BPLIST_CONN_RTP | BPLIST_CONN_RTCP | BPLIST_CONN_MDC));
+  bplist_dump_sanitized(out, n, dump, sizeof(dump));
+  expect(dump, "streamConnectionTypeRTCP: dict{1}");
+  reject(dump, "streamID");
+
+  /* Too small a buffer or no RTP port gives 0, never a partial plist. */
+  for (size_t cap = 0; cap < n; cap++) {
+    assert(bplist_build_stream_reply_v2(out, cap, &r) == 0);
+  }
+  r.rtp_port = 0;
+  assert(bplist_build_stream_reply_v2(out, sizeof(out), &r) == 0);
+}
+
 int main(void) {
   test_dump();
+  test_connections();
+  test_reply();
   test_profiles();
   printf("APAP probe helpers passed\n");
   return 0;

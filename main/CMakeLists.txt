@@ -35,6 +35,7 @@ set( SRC_FILES
     "plist/bplist_builder.c"
     "plist/base64.c"
     "plist/bplist_dump.c"
+    "plist/bplist_stream_reply.c"
     "hap/hap.c"
     "hap/hap_pair_verify.c"
     "hap/hap_pair_setup.c"
