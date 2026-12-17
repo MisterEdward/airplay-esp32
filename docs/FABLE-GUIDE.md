@@ -331,6 +331,11 @@ Mac's Send-Q (`sendq-mytag.txt`). A sustained backlog before a flush can
 delay the first packet of the new position. In v2, `/api/debug/seek_mode`
 accepts `kb` for the next SETUP and the following volatile switches.
 
+- Set `accept=1` before connecting to retry an empty buffered TCP listener
+  after one tick (10 ms on this S3). Boot default `accept=0` waits 100 ms.
+  Hard errors retain the 100 ms delay. Once connected, reads and seeks
+  are unchanged. Alternate fresh Music selections and compare both
+  `ready` to `data` and click to first sample in `sstart.py`.
 - `seq=1` (default) uses the **latest** immediate `flushUntilSeq`, modulo
   2^23. The reader drains older packets before decryption. The worker holds
   new AAC in the decode queue until the next anchor, then applies the RTP

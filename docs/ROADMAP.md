@@ -74,6 +74,9 @@ Order matters: section A makes everything after it measurable.
     136 ms, up from 25–30 ms in November (guide §7). The buffered
     accept loop polls every 100 ms again. Time it separately in C10
     before attributing the full regression to polling.
+    On 17 Dec (`480545c`), six starts took a median 1,696.5 ms.
+    SETUP ready to accept took 91 ms. All six stream SETUP requests
+    arrived at least 1,249 ms after selection.
 11. **Smooth, fast seek.**  A fade-out instead of the hard cut (guide §7)
     and a target under 0.6 s to sound (median 0.68 s on the old engine).
     *Improves:* seek feels like a HomePod's.
@@ -82,6 +85,9 @@ Order matters: section A makes everything after it measurable.
     638–1,082 ms, two over 1 s). The seek overlapping a deliberate
     3 s reader stall took 2,518 ms. Including it gives 806 ms over
     17 seeks. These are pre-gain measurements, before DAC output.
+    On 17 Dec (`480545c`), 16 group seeks without a stall took a median
+    676.5 ms (614–1,060 ms). Flush to anchor took a median 336 ms and
+    anchor to nonzero PCM took 337 ms.
 12. **Remembered pairing.**  Keep the phone as a known controller so a
     reconnect skips pair-setup; prototype in `archive/proto-fast-pairing`.
     *Improves:* near-instant reconnects.

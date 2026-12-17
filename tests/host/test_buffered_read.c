@@ -4,6 +4,16 @@
 #include <stdio.h>
 
 int main(void) {
+  // The S3 runs at 100 Hz. The opt-in delay is one tick at any tick rate.
+  assert(audio_buffered_accept_ticks(EAGAIN, false, 10) == 10);
+  assert(audio_buffered_accept_ticks(EWOULDBLOCK, false, 10) == 10);
+  assert(audio_buffered_accept_ticks(EAGAIN, true, 10) == 1);
+  assert(audio_buffered_accept_ticks(EWOULDBLOCK, true, 10) == 1);
+  assert(audio_buffered_accept_ticks(EAGAIN, true, 100) == 1);
+  assert(audio_buffered_accept_ticks(ECONNABORTED, true, 10) == 10);
+  assert(audio_buffered_accept_ticks(EBADF, true, 100) == 100);
+  assert(audio_buffered_accept_ticks(EBADF, false, 100) == 100);
+
   assert(audio_buffered_retry(EAGAIN, true, true));
   assert(audio_buffered_retry(EWOULDBLOCK, true, true));
   assert(!audio_buffered_retry(EAGAIN, true, false));

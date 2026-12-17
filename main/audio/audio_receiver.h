@@ -142,6 +142,8 @@ bool audio_receiver_get_seq_gate(void);
 
 // Pause buffered TCP reads for up to 60 s. Zero cancels.
 void audio_receiver_debug_stall(uint32_t ms);
+void audio_receiver_set_fast_accept(bool enable);
+bool audio_receiver_get_fast_accept(void);
 void audio_receiver_set_keep_open(bool enable);
 bool audio_receiver_get_keep_open(void);
 void audio_receiver_set_anchor_guard(bool enable);

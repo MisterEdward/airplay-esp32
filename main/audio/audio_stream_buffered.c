@@ -58,6 +58,16 @@ static void stall_reader(audio_stream_t *stream) {
                               __ATOMIC_RELAXED, __ATOMIC_RELAXED);
 }
 
+static bool fast_accept;
+
+void audio_receiver_set_fast_accept(bool enable) {
+  __atomic_store_n(&fast_accept, enable, __ATOMIC_RELAXED);
+}
+
+bool audio_receiver_get_fast_accept(void) {
+  return __atomic_load_n(&fast_accept, __ATOMIC_RELAXED);
+}
+
 static bool keep_open = true;
 
 void audio_receiver_set_keep_open(bool enable) {
@@ -113,10 +123,12 @@ static void buffered_audio_task(void *pvParameters) {
     int client_sock = accept(state->buffered_listen_socket,
                              (struct sockaddr *)&client_addr, &addr_len);
     if (client_sock < 0) {
-      if (errno != EAGAIN && errno != EWOULDBLOCK && stream->running) {
-        ESP_LOGE(TAG, "Buffered audio accept error: %d", errno);
+      const int error = errno;
+      if (error != EAGAIN && error != EWOULDBLOCK && stream->running) {
+        ESP_LOGE(TAG, "Buffered audio accept error: %d", error);
       }
-      vTaskDelay(pdMS_TO_TICKS(100));
+      vTaskDelay(audio_buffered_accept_ticks(
+          error, audio_receiver_get_fast_accept(), pdMS_TO_TICKS(100)));
       continue;
     }
 
