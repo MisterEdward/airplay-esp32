@@ -153,10 +153,13 @@ static void test_info(void) {
     airplay_profile_t p;
     char fex[32] = {0};
     assert(airplay_profile_build(mode, stock, &p) == 0);
-    assert(p.info_fex == (mode == AIRPLAY_PROFILE_INFO_EX));
+    assert(p.info_fex == (mode >= AIRPLAY_PROFILE_INFO_EX));
+    /* Profile 5 adds extended bit 68 (receiver chooses anchor). */
+    const char *want_fex =
+        mode == AIRPLAY_PROFILE_RCA ? "AEpcQEDDARgQAQ" : "AEpcQEDDARgAAQ";
     if (p.info_fex) {
       assert(airplay_profile_fex(&p, fex, sizeof(fex)) == 14);
-      assert(strcmp(fex, "AEpcQEDDARgAAQ") == 0);
+      assert(strcmp(fex, want_fex) == 0);
       assert(strcmp(p.srcvers, "450.1") == 0);
     }
     const char *id = "00:11:22:33:44:55";
@@ -169,7 +172,9 @@ static void test_info(void) {
     expect(dump, "audioLatencies: array[2]");
     if (p.info_fex) {
       expect(dump, "dict{13}");
-      expect(dump, "featuresEx: \"AEpcQEDDARgAAQ\"");
+      char want[64];
+      snprintf(want, sizeof(want), "featuresEx: \"%s\"", want_fex);
+      expect(dump, want);
     } else {
       expect(dump, "dict{12}");
       reject(dump, "featuresEx");

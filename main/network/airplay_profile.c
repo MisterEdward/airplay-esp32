@@ -12,6 +12,9 @@ int airplay_profile_build(int mode, uint64_t stock, airplay_profile_t *out) {
   switch (mode) {
   case AIRPLAY_PROFILE_STOCK:
     return 0;
+  case AIRPLAY_PROFILE_RCA:
+    out->ext[0] = 0x10; /* bit 68 */
+    /* fall through */
   case AIRPLAY_PROFILE_INFO_EX:
     out->info_fex = true;
     /* fall through */
@@ -20,7 +23,7 @@ int airplay_profile_build(int mode, uint64_t stock, airplay_profile_t *out) {
     /* fall through */
   case AIRPLAY_PROFILE_MDC:
     out->features |= (1ULL << 59) | (1ULL << 60);
-    out->ext[1] = 0x01; /* bit 72 */
+    out->ext[1] |= 0x01; /* bit 72 */
     out->ext_len = 2;
     return 0;
   case AIRPLAY_PROFILE_HOMEPOD: {
