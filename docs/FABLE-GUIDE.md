@@ -342,7 +342,18 @@ accepts `kb` for the next SETUP and the following volatile switches.
 - `guard=1` (default) checks queued PCM at the anchor and again at publication
   until the first matching block. It allows the entire decode queue and
   timeline plus 10 s of headroom. `guard=0` restores the one-sided trim.
-- On the I2S output, `fade=1` (default) holds the 150 ms AirPlay fade at
+- On I2S, `ramp=0` (boot default) uses 150 ms in and 100 ms out. Set
+  `ramp=1` for 25 ms in and 6 ms out on AirPlay. The next start, pause or
+  reversal samples the switch. Play during a pause reverses from the current
+  gain. The render task snapshots the cursor at the end of the pull that
+  finishes the pause, so a short pause can complete before a seek flush.
+  An immediate flush still tapers the held block with `fade_tail`. The
+  first media after a flush or a history resume gets one selected fade-in.
+  USB, live handovers in both directions, and volume slew are unchanged.
+  Taking over idle USB at connect counts as an ordinary AirPlay start.
+  For a blind group check keep `fade=1`, `cut=1`, `history=1`, EQ and volume
+  fixed. Compare the final bass note and first syllable with the MacBook.
+- On the I2S output, `fade=1` (default) holds the AirPlay fade at
   zero until the first media block with a nonzero sample after resampling
   and EQ, for at most 50 ms of silent media (2400 frames at 48 kHz). Longer
   silent passages spend the ramp starting exactly at that limit. Scheduled

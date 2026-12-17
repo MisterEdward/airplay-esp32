@@ -52,11 +52,16 @@ int32_t audio_envelope_shape_q15(int32_t linear_q15) {
   return (int32_t)r;
 }
 
+void audio_envelope_set_fade_times(audio_envelope_t *env, uint32_t sample_rate,
+                                   uint32_t fade_in_ms, uint32_t fade_out_ms) {
+  env->fade_in_frames = ms_to_frames(sample_rate, fade_in_ms);
+  env->fade_out_frames = ms_to_frames(sample_rate, fade_out_ms);
+}
+
 void audio_envelope_init(audio_envelope_t *env, uint32_t sample_rate,
                          uint32_t fade_in_ms, uint32_t fade_out_ms) {
   memset(env, 0, sizeof(*env));
-  env->fade_in_frames = ms_to_frames(sample_rate, fade_in_ms);
-  env->fade_out_frames = ms_to_frames(sample_rate, fade_out_ms);
+  audio_envelope_set_fade_times(env, sample_rate, fade_in_ms, fade_out_ms);
   env->wait_limit_frames = ms_to_frames(sample_rate, MEDIA_WAIT_MS);
   env->level_q23 = 0;
   env->step_q23 = 0;

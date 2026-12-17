@@ -57,6 +57,10 @@ typedef struct {
 void audio_envelope_init(audio_envelope_t *env, uint32_t sample_rate,
                          uint32_t fade_in_ms, uint32_t fade_out_ms);
 
+/** Set lengths for the next edge. Preserve gain, current step and PCM wait. */
+void audio_envelope_set_fade_times(audio_envelope_t *env, uint32_t sample_rate,
+                                   uint32_t fade_in_ms, uint32_t fade_out_ms);
+
 /** Start (or continue) a fade-in from the current level. */
 void audio_envelope_fade_in(audio_envelope_t *env);
 

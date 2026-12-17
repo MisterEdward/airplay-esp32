@@ -101,10 +101,9 @@ void audio_output_flush(void);
 
 /**
  * Pause with a fade-out.  The render task keeps pulling from the AirPlay
- * receiver while the envelope ramps down (~100 ms), then calls
- * audio_receiver_pause() itself.  Cancelled by audio_output_resume() or
- * audio_output_flush() if the sender changes its mind first (a seek is
- * "pause, flush, new anchor" on the wire, ~50-100 ms apart).
+ * receiver while the envelope ramps down (100 ms or 6 ms), then calls
+ * audio_receiver_pause() itself. A resume or flush cancels an unfinished
+ * fade-out. A short ramp may complete before the flush of a seek arrives.
  */
 void audio_output_pause(void);
 
@@ -118,6 +117,10 @@ bool audio_output_get_fade_on_pcm(void);
 /** Volatile protection at the last media block before silence. On at boot. */
 void audio_output_set_cut(bool enabled);
 bool audio_output_get_cut(void);
+
+/** Volatile short AirPlay ramps on I2S. Sampled at each edge, off at boot. */
+void audio_output_set_ramp(bool enabled);
+bool audio_output_get_ramp(void);
 
 /** Register (or clear, with fn=NULL) the external pull source. */
 void audio_output_register_external_source(audio_output_pull_fn fn, void *ctx);

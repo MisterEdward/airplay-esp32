@@ -2066,9 +2066,9 @@ static void handle_setrateanchortime(int socket, rtsp_conn_t *conn,
   if (rate == 0.0) {
     ESP_LOGI(TAG, "sid=%" PRIu32 " SETRATEANCHORTIME rate=0 -> PAUSE (fade)",
              conn->sid);
-    // Fade out (~100 ms) with real audio, then the render task pauses the
-    // receiver.  A seek on the wire is "rate=0, FLUSHBUFFERED, rate=1" a few
-    // tens of ms apart; the flush cancels the pending pause.
+    // The render task pauses the receiver after fading out real audio.
+    // FLUSHBUFFERED cancels a pending pause on seek. A short fade may
+    // already have completed by then.
     audio_output_pause();
     rtsp_events_emit(RTSP_EVENT_PAUSED, NULL);
     conn->stream_paused = true;

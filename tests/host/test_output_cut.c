@@ -65,7 +65,9 @@ static esp_err_t i2s_channel_write(i2s_chan_handle_t handle, const void *data,
 void audio_receiver_pause(void) {
   pauses++;
   if (scenario == HISTORY) {
+    assert(sched.state == AUDIO_SCHED_PLAYING);
     paused_at = sched.cursor_rtp;
+    assert(paused_at == ring.history.end_rtp);
     audio_scheduler_set_paused(&sched, true);
   }
 }
@@ -90,15 +92,23 @@ static void prepare_history(void) {
   assert(audio_clock_map_set(&clock_map, RATE, BASE, 1000000000LL, 0));
 }
 
-// Model a 33,516-frame rewind and an anchor already 94 ms old at playout.
+// Keep the sender's anchor fixed across modes. The original 100 ms pause
+// puts the cursor 33,516 frames ahead of it. The shorter pause retires
+// fewer frames, but both must resume at the same sample.
+#define RESUME_RTP (BASE + AT * Q - 33516)
 static size_t history_pull(int b, int16_t *p, bool *media) {
   int64_t ns = 1000000000LL + (int64_t)b * Q * 1000000000LL / RATE;
   fake_now_us = ns / 1000;
+  if (first_replay && b == first_replay + 1) {
+    int frames = audio_output_get_ramp() ? 1200 : 7200;
+    assert(s_env.step_q23 == (1 << 23) / frames);
+  }
   if (b == AT + 4) {
-    assert(pauses == 1 && paused_at > BASE + 33516);
-    uint32_t anchor = paused_at - 33516;
-    assert(audio_timeline_resume_history(&ring, 1, paused_at, anchor, true));
-    assert(audio_clock_map_set(&clock_map, RATE, anchor, ns - 94000000, 0));
+    assert(pauses == 1 && sched.state == AUDIO_SCHED_PAUSED);
+    assert(sched.cursor_rtp == paused_at);
+    assert(
+        audio_timeline_resume_history(&ring, 1, paused_at, RESUME_RTP, true));
+    assert(audio_clock_map_set(&clock_map, RATE, RESUME_RTP, ns - 94000000, 0));
     audio_scheduler_set_paused(&sched, false);
     audio_output_resume();
   }
@@ -110,6 +120,7 @@ static size_t history_pull(int b, int16_t *p, bool *media) {
   if (*media && b >= AT + 4 && !first_replay) {
     first_replay = b;
     assert(ring.history.stats.served_frames == Q);
+    assert(sched.cursor_rtp == RESUME_RTP + 4145 + Q);
   }
   return Q;
 }
@@ -197,8 +208,12 @@ static void run(bool cut) {
   if (scenario == HISTORY) {
     assert(first_replay == AT + 4 && peak(recording, first_replay) > 0);
     assert(s_stats.fades_in == 2 && !s_stats.flushes && !sched.drift_steps);
-    assert(ring.history.stats.served_frames == 33516 - 4145);
-    printf("history cut=%d: served=%u first=%d peak=%d fade-ins=%u\n", cut,
+    bool fast = audio_output_get_ramp();
+    assert(paused_at == BASE + (AT - (fast ? 12 : 0)) * Q);
+    assert(ring.history.stats.served_frames == paused_at - RESUME_RTP - 4145);
+    printf("history cut=%d ramp=%d: snapshot=%u served=%u first=%d peak=%d "
+           "fade-ins=%u\n",
+           cut, fast, (unsigned)paused_at,
            (unsigned)ring.history.stats.served_frames, first_replay,
            peak(recording, first_replay), (unsigned)s_stats.fades_in);
     audio_timeline_deinit(&ring);
@@ -207,6 +222,7 @@ static void run(bool cut) {
 
 int main(void) {
   assert(audio_output_get_cut());
+  assert(!audio_output_get_ramp());
   // Warm + air at 48 kHz, identical to the speaker preset.
   peq_config_t config;
   peq_config_default(&config);
@@ -258,6 +274,10 @@ int main(void) {
         assert(!peak(&after, b));
     }
   }
+  // Repeat with the same sender timing and short media edges.
+  audio_output_set_ramp(true);
+  scenario = HISTORY;
+  run(true);
   puts("I2S cut tests passed (races, pause, gap, handover, history replay)");
   return 0;
 }

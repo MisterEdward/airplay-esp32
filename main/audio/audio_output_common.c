@@ -105,6 +105,14 @@ __attribute__((weak)) bool audio_output_get_cut(void) {
   return false;
 }
 
+__attribute__((weak)) void audio_output_set_ramp(bool enabled) {
+  (void)enabled;
+}
+
+__attribute__((weak)) bool audio_output_get_ramp(void) {
+  return false;
+}
+
 __attribute__((weak)) void
 audio_output_register_external_source(audio_output_pull_fn fn, void *ctx) {
   (void)fn;

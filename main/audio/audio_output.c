@@ -20,7 +20,7 @@
  *  - Sources are pulled, not pushed.  AirPlay comes from the timing engine
  *    (audio_receiver_read_ex), the USB speaker from a registered callback.
  *    Both go through the same resample → envelope → channel-mode → LED path,
- *    so volume, fades and routing behave identically whatever is playing.
+ *    with optional shorter ramps for AirPlay media edges.
  *
  *  - The DMA completion ISR maintains a frame cursor.  The queue depth
  *    (submitted − sent) is interpolated inside the current descriptor using
@@ -84,11 +84,11 @@
 #define I2S_DMA_DESC_NUM  8
 #define I2S_DMA_FRAME_NUM 256
 
-// Fade lengths.  150 ms in feels like a HomePod coming to life rather than
-// a switch being thrown; 100 ms out is short enough that a pause still
-// feels immediate but long enough to be a clean ramp on bass-heavy content.
-#define FADE_IN_MS  150
-#define FADE_OUT_MS 100
+// USB and source handovers always use the original fade lengths.
+#define FADE_IN_MS        150
+#define FADE_OUT_MS       100
+#define SHORT_FADE_IN_MS  25
+#define SHORT_FADE_OUT_MS 6
 
 /* Max output frames after resampling one input block. */
 #define MAX_RESAMPLE_FRAMES \
@@ -114,6 +114,7 @@ static volatile uint32_t s_flush_epoch;
 static volatile bool s_pause_pending;
 static bool s_fade_on_pcm = true;
 static bool s_cut = true;
+static bool s_ramp;
 static volatile audio_source_t s_requested_source = AUDIO_SOURCE_AIRPLAY;
 static volatile audio_source_t s_active_source = AUDIO_SOURCE_AIRPLAY;
 static volatile int32_t s_volume_q15[3] = {32768, 32768, 32768};
@@ -382,6 +383,26 @@ static bool consume_flush(uint32_t *seen, int16_t *held, bool *held_media) {
   return true;
 }
 
+// The envelope latches its step on a direction change. Preserve the current
+// gain so Play can reverse a partial pause.
+static void select_ramp(bool airplay_edge) {
+  bool fast = airplay_edge && audio_output_get_ramp();
+  audio_envelope_set_fade_times(&s_env, OUTPUT_RATE,
+                                fast ? SHORT_FADE_IN_MS : FADE_IN_MS,
+                                fast ? SHORT_FADE_OUT_MS : FADE_OUT_MS);
+}
+
+static bool start_media(audio_source_t active, bool handover,
+                        const int16_t *pcm, size_t frames) {
+  envelope_state_t state = audio_envelope_state(&s_env);
+  if (state != ENVELOPE_SILENT && state != ENVELOPE_FADING_OUT)
+    return false;
+  bool airplay = active == AUDIO_SOURCE_AIRPLAY;
+  select_ramp(airplay && !handover);
+  return audio_envelope_start_media(&s_env, pcm, frames,
+                                    airplay && audio_output_get_fade_on_pcm());
+}
+
 static void playback_task(void *arg) {
   (void)arg;
   int16_t *pcm = malloc((size_t)READ_CAPACITY_FRAMES * 2 * sizeof(int16_t));
@@ -410,6 +431,7 @@ static void playback_task(void *arg) {
   audio_source_t active = s_requested_source;
   s_active_source = active;
   bool switch_pending = false;
+  bool handover_in = false;
 
   ESP_LOGI(TAG, "Render task up: rate=%d fade_in=%dms fade_out=%dms hold=1blk",
            OUTPUT_RATE, FADE_IN_MS, FADE_OUT_MS);
@@ -426,18 +448,25 @@ static void playback_task(void *arg) {
     // On enable, even the block held from the previous mode must be safe.
     if (cut && !was_cut && s_held_frames && !held_media)
       memset(held, 0, s_held_frames * 2 * sizeof(*held));
-    consume_flush(&seen_epoch, held, &held_media);
+    if (consume_flush(&seen_epoch, held, &held_media))
+      handover_in = false;
 
+    audio_source_t requested = s_requested_source;
     if (s_pause_pending && !audio_envelope_is_silent(&s_env) &&
         audio_envelope_state(&s_env) != ENVELOPE_FADING_OUT) {
+      select_ramp(active == AUDIO_SOURCE_AIRPLAY && requested == active &&
+                  !switch_pending);
       audio_envelope_fade_out(&s_env);
       s_stats.fades_out++;
       ESP_LOGD(TAG, "Pause: fading out");
     }
 
-    audio_source_t requested = s_requested_source;
     if (requested != active) {
       if (!switch_pending) {
+        // A live handover keeps both original ramps. Taking ownership
+        // from idle USB at connect leaves the first AirPlay start free.
+        handover_in = !audio_envelope_is_silent(&s_env);
+        select_ramp(false);
         switch_pending = true;
         ESP_LOGI(TAG, "Source switch %d -> %d requested", active, requested);
       }
@@ -498,17 +527,18 @@ static void playback_task(void *arg) {
 
     // A flush may have raced the read, including the final media flag.
     // Preserve this pull's frame count even when its PCM is revoked.
-    if (cut && consume_flush(&seen_epoch, held, &held_media))
+    if (cut && consume_flush(&seen_epoch, held, &held_media)) {
+      handover_in = false;
       media = false;
+    }
 
     /* ---- envelope -------------------------------------------------- */
     if (media) {
       // AAC priming zeros still occupy their scheduled frames. Only the
       // fade waits for signal, measured after resampling and speaker EQ.
       if (!s_pause_pending && !switch_pending &&
-          audio_envelope_start_media(&s_env, play, frames,
-                                     active == AUDIO_SOURCE_AIRPLAY &&
-                                         audio_output_get_fade_on_pcm())) {
+          start_media(active, handover_in, play, frames)) {
+        handover_in = false;
         if (s_volume_snap[active]) {
           s_volume_snap[active] = false;
           audio_envelope_set_volume_now(&s_env, current_volume_target(active));
@@ -544,10 +574,10 @@ static void playback_task(void *arg) {
       memset(play, 0, frames * 2 * sizeof(int16_t));
     }
 
-    // A pause fade that has completed: now really stop the receiver.  Doing
-    // it here (not in the RTSP task) means the 100 ms of ramp were fed with
-    // actual audio instead of being cut by playing=false.
+    // Let the receiver snapshot its cursor after the last pull of the
+    // pause ramp. The short ramp can finish within a single pull.
     if (s_pause_pending && audio_envelope_is_silent(&s_env)) {
+      handover_in = false;
       s_pause_pending = false;
       audio_envelope_cut(&s_env); // A pause during priming clears the wait.
       audio_receiver_pause();
@@ -753,6 +783,14 @@ void audio_output_set_cut(bool enabled) {
 
 bool audio_output_get_cut(void) {
   return __atomic_load_n(&s_cut, __ATOMIC_RELAXED);
+}
+
+void audio_output_set_ramp(bool enabled) {
+  __atomic_store_n(&s_ramp, enabled, __ATOMIC_RELAXED);
+}
+
+bool audio_output_get_ramp(void) {
+  return __atomic_load_n(&s_ramp, __ATOMIC_RELAXED);
 }
 
 void audio_output_register_external_source(audio_output_pull_fn fn, void *ctx) {

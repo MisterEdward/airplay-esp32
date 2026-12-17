@@ -52,14 +52,16 @@ $CC $FLAGS -Wno-sign-compare -c components/audio-resampler/resampler.c -o "$out/
 touch "$out/driver/gpio.h" "$out/driver/i2s_std.h" "$out/esp_attr.h" \
   "$out/esp_check.h" "$out/dac.h" "$out/rtsp_server.h" "$out/led.h" \
   "$out/settings.h" "$out/sdkconfig.h"
-$CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio -I components/audio-resampler \
-  -DCONFIG_AUDIO_PEQ=1 -DCONFIG_OUTPUT_SAMPLE_RATE_HZ=48000 -DCONFIG_RESAMPLER_TAPS=28 \
-  -include stdio.h -include tests/host/fakes_timeline.h \
-  -D'ESP_LOGE(tag,...)=((void)(tag))' tests/host/test_output_cut.c \
-  main/audio/audio_envelope.c main/audio/audio_peq.c main/audio/audio_resample.c \
-  "$out/resampler.o" main/audio/audio_clock_map.c \
-  main/audio/audio_scheduler.c main/audio/audio_timeline.c -lm -o "$out/test_output_cut"
-"$out/test_output_cut"
+for test in test_output_cut test_output_ramp; do
+  $CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio -I components/audio-resampler \
+    -DCONFIG_AUDIO_PEQ=1 -DCONFIG_OUTPUT_SAMPLE_RATE_HZ=48000 -DCONFIG_RESAMPLER_TAPS=28 \
+    -include stdio.h -include tests/host/fakes_timeline.h \
+    -D'ESP_LOGE(tag,...)=((void)(tag))' "tests/host/$test.c" \
+    main/audio/audio_envelope.c main/audio/audio_peq.c main/audio/audio_resample.c \
+    "$out/resampler.o" main/audio/audio_clock_map.c \
+    main/audio/audio_scheduler.c main/audio/audio_timeline.c -lm -o "$out/$test"
+  "$out/$test"
+done
 # Recorded iPhone anchors with the real clock map, scheduler and timeline.
 $CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio \
   tests/host/test_resume_history.c main/audio/audio_clock_map.c \
