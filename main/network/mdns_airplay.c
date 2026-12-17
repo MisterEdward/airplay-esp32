@@ -56,20 +56,17 @@ int mdns_airplay_probe_mode(void) {
   return s_probe_mode;
 }
 
-const char *mdns_airplay_source_version(void) {
-  airplay_profile_t profile;
-  if (airplay_profile_build(s_probe_mode, AIRPLAY_STOCK_FEATURES, &profile)) {
-    return AIRPLAY_STOCK_SOURCE_VERSION;
+void mdns_airplay_get_profile(airplay_profile_t *profile) {
+  if (airplay_profile_build(s_probe_mode, AIRPLAY_STOCK_FEATURES, profile)) {
+    airplay_profile_build(AIRPLAY_PROFILE_STOCK, AIRPLAY_STOCK_FEATURES,
+                          profile);
   }
-  return profile.srcvers;
 }
 
-uint64_t mdns_airplay_features(void) {
+const char *mdns_airplay_source_version(void) {
   airplay_profile_t profile;
-  if (airplay_profile_build(s_probe_mode, AIRPLAY_STOCK_FEATURES, &profile)) {
-    return AIRPLAY_STOCK_FEATURES;
-  }
-  return profile.features;
+  mdns_airplay_get_profile(&profile);
+  return profile.srcvers;
 }
 
 static esp_err_t publish_profile(int mode) {

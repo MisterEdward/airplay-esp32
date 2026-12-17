@@ -1405,9 +1405,10 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
     }
     if (httpd_query_key_value(query, "apap", value, sizeof(value)) == ESP_OK) {
-      if (strlen(value) != 1 || value[0] < '0' || value[0] > '3') {
+      if (strlen(value) != 1 || value[0] < '0' ||
+          value[0] >= '0' + AIRPLAY_PROFILE_COUNT) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                   "apap must be 0, 1, 2 or 3");
+                                   "apap must be 0, 1, 2, 3 or 4");
       }
       if (mdns_airplay_set_probe(value[0] - '0') != ESP_OK) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,

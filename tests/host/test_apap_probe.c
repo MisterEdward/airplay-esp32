@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "airplay_profile.h"
+#include "audio_stream.h"
+#include "plist.h"
 #include "bplist_dump.h"
 #include "bplist_stream_reply.h"
 
@@ -136,6 +138,49 @@ static void test_profiles(void) {
   assert(airplay_profile_build(7, stock, &p) == -1);
 }
 
+/* Only the unrelated stream reply builder references this dependency. */
+bool audio_stream_uses_buffer(audio_stream_type_t type) {
+  return type == AUDIO_STREAM_BUFFERED;
+}
+
+static void test_info(void) {
+  const uint64_t stock = 0x0001C340405C4A00ULL;
+  uint8_t out[1024], pk[32] = {0};
+  char dump[2048], name[65];
+  memset(name, 'A', sizeof(name) - 1);
+  name[sizeof(name) - 1] = 0;
+  for (int mode = 0; mode < AIRPLAY_PROFILE_COUNT; ++mode) {
+    airplay_profile_t p;
+    char fex[32] = {0};
+    assert(airplay_profile_build(mode, stock, &p) == 0);
+    assert(p.info_fex == (mode == AIRPLAY_PROFILE_INFO_EX));
+    if (p.info_fex) {
+      assert(airplay_profile_fex(&p, fex, sizeof(fex)) == 14);
+      assert(strcmp(fex, "AEpcQEDDARgAAQ") == 0);
+      assert(strcmp(p.srcvers, "450.1") == 0);
+    }
+    const char *id = "00:11:22:33:44:55";
+    size_t n =
+        bplist_build_info_response(out, sizeof(out), id, name, pk, sizeof(pk),
+                                   p.features, 2, p.srcvers, fex);
+    assert(n > 0 && n <= sizeof(out));
+    bplist_dump_sanitized(out, n, dump, sizeof(dump));
+    expect(dump, "features: int ");
+    expect(dump, "audioLatencies: array[2]");
+    if (p.info_fex) {
+      expect(dump, "dict{13}");
+      expect(dump, "featuresEx: \"AEpcQEDDARgAAQ\"");
+    } else {
+      expect(dump, "dict{12}");
+      reject(dump, "featuresEx");
+    }
+    for (size_t cap = 0; cap < n; ++cap) {
+      assert(bplist_build_info_response(out, cap, id, name, pk, sizeof(pk),
+                                        p.features, 2, p.srcvers, fex) == 0);
+    }
+  }
+}
+
 static void test_connections(void) {
   uint32_t mask = 0;
   bool dyn = true;
@@ -231,6 +276,7 @@ int main(void) {
   test_connections();
   test_reply();
   test_profiles();
+  test_info();
   printf("APAP probe helpers passed\n");
   return 0;
 }

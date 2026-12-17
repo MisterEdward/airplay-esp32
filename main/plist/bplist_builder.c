@@ -442,18 +442,20 @@ size_t bplist_build_feedback_response(uint8_t *out, size_t capacity,
   return pos;
 }
 
-size_t
-bplist_build_info_response(uint8_t *out, size_t capacity, const char *device_id,
-                           const char *device_name, const uint8_t *public_key,
-                           size_t public_key_len, uint64_t features,
-                           int64_t protocol_version, const char *srcvers) {
+size_t bplist_build_info_response(uint8_t *out, size_t capacity,
+                                  const char *device_id,
+                                  const char *device_name,
+                                  const uint8_t *public_key,
+                                  size_t public_key_len, uint64_t features,
+                                  int64_t protocol_version, const char *srcvers,
+                                  const char *features_ex) {
   if (!out || !device_id || !device_name || !public_key ||
       public_key_len == 0 || capacity < 512) {
     return 0;
   }
 
   size_t pos = 0;
-  size_t offsets[39];
+  size_t offsets[41];
   size_t obj = 0;
 
 #define ADD_OFFSET()                                   \
@@ -642,19 +644,31 @@ bplist_build_info_response(uint8_t *out, size_t capacity, const char *device_id,
       return 0;
     }
   }
-  ADD_OFFSET(); // 38: top-level info dict
+  bool extended = features_ex && features_ex[0];
+  if (extended) {
+    ADD_OFFSET(); // 38
+    if (!bplist_write_ascii_string(out, capacity, &pos, "featuresEx")) {
+      return 0;
+    }
+    ADD_OFFSET(); // 39
+    if (!bplist_write_ascii_string(out, capacity, &pos, features_ex)) {
+      return 0;
+    }
+  }
+  ADD_OFFSET(); // 38 or 40: top-level info dict
   {
-    const uint8_t keys[] = {0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 28};
-    const uint8_t values[] = {1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 27, 37};
-    if (!bplist_write_dict(out, capacity, &pos, keys, values, 12)) {
+    const uint8_t keys[] = {0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 28, 38};
+    const uint8_t values[] = {1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 27, 37, 39};
+    if (!bplist_write_dict(out, capacity, &pos, keys, values,
+                           extended ? 13 : 12)) {
       return 0;
     }
   }
 
 #undef ADD_OFFSET
 
-  if (obj != sizeof(offsets) / sizeof(offsets[0]) ||
-      !bplist_finish(out, capacity, &pos, offsets, obj, 38)) {
+  if (obj != (extended ? 41U : 39U) ||
+      !bplist_finish(out, capacity, &pos, offsets, obj, obj - 1)) {
     return 0;
   }
 
