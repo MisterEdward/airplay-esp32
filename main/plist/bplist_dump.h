@@ -36,6 +36,9 @@ bool bplist_stream_connections(const uint8_t *plist, size_t len,
                                size_t stream_index, uint32_t *mask,
                                bool *dynamic_id);
 
+/* Single APAP connection using the stream's 32-byte key. */
+bool bplist_stream_apap_key(const uint8_t *plist, size_t len);
+
 /* streams[i].streamConnections.streamConnectionTypeMediaDataControl
  * .streamConnectionKeyEncryptionSeed as an unsigned 64-bit value. */
 bool bplist_stream_mdc_seed(const uint8_t *plist, size_t len,

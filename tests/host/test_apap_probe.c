@@ -191,6 +191,8 @@ static void test_connections(void) {
                                     &dyn));
   assert(bplist_stream_connections(k_setup, sizeof(k_setup), 0, &mask, &dyn));
   assert(mask == (BPLIST_CONN_APAP | BPLIST_CONN_MDC) && !dyn);
+  assert(bplist_stream_apap_key(k_setup, sizeof(k_setup)));
+  assert(!bplist_stream_apap_key(k_setup_mdc, sizeof(k_setup_mdc)));
   assert(!bplist_stream_connections(k_setup_legacy, sizeof(k_setup_legacy), 0,
                                     &mask, &dyn));
   assert(mask == 0 && !dyn);
@@ -269,6 +271,23 @@ static void test_reply(void) {
   }
   r.rtp_port = 0;
   assert(bplist_build_stream_reply_v2(out, sizeof(out), &r) == 0);
+  r.apap_port = 61347;
+  assert(!bplist_build_stream_reply_v2(out, sizeof(out), &r)); // RTCP
+  r.rtcp_port = 0;
+  r.has_stream_id = true;
+  n = bplist_build_stream_reply_v2(out, 384, &r);
+  assert(n > 0 && n <= 384);
+  assert(bplist_stream_connections(out, n, 0, &mask, &dyn));
+  assert(mask == (BPLIST_CONN_APAP | BPLIST_CONN_MDC));
+  bplist_dump_sanitized(out, n, dump, sizeof dump);
+  expect(dump, "streamConnectionTypeAPAP: dict{1}");
+  expect(dump, "streamConnectionKeyPort: int 61347");
+  expect(dump, "streamConnectionKeyPort: int 7001");
+  reject(dump, "dataPort");
+  reject(dump, "streamConnectionTypeRTP");
+  assert(!bplist_build_stream_reply_v2(out, n - 1, &r));
+  r.mdc_port = 0;
+  assert(!bplist_build_stream_reply_v2(out, sizeof out, &r));
 }
 
 int main(void) {

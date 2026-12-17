@@ -91,10 +91,31 @@ static int w_port_dict(w_t *w, int port_key, uint16_t port) {
   return w_dict(w, 1, &port_key, &v);
 }
 
+static size_t w_finish(w_t *writer, int top);
+
+size_t bplist_build_int_dict(uint8_t *out, size_t cap, const char *const *keys,
+                             const int64_t *values, size_t count) {
+  if (!out || !keys || !values || count > 14)
+    return 0;
+  w_t w = {.out = out, .cap = cap};
+  for (const char *m = "bplist00"; *m; m++)
+    w_byte(&w, (uint8_t)*m);
+  int k[14], v[14];
+  for (size_t i = 0; i < count; ++i) {
+    if (!keys[i] || strlen(keys[i]) > 255)
+      return 0;
+    k[i] = w_str(&w, keys[i]);
+    v[i] = w_int(&w, values[i]);
+  }
+  int top = w_dict(&w, (int)count, k, v);
+  return w_finish(&w, top);
+}
+
 size_t bplist_build_stream_reply_v2(uint8_t *out, size_t cap,
                                     const bplist_stream_reply_t *r) {
   w_t w = {.out = out, .cap = cap};
-  if (!out || !r || r->rtp_port == 0) {
+  if (!out || !r || (!!r->rtp_port == !!r->apap_port) ||
+      (r->apap_port && (!r->mdc_port || r->rtcp_port || r->type != 103))) {
     return 0;
   }
   for (const char *m = "bplist00"; *m; m++) {
@@ -105,8 +126,9 @@ size_t bplist_build_stream_reply_v2(uint8_t *out, size_t cap,
   int ck[3];
   int cv[3];
   int nc = 0;
-  ck[nc] = w_str(&w, "streamConnectionTypeRTP");
-  cv[nc++] = w_port_dict(&w, k_port, r->rtp_port);
+  ck[nc] = w_str(&w, r->apap_port ? "streamConnectionTypeAPAP"
+                                  : "streamConnectionTypeRTP");
+  cv[nc++] = w_port_dict(&w, k_port, r->apap_port ? r->apap_port : r->rtp_port);
   if (r->rtcp_port) {
     ck[nc] = w_str(&w, "streamConnectionTypeRTCP");
     cv[nc++] = w_port_dict(&w, k_port, r->rtcp_port);
@@ -140,6 +162,11 @@ size_t bplist_build_stream_reply_v2(uint8_t *out, size_t cap,
   int k_streams = w_str(&w, "streams");
   int top = w_dict(&w, 1, &k_streams, &arr);
 
+  return w_finish(&w, top);
+}
+
+static size_t w_finish(w_t *writer, int top) {
+  w_t w = *writer;
   if (w.fail) {
     return 0;
   }

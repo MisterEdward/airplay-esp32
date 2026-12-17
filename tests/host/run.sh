@@ -33,6 +33,12 @@ $CC $FLAGS -I main/network tests/host/test_task_cpu.c -o "$out/test_task_cpu"
 $CC $FLAGS -I main/audio tests/host/test_buffered_read.c -o "$out/test_buffered_read"
 "$out/test_buffered_read"
 
+$CC $FLAGS -I main/audio tests/host/test_apap.c main/audio/audio_apap.c -o "$out/test_apap"
+"$out/test_apap"
+$CC $FLAGS -I main/audio -I main/plist -I main/rtsp tests/host/test_apap_time.c \
+  main/rtsp/mdc_apap.c main/plist/bplist_parser.c main/plist/bplist_stream_reply.c \
+  -o "$out/test_apap_time"
+"$out/test_apap_time"
 $CC $FLAGS -I main/audio tests/host/test_seek_gate.c -o "$out/test_seek_gate"
 $CC $FLAGS -I tests/host/fakes_ptp -I main/audio -I main/plist -I main/network \
   -I tests/host tests/host/test_apap_probe.c main/plist/bplist_builder.c \

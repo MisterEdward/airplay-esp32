@@ -23,6 +23,7 @@
 #include "sodium.h"
 
 #include "audio_output.h"
+#include "apap_time.h"
 #include "audio_receiver.h"
 #include "audio_stream.h"
 #ifdef CONFIG_BT_A2DP_ENABLE
@@ -500,7 +501,18 @@ static SemaphoreHandle_t cmd_lock(void) {
 }
 
 bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
-                    size_t plist_len, volatile bool *stop) {
+                    size_t plist_len, volatile bool *stop, uint8_t *reply,
+                    size_t cap, size_t *written) {
+  *written = 0;
+  // A local anchor requires a real PTP sample. Never hold the RTSP lock
+  // while waiting for the clock or delay a sender-provided group anchor.
+  if (command == MDC_FOURCC('s', 't', 'r', 't') && conn->apap.sample_rate) {
+    for (int i = 0;
+         i < 25 && (!stop || !*stop) &&
+         (!ptp_clock_get_tracked_clock_id() || !ptp_clock_get_offset_ns());
+         ++i)
+      vTaskDelay(pdMS_TO_TICKS(10));
+  }
   SemaphoreHandle_t lock = cmd_lock();
   // Never block forever: TEARDOWN holds the lock while it stops this task.
   while (!lock || xSemaphoreTakeRecursive(lock, pdMS_TO_TICKS(50)) != pdTRUE) {
@@ -508,9 +520,50 @@ bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
       return false;
     }
   }
+  if (stop && *stop) {
+    xSemaphoreGiveRecursive(lock);
+    return false;
+  }
   bool handled = true;
-  if (command == MDC_FOURCC('s', 'r', 'a', 't') ||
-      command == MDC_FOURCC('s', 't', 'r', 't')) {
+  if (conn->apap.sample_rate && command != MDC_FOURCC('f', 's', 'h', 'b')) {
+    uint32_t sample = 0;
+    uint64_t clock = ptp_clock_get_tracked_clock_id();
+    uint64_t now =
+        clock && ptp_clock_get_offset_ns() ? ptp_clock_get_time_ns() : 0;
+    apap_action_t action = mdc_apap_command(&conn->apap, command, plist,
+                                            plist_len, clock, now, &sample);
+    if (action == APAP_PLAY) {
+      ESP_LOGI(TAG,
+               "APAP anchor %s media=%lld/%lu sample=%lu net_ns=%llu locked=%d",
+               command == MDC_FOURCC('s', 't', 'r', 't') ? "local" : "sender",
+               (long long)conn->apap.value, (unsigned long)conn->apap.scale,
+               (unsigned long)sample, (unsigned long long)conn->apap.network_ns,
+               ptp_clock_is_locked());
+      audio_receiver_set_rate_anchor(conn->apap.clock_id, conn->apap.network_ns,
+                                     sample, conn->stream_paused);
+      conn->stream_paused = false;
+      audio_output_resume();
+      audio_receiver_set_playing(true);
+      rtsp_events_emit(RTSP_EVENT_PLAYING, NULL);
+    } else if (action == APAP_PAUSE) {
+      audio_output_pause();
+      conn->stream_paused = true;
+      rtsp_events_emit(RTSP_EVENT_PAUSED, NULL);
+    }
+    if (action == APAP_INVALID) {
+      const char *keys[] = {"status"};
+      const int64_t values[] = {-6705};
+      *written = bplist_build_int_dict(reply, cap, keys, values, 1);
+      ESP_LOGW(TAG, "APAP missing or invalid media time / clock");
+    } else if (action == APAP_QUERY ||
+               (command == MDC_FOURCC('s', 't', 'r', 't') &&
+                conn->apap.scale)) {
+      *written = mdc_apap_reply(&conn->apap, reply, cap);
+    }
+    // Fixed stereo AAC-LC is negotiated in SETUP. The existing decoder
+    // builds its own ADTS header and needs no per-cookie state.
+  } else if (command == MDC_FOURCC('s', 'r', 'a', 't') ||
+             command == MDC_FOURCC('s', 't', 'r', 't')) {
     ESP_LOGI(TAG, "sid=%" PRIu32 " MDC %s -> SETRATEANCHORTIME", conn->sid,
              command == MDC_FOURCC('s', 'r', 'a', 't') ? "srat" : "strt");
     apply_setrateanchortime(conn, plist, plist_len, NULL, NULL);
@@ -1236,6 +1289,20 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
       !request_has_streams &&
       parse_raw_header(raw, raw_len, "Transport:") != NULL;
 
+  uint32_t conn_mask = 0;
+  bool dynamic_id = false;
+  bool v2 =
+      is_bplist && request_has_streams &&
+      bplist_stream_connections(body, body_len, 0, &conn_mask, &dynamic_id);
+  const bool apap = v2 && (conn_mask & BPLIST_CONN_APAP);
+  uint32_t apap_rate = 0;
+  if (apap && (mdns_airplay_probe_mode() != AIRPLAY_PROFILE_INFO_EX ||
+               conn_mask != (BPLIST_CONN_APAP | BPLIST_CONN_MDC) ||
+               !bplist_stream_apap_key(body, body_len))) {
+    rtsp_send_response(socket, conn, 461, "Unsupported Transport", req->cseq,
+                       NULL, NULL, 0);
+    return;
+  }
   if (body && body_len > 0 && is_bplist && request_has_streams) {
     conn->protocol_version = 2;
     for (size_t i = 0; i < stream_count; i++) {
@@ -1252,6 +1319,8 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
         size_t kv_count = 0;
         int64_t codec_type = -1;
         int64_t sample_rate = 44100;
+        int64_t format_index = -1;
+        bool explicit_rate = false;
         int64_t samples_per_frame = 352;
 
         if (bplist_get_stream_kv_info(body, body_len, i, kv, 16, &kv_count)) {
@@ -1261,6 +1330,9 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
                 codec_type = kv[k].int_value;
               } else if (strcmp(kv[k].key, "sr") == 0) {
                 sample_rate = kv[k].int_value;
+                explicit_rate = true;
+              } else if (strcmp(kv[k].key, "audioFormatIndex") == 0) {
+                format_index = kv[k].int_value;
               } else if (strcmp(kv[k].key, "spf") == 0) {
                 samples_per_frame = kv[k].int_value;
               } else if (strcmp(kv[k].key, "controlPort") == 0) {
@@ -1269,10 +1341,24 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
             }
           }
 
+          if (apap) {
+            if (!explicit_rate && format_index == 23)
+              sample_rate = 48000;
+            if (stream_type != 103 || codec_type != 4 ||
+                samples_per_frame != 1024 ||
+                (sample_rate != 44100 && sample_rate != 48000) ||
+                (!explicit_rate && format_index != 22 && format_index != 23)) {
+              rtsp_send_response(socket, conn, 461, "Unsupported Format",
+                                 req->cseq, NULL, NULL, 0);
+              return;
+            }
+            apap_rate = (uint32_t)sample_rate;
+          }
           // Use codec registry to configure audio format
           audio_format_t format = {0};
           rtsp_codec_configure(codec_type, &format, sample_rate,
                                samples_per_frame);
+          format.apap_aac = apap;
           audio_receiver_set_format(&format);
         }
       }
@@ -1301,6 +1387,11 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
       bplist_find_data_deep(body, body_len, "shk", shk, sizeof(shk), &shk_len);
     }
 
+    if (apap && (!apap_rate || shk_len != 32)) {
+      rtsp_send_response(socket, conn, 400, "Invalid APAP stream", req->cseq,
+                         NULL, NULL, 0);
+      return;
+    }
     audio_encrypt_t audio_encrypt = {0};
     bool encryption_set = false;
 
@@ -1466,7 +1557,7 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
   bool buffered = audio_stream_uses_buffer((audio_stream_type_t)stream_type);
   audio_trace_setup(conn->sid, conn->connected_us, buffered);
   if (buffered) {
-    esp_err_t err = audio_receiver_start_buffered(0);
+    esp_err_t err = audio_receiver_start_buffered(0, apap);
     if (err != ESP_OK) {
       rtsp_send_response(socket, conn, 500, "Internal Error", req->cseq, NULL,
                          NULL, 0);
@@ -1534,14 +1625,8 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
     // streams[].streamConnections and expects the reply in the same schema
     // (no dataPort/controlPort; macOS _GeneralAudioSetup).  Answering with
     // the legacy keys makes it tear the stream down at once.  RTP (+RTCP)
-    // and a MediaDataControl channel are served (the MDC listener only logs
-    // and acknowledges for now); APAP/APAT fall back to the legacy reply,
-    // which the sender rejects.
-    uint32_t conn_mask = 0;
-    bool dynamic_id = false;
-    bool v2 =
-        body && body_len > 0 &&
-        bplist_stream_connections(body, body_len, 0, &conn_mask, &dynamic_id);
+    // and APAP use the same TCP listener with per-stream framing.
+    conn->apap = (mdc_apap_t){.sample_rate = apap_rate};
     if (v2) {
       ESP_LOGI(TAG,
                "SETUP: streamConnections mask=0x%02" PRIx32
@@ -1559,10 +1644,16 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
         mdc_port = 0;
       }
     }
-    if (v2 && (conn_mask & BPLIST_CONN_RTP) &&
-        !(conn_mask &
-          ~(BPLIST_CONN_RTP | BPLIST_CONN_RTCP | BPLIST_CONN_MDC)) &&
-        (mdc_port != 0 || !(conn_mask & BPLIST_CONN_MDC))) {
+    if (apap && !mdc_port) {
+      audio_receiver_stop();
+      rtsp_send_response(socket, conn, 500, "MDC unavailable", req->cseq, NULL,
+                         NULL, 0);
+      return;
+    }
+    if (apap || (v2 && (conn_mask & BPLIST_CONN_RTP) &&
+                 !(conn_mask &
+                   ~(BPLIST_CONN_RTP | BPLIST_CONN_RTCP | BPLIST_CONN_MDC)) &&
+                 (mdc_port != 0 || !(conn_mask & BPLIST_CONN_MDC)))) {
       int64_t stream_id = 0;
       while (dynamic_id && stream_id == 0) {
         stream_id = (int64_t)((((uint64_t)esp_random() << 32) | esp_random()) &
@@ -1574,17 +1665,18 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
           .stream_id = stream_id,
           .has_buffer_size = buffered,
           .audio_buffer_size = audio_receiver_get_advertised_buffer_bytes(),
-          .rtp_port = response_data_port,
+          .rtp_port = apap ? 0 : response_data_port,
+          .apap_port = apap ? response_data_port : 0,
           .rtcp_port = (conn_mask & BPLIST_CONN_RTCP) ? conn->control_port : 0,
           .mdc_port = mdc_port,
       };
       plist_len =
           bplist_build_stream_reply_v2(plist_body, sizeof(plist_body), &reply);
       ESP_LOGI(TAG,
-               "SETUP response (streamConnections): type=%lld RTP port=%u "
+               "SETUP response (streamConnections): type=%lld %s port=%u "
                "MDC port=%u streamID=%lld",
-               (long long)stream_type, response_data_port, mdc_port,
-               (long long)stream_id);
+               (long long)stream_type, apap ? "APAP" : "RTP",
+               response_data_port, mdc_port, (long long)stream_id);
     } else {
       plist_len = bplist_build_stream_setup(
           plist_body, sizeof(plist_body), stream_type, response_data_port,
@@ -1596,8 +1688,9 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
                          NULL, 0);
       return;
     }
-    ESP_LOGI(TAG, "SETUP response: type=%lld dataPort=%u controlPort=%u",
-             (long long)stream_type, response_data_port, conn->control_port);
+    if (!apap)
+      ESP_LOGI(TAG, "SETUP response: type=%lld dataPort=%u controlPort=%u",
+               (long long)stream_type, response_data_port, conn->control_port);
     rtsp_send_response(socket, conn, 200, "OK", req->cseq,
                        "Content-Type: application/x-apple-binary-plist\r\n",
                        (const char *)plist_body, plist_len);
@@ -2066,6 +2159,26 @@ static bool apply_flushbuffered(rtsp_conn_t *conn, const uint8_t *body,
     bool got_until_ts =
         bplist_find_int(body, body_len, "flushUntilTS", &flush_until_ts);
 
+    if (conn->apap.sample_rate) {
+      int64_t value, scale;
+      uint32_t sample;
+      if (bplist_find_int(body, body_len, "flushFromMediaTimeValue", &value) &&
+          bplist_find_int(body, body_len, "flushFromMediaTimeScale", &scale) &&
+          apap_sample(value, scale, conn->apap.sample_rate, &sample)) {
+        flush_from_ts = sample;
+        got_from_ts = true;
+      }
+      if (bplist_find_int(body, body_len, "flushUntilMediaTimeValue", &value) &&
+          bplist_find_int(body, body_len, "flushUntilMediaTimeScale", &scale) &&
+          apap_sample(value, scale, conn->apap.sample_rate, &sample)) {
+        flush_until_ts = sample;
+        got_until_ts = true;
+      }
+      if (got_from_seq && !(got_from_ts && got_until_seq && got_until_ts)) {
+        ESP_LOGW(TAG, "Incomplete deferred APAP flush");
+        return false;
+      }
+    }
     if (got_from_seq && got_from_ts && got_until_seq && got_until_ts) {
       has_deferred = true;
       audio_trace_track_boundary(conn->sid, (uint32_t)flush_from_ts);
@@ -2091,6 +2204,8 @@ static bool apply_flushbuffered(rtsp_conn_t *conn, const uint8_t *body,
   }
 
   if (!has_deferred) {
+    conn->apap.scale = 0;
+    conn->apap.running = false;
     // Immediate flush: discard everything and reset now.
     if (has_until) {
       audio_receiver_seek_flush_until(immediate_until_seq);
@@ -2151,6 +2266,7 @@ static void handle_teardown(int socket, rtsp_conn_t *conn,
   }
   audio_output_resume(); // cancel any pending pause fade; flush shapes the end
   rtsp_mdc_stop(conn->sid);
+  conn->apap = (mdc_apap_t){0};
   audio_receiver_stop();
   audio_output_flush();
   // Drop PTP lock + offset history.  AirPlay group rejoins reuse the same

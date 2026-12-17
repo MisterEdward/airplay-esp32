@@ -792,7 +792,7 @@ esp_err_t audio_receiver_start(uint16_t data_port, uint16_t control_port) {
   return receiver.stream->ops->start(receiver.stream, data_port);
 }
 
-esp_err_t audio_receiver_start_buffered(uint16_t tcp_port) {
+esp_err_t audio_receiver_start_buffered(uint16_t tcp_port, bool apap) {
   esp_err_t engine_err = audio_receiver_ensure_engine_v2(AUDIO_STREAM_BUFFERED);
   if (engine_err != ESP_OK) {
     return engine_err;
@@ -805,10 +805,11 @@ esp_err_t audio_receiver_start_buffered(uint16_t tcp_port) {
     return ESP_FAIL;
   }
 
-  // Buffered streams use a fixed port, no need to restart if running
+  // Never reinterpret a live socket using another framing.
   if (receiver.stream->running) {
-    return ESP_OK;
+    return receiver.stream->apap == apap ? ESP_OK : ESP_ERR_INVALID_STATE;
   }
+  receiver.stream->apap = apap;
 
   audio_seek_arm(&receiver.seek_gate, false, 0);
   receiver.seek_backlog_valid = false;
@@ -837,7 +838,7 @@ esp_err_t audio_receiver_start_stream(uint16_t data_port, uint16_t control_port,
     return ESP_FAIL;
   }
   if (receiver.stream->type == AUDIO_STREAM_BUFFERED) {
-    return audio_receiver_start_buffered(tcp_port);
+    return audio_receiver_start_buffered(tcp_port, receiver.stream->apap);
   }
 
   return audio_receiver_start(data_port, control_port);

@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+// Per-connection state, owned by RTSP and MDC under the command lock.
+typedef struct {
+  uint32_t sample_rate;
+  uint32_t scale;
+  int64_t value;
+  uint64_t clock_id;
+  uint64_t network_ns;
+  bool running;
+} mdc_apap_t;
+
+typedef enum {
+  APAP_NO_CHANGE,
+  APAP_PLAY,
+  APAP_PAUSE,
+  APAP_QUERY,
+  APAP_INVALID,
+} apap_action_t;
+
+// strt selects local PTP time, srat carries the sender's PTP anchor.
+// Returns the sample on the same grid used by the TCP reader.
+apap_action_t mdc_apap_command(mdc_apap_t *state, uint32_t cmd,
+                               const uint8_t *body, size_t len,
+                               uint64_t clock_id, uint64_t now_ns,
+                               uint32_t *sample);
+size_t mdc_apap_reply(const mdc_apap_t *state, uint8_t *out, size_t cap);

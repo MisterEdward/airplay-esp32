@@ -84,11 +84,10 @@ static bool aac_has_adts_header(const uint8_t *data, size_t len) {
 
 static void build_adts_header(uint8_t *header, size_t frame_len,
                               int sample_rate, int channels) {
-  (void)sample_rate;
   (void)channels;
 
   int profile = 2;
-  int freq_idx = 4;
+  int freq_idx = sample_rate == 48000 ? 3 : 4;
   int chan_cfg = 2;
   int packet_len = (int)(frame_len + ADTS_HEADER_LEN);
 
@@ -269,7 +268,9 @@ int audio_decoder_decode(audio_decoder_t *decoder, const uint8_t *input,
       }
 
       build_adts_header(decoder->aac_frame_buffer, input_len,
-                        decoder->format.sample_rate, decoder->format.channels);
+                        decoder->format.apap_aac ? decoder->format.sample_rate
+                                                 : 44100,
+                        decoder->format.channels);
       memcpy(decoder->aac_frame_buffer + ADTS_HEADER_LEN, input, input_len);
       decode_data = decoder->aac_frame_buffer;
       decode_len = needed;

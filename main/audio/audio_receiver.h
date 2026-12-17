@@ -29,6 +29,7 @@ typedef struct {
   uint8_t rice_initial_history;
   uint8_t rice_limit;
   uint8_t num_channels;
+  bool apap_aac; // Raw LC access units with the SETUP sample rate.
   uint16_t max_run;
   uint32_t max_coded_frame_size;
   uint32_t avg_bit_rate;
@@ -260,7 +261,7 @@ typedef enum {
  * @param tcp_port Port to listen on for TCP connections
  * @return ESP_OK on success
  */
-esp_err_t audio_receiver_start_buffered(uint16_t tcp_port);
+esp_err_t audio_receiver_start_buffered(uint16_t tcp_port, bool apap);
 
 /**
  * Get the active stream port (data or buffered).
