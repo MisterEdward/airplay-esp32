@@ -113,7 +113,7 @@ static volatile audio_channel_mode_t channel_mode = AUDIO_CHANNEL_STEREO;
 static volatile uint32_t s_flush_epoch;
 static volatile bool s_pause_pending;
 static bool s_fade_on_pcm = true;
-static bool s_cut;
+static bool s_cut = true;
 static volatile audio_source_t s_requested_source = AUDIO_SOURCE_AIRPLAY;
 static volatile audio_source_t s_active_source = AUDIO_SOURCE_AIRPLAY;
 static volatile int32_t s_volume_q15[3] = {32768, 32768, 32768};

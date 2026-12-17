@@ -206,7 +206,7 @@ static void run(bool cut) {
 }
 
 int main(void) {
-  assert(!audio_output_get_cut());
+  assert(audio_output_get_cut());
   // Warm + air at 48 kHz, identical to the speaker preset.
   peq_config_t config;
   peq_config_default(&config);

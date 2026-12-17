@@ -350,9 +350,9 @@ accepts `kb` for the next SETUP and the following volatile switches.
   `fade=0` starts on the first media block, including AAC priming zeros.
   Both modes render the same frames. An open envelope stays open across
   a mid-track RTP step. The seek trace detects PCM before output gain.
-- `cut=0` (boot default) keeps the original outgoing transition. On I2S,
-  `cut=1` checks for a flush again after the pull and EQ, tapers the last
-  held media block into silence and clears non-media filter tails. A short
+- On I2S, `cut=1` (boot default) checks for a flush again after the pull and
+  EQ, tapers the last held media block into silence and clears non-media
+  filter tails. `cut=0` restores the original outgoing transition. A short
   wait preserves the envelope position. Replay from history is media.
   Silence concealed inside a scheduled media block takes the ordinary path.
   Keep `fade`, `history`, volume and EQ fixed when comparing outgoing cuts.

@@ -115,7 +115,7 @@ void audio_output_resume(void);
 void audio_output_set_fade_on_pcm(bool enabled);
 bool audio_output_get_fade_on_pcm(void);
 
-/** Volatile protection at the last media block before silence. Off at boot. */
+/** Volatile protection at the last media block before silence. On at boot. */
 void audio_output_set_cut(bool enabled);
 bool audio_output_get_cut(void);
 
