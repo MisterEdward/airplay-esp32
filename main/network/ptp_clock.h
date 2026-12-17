@@ -66,17 +66,17 @@ void ptp_clock_notify_resume(uint32_t pause_duration_ms);
  * Get synchronization statistics.
  */
 typedef struct {
-  uint32_t sync_count;        // Number of SYNC messages received
-  uint32_t followup_count;    // Number of FOLLOW_UP messages received
-  int64_t last_offset_ns;     // Last RAW measured offset (pre-smoothing)
-  int64_t filtered_offset_ns; // Filtered/averaged offset (what timing uses)
-  uint32_t lock_time_ms;      // Time since lock achieved (0 if not locked)
-  uint32_t outlier_count;     // Samples rejected as outliers since start
-  uint32_t step_count;        // Master timescale steps followed
-  uint32_t rejoin_count;      // Multicast re-joins after a PTP silence
+  uint32_t sync_count;         // Number of SYNC messages received
+  uint32_t followup_count;     // Number of FOLLOW_UP messages received
+  int64_t last_offset_ns;      // Last RAW measured offset (pre-smoothing)
+  int64_t filtered_offset_ns;  // Filtered/averaged offset (what timing uses)
+  uint32_t lock_time_ms;       // Time since lock achieved (0 if not locked)
+  uint32_t outlier_count;      // Samples rejected as outliers since start
+  uint32_t step_count;         // Master timescale steps followed
+  uint32_t rejoin_count;       // Multicast re-joins after a PTP silence
   uint32_t last_sample_age_ms; // Offset sample incl. outliers
   uint32_t last_jump_age_ms;   // Applied offset step >= 5 ms
-  uint32_t last_sync_age_ms;  // Since the last SYNC; UINT32_MAX = none yet
+  uint32_t last_sync_age_ms;   // Since the last SYNC; UINT32_MAX = none yet
 } ptp_stats_t;
 
 void ptp_clock_get_stats(ptp_stats_t *stats);

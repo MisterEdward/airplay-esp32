@@ -442,12 +442,11 @@ size_t bplist_build_feedback_response(uint8_t *out, size_t capacity,
   return pos;
 }
 
-size_t bplist_build_info_response(uint8_t *out, size_t capacity,
-                                  const char *device_id,
-                                  const char *device_name,
-                                  const uint8_t *public_key,
-                                  size_t public_key_len, uint64_t features,
-                                  int64_t protocol_version) {
+size_t
+bplist_build_info_response(uint8_t *out, size_t capacity, const char *device_id,
+                           const char *device_name, const uint8_t *public_key,
+                           size_t public_key_len, uint64_t features,
+                           int64_t protocol_version, const char *srcvers) {
   if (!out || !device_id || !device_name || !public_key ||
       public_key_len == 0 || capacity < 512) {
     return 0;
@@ -508,7 +507,8 @@ size_t bplist_build_info_response(uint8_t *out, size_t capacity,
     return 0;
   }
   ADD_OFFSET(); // 9: source version string
-  if (!bplist_write_ascii_string(out, capacity, &pos, "377.40.00")) {
+  if (!bplist_write_ascii_string(out, capacity, &pos,
+                                 srcvers ? srcvers : "377.40.00")) {
     return 0;
   }
   ADD_OFFSET(); // 10: "vv"

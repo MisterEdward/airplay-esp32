@@ -118,6 +118,16 @@ static void test_profiles(void) {
   assert(airplay_profile_fex(&p, fex, 16) == 0);
   assert(airplay_profile_fex(&p, fex, 17) == 14);
 
+  /* Profile 3 is profile 1 with source version 450.1. */
+  airplay_profile_t p1;
+  assert(airplay_profile_build(AIRPLAY_PROFILE_MDC, stock, &p1) == 0);
+  assert(strcmp(p1.srcvers, AIRPLAY_STOCK_SOURCE_VERSION) == 0);
+  assert(airplay_profile_build(AIRPLAY_PROFILE_MDC_450, stock, &p) == 0);
+  assert(p.features == p1.features && p.ext_len == p1.ext_len &&
+         memcmp(p.ext, p1.ext, p.ext_len) == 0);
+  assert(strcmp(p.srcvers, "450.1") == 0);
+
+  assert(airplay_profile_build(AIRPLAY_PROFILE_COUNT, stock, &p) == -1);
   assert(airplay_profile_build(7, stock, &p) == -1);
 }
 

@@ -10,18 +10,26 @@
  *      control) + extended bit 72 (buffered APAP), advertised through "fex"
  *   2  stock OR the HomePod mini words 0x4A7FCA00,0x3C356BD0 and its
  *      extended bytes (fex=AMp/StBrNTwQoa7YDQ)
+ *   3  profile 1 with source version 450.1: senders only treat a receiver
+ *      as SupportsAudioMediaDataControl from 450.1 (AirPlaySender
+ *      isSourceVersionAtLeast(4500100)); it also crosses the 381.9
+ *      metadata-features threshold
  */
 #define AIRPLAY_PROFILE_STOCK   0
 #define AIRPLAY_PROFILE_MDC     1
 #define AIRPLAY_PROFILE_HOMEPOD 2
-#define AIRPLAY_PROFILE_COUNT   3
+#define AIRPLAY_PROFILE_MDC_450 3
+#define AIRPLAY_PROFILE_COUNT   4
 #define AIRPLAY_PROFILE_EXT_MAX 8
 
 typedef struct {
   uint64_t features;
   uint8_t ext[AIRPLAY_PROFILE_EXT_MAX]; /* feature bits 64.. little-endian */
   size_t ext_len;
+  const char *srcvers; /* srcvers / vs / Server: AirTunes/<srcvers> */
 } airplay_profile_t;
+
+#define AIRPLAY_STOCK_SOURCE_VERSION "377.40.00"
 
 /* Returns 0, or -1 for an unknown mode. */
 int airplay_profile_build(int mode, uint64_t stock, airplay_profile_t *out);
