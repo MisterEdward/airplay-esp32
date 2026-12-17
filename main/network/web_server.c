@@ -1,6 +1,7 @@
 #include "web_server.h"
 
 #include "esp_log.h"
+#include "audio_engine_v2.h"
 #include "mdc_apap.h"
 #include "mdns_airplay.h"
 #include "esp_http_server.h"
@@ -1405,6 +1406,10 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     if (httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
       audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
     }
+    if (httpd_query_key_value(query, "preroll", value, sizeof(value)) ==
+        ESP_OK) {
+      audio_engine_v2_set_preroll_ms((uint32_t)atoi(value));
+    }
     if (httpd_query_key_value(query, "lead", value, sizeof(value)) == ESP_OK) {
       mdc_apap_set_local_lead_ms((uint32_t)atoi(value));
     }
@@ -1424,7 +1429,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
   snprintf(body, sizeof(body),
            "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s,"
            "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,"
-           "\"apap\":%d,\"lead\":%u}",
+           "\"apap\":%d,\"lead\":%u,\"preroll\":%u}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
            audio_receiver_get_seq_gate() ? "true" : "false",
@@ -1433,7 +1438,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            audio_output_get_cut() ? "true" : "false",
            audio_output_get_ramp() ? "true" : "false",
            ptp_clock_get_holdover() ? "true" : "false",
-           mdns_airplay_probe_mode(), (unsigned)mdc_apap_get_local_lead_ms());
+           mdns_airplay_probe_mode(), (unsigned)mdc_apap_get_local_lead_ms(),
+           (unsigned)audio_engine_v2_get_preroll_ms());
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);
