@@ -10,6 +10,10 @@
  * Handles ChaCha20-Poly1305 encrypted frame read/write
  */
 
+// Volatile startup experiment. Default off, sampled once per response.
+void rtsp_crypto_set_pack(bool enabled);
+bool rtsp_crypto_get_pack(void);
+
 // Maximum size of an encrypted block
 #define RTSP_ENCRYPTED_BLOCK_MAX 0x400
 

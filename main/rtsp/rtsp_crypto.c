@@ -11,6 +11,16 @@
 
 static const char *TAG = "rtsp_crypto";
 
+static bool pack_startup;
+
+void rtsp_crypto_set_pack(bool enabled) {
+  __atomic_store_n(&pack_startup, enabled, __ATOMIC_RELAXED);
+}
+
+bool rtsp_crypto_get_pack(void) {
+  return __atomic_load_n(&pack_startup, __ATOMIC_RELAXED);
+}
+
 // Send all data, handling partial sends
 static int send_all(int socket, const uint8_t *data, size_t len) {
   size_t sent = 0;
@@ -136,6 +146,10 @@ int rtsp_crypto_write_frame(int socket, rtsp_conn_t *conn, const uint8_t *data,
     return -1;
   }
 
+  // TCP_NODELAY is set on this socket. During setup, optionally send the
+  // two-byte length and the sealed block together. The startup trace closes
+  // after the first playing anchor (or the request limit).
+  const bool pack = !conn->start_traced && rtsp_crypto_get_pack();
   size_t offset = 0;
   while (offset < data_len) {
     uint16_t block_len = (data_len - offset) > RTSP_ENCRYPTED_BLOCK_MAX
@@ -150,31 +164,35 @@ int rtsp_crypto_write_frame(int socket, rtsp_conn_t *conn, const uint8_t *data,
     memcpy(nonce + 4, &conn->hap_session->encrypt_nonce, 8);
 
     size_t encrypted_len = block_len + 16; // +16 for Poly1305 tag
-    uint8_t *encrypted = malloc(encrypted_len);
-    if (!encrypted) {
+    const size_t prefix = pack ? sizeof(len_buf) : 0;
+    uint8_t *frame = malloc(prefix + encrypted_len);
+    if (!frame) {
       ESP_LOGE(TAG, "Failed to allocate encrypted buffer");
       return -1;
     }
 
+    if (pack) {
+      memcpy(frame, len_buf, prefix);
+    }
     unsigned long long ct_len;
     crypto_aead_chacha20poly1305_ietf_encrypt(
-        encrypted, &ct_len, data + offset, block_len, len_buf, sizeof(len_buf),
-        NULL, nonce, conn->hap_session->encrypt_key);
+        frame + prefix, &ct_len, data + offset, block_len, len_buf,
+        sizeof(len_buf), NULL, nonce, conn->hap_session->encrypt_key);
 
     if (ct_len != encrypted_len) {
       ESP_LOGE(TAG, "Unexpected encrypted length: %llu", ct_len);
-      free(encrypted);
+      free(frame);
       return -1;
     }
 
-    if (send_all(socket, len_buf, sizeof(len_buf)) != 0 ||
-        send_all(socket, encrypted, encrypted_len) != 0) {
+    if ((!pack && send_all(socket, len_buf, sizeof(len_buf)) != 0) ||
+        send_all(socket, frame, prefix + encrypted_len) != 0) {
       ESP_LOGE(TAG, "Failed to send encrypted block");
-      free(encrypted);
+      free(frame);
       return -1;
     }
 
-    free(encrypted);
+    free(frame);
     conn->hap_session->encrypt_nonce++;
     offset += block_len;
   }

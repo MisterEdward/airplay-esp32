@@ -331,6 +331,13 @@ Mac's Send-Q (`sendq-mytag.txt`). A sustained backlog before a flush can
 delay the first packet of the new position. In v2, `/api/debug/seek_mode`
 accepts `kb` for the next SETUP and the following volatile switches.
 
+- `pack=0` (default) submits each encrypted RTSP block in two writes.
+  With `pack=1` the length and sealed block share one write, with the
+  same retry logic for short writes. Set it before connecting. It only
+  applies through the first active anchor reply or request 40, whichever
+  comes first. Compare fresh starts with `accept=0` and `kb=512` fixed.
+  Read the sender's request round trips as well as `session:`. Fewer
+  writes do not guarantee fewer packets or earlier sound.
 - Set `accept=1` before connecting to retry an empty buffered TCP listener
   after one tick (10 ms on this S3). Boot default `accept=0` waits 100 ms.
   Hard errors retain the 100 ms delay. Once connected, reads and seeks

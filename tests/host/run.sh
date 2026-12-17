@@ -35,6 +35,13 @@ $CC $FLAGS -I main/audio tests/host/test_buffered_read.c -o "$out/test_buffered_
 
 $CC $FLAGS -I main/audio tests/host/test_seek_gate.c -o "$out/test_seek_gate"
 "$out/test_seek_gate"
+# RTSP startup framing with a memory socket and deterministic library stub.
+mkdir "$out/rtsp"
+touch "$out/rtsp/audio_receiver.h" "$out/rtsp/esp_log.h" \
+  "$out/rtsp/sodium.h"
+$CC $FLAGS -I "$out/rtsp" -I tests/host/fakes_srp -I main/rtsp -I main/hap \
+  tests/host/test_rtsp_pack.c -o "$out/test_rtsp_pack"
+"$out/test_rtsp_pack"
 # Engine v2 event snapshots with a fake monotonic clock.
 mkdir "$out/freertos"
 touch "$out/freertos/portmacro.h" "$out/freertos/semphr.h"

@@ -29,6 +29,7 @@
 #include "usb_audio_capture.h"
 #endif
 #include "rtsp_server.h"
+#include "rtsp_crypto.h"
 #include "audio_output.h"
 #include "audio_receiver.h"
 #include "audio_trace.h"
@@ -1353,18 +1354,19 @@ static esp_err_t stall_handler(httpd_req_t *req) {
  * immediate flush, fade while the envelope is closed and history from the
  * next buffered read. Cut applies on the next render iteration.
  * Ramp applies at the next AirPlay edge, accept at the next listener poll.
- * All switches are volatile. */
+ * Pack applies to the next encrypted startup reply. All switches are volatile.
+ */
 static esp_err_t seek_mode_handler(httpd_req_t *req) {
-  char query[64] = {0};
+  char query[80] = {0};
   char value[8] = {0};
   esp_err_t parsed = httpd_req_get_url_query_str(req, query, sizeof(query));
   if (parsed == ESP_ERR_HTTPD_RESULT_TRUNC) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
   if (parsed == ESP_OK) {
-    const char *names[] = {"guard", "seq",  "fade",  "history",
-                           "cut",   "ramp", "accept"};
-    int switches[] = {-1, -1, -1, -1, -1, -1, -1};
+    const char *names[] = {"guard", "seq",  "fade",   "history",
+                           "cut",   "ramp", "accept", "pack"};
+    int switches[] = {-1, -1, -1, -1, -1, -1, -1, -1};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
       esp_err_t found =
           httpd_query_key_value(query, names[i], value, sizeof(value));
@@ -1372,9 +1374,9 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
         continue;
       }
       if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
-        return httpd_resp_send_err(
-            req, HTTPD_400_BAD_REQUEST,
-            "guard, seq, fade, history, cut, ramp and accept must be 0 or 1");
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "guard, seq, fade, history, cut, ramp, "
+                                   "accept and pack must be 0 or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1400,14 +1402,17 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     if (switches[6] >= 0) {
       audio_receiver_set_fast_accept(switches[6]);
     }
+    if (switches[7] >= 0) {
+      rtsp_crypto_set_pack(switches[7]);
+    }
     if (httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
       audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
     }
   }
-  char body[128];
+  char body[160];
   snprintf(body, sizeof(body),
            "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s,"
-           "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"accept\":%s}",
+           "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"accept\":%s,\"pack\":%s}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
            audio_receiver_get_seq_gate() ? "true" : "false",
@@ -1415,7 +1420,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            audio_receiver_get_history() ? "true" : "false",
            audio_output_get_cut() ? "true" : "false",
            audio_output_get_ramp() ? "true" : "false",
-           audio_receiver_get_fast_accept() ? "true" : "false");
+           audio_receiver_get_fast_accept() ? "true" : "false",
+           rtsp_crypto_get_pack() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);
