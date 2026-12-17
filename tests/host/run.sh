@@ -35,6 +35,10 @@ $CC $FLAGS -I main/audio tests/host/test_buffered_read.c -o "$out/test_buffered_
 
 $CC $FLAGS -I main/audio tests/host/test_seek_gate.c -o "$out/test_seek_gate"
 "$out/test_seek_gate"
+# Buffered APAP record codec, vectors from macOS AirPlaySupport.
+$CC $FLAGS -I main/audio tests/host/test_apap.c main/audio/audio_apap.c \
+  -o "$out/test_apap"
+"$out/test_apap"
 # Engine v2 event snapshots with a fake monotonic clock.
 mkdir "$out/freertos"
 touch "$out/freertos/portmacro.h" "$out/freertos/semphr.h"
