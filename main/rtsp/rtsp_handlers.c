@@ -18,6 +18,7 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "sodium.h"
 
@@ -31,6 +32,7 @@
 #include "bplist_stream_reply.h"
 #include "hap.h"
 #include "mdns_airplay.h"
+#include "mdc_codec.h"
 #include "rtsp_mdc.h"
 #include "ntp_clock.h"
 #include "ptp_clock.h"
@@ -470,6 +472,58 @@ static bool request_uses_rtsp(const rtsp_request_t *req) {
   return req && strncasecmp(req->protocol, "RTSP/", 5) == 0;
 }
 
+static void apply_setrateanchortime(rtsp_conn_t *conn, const uint8_t *body,
+                                    size_t body_len, int64_t *t_anchor_out,
+                                    int64_t *t_state_out);
+static bool apply_flushbuffered(rtsp_conn_t *conn, const uint8_t *body,
+                                size_t body_len);
+
+// Serializes RTSP method handlers with MDC commands applied from the MDC
+// task (recursive: a handler may stop the MDC listener).
+static SemaphoreHandle_t s_cmd_lock;
+static portMUX_TYPE s_cmd_lock_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static SemaphoreHandle_t cmd_lock(void) {
+  if (!s_cmd_lock) {
+    SemaphoreHandle_t created = xSemaphoreCreateRecursiveMutex();
+    taskENTER_CRITICAL(&s_cmd_lock_mux);
+    if (!s_cmd_lock) {
+      s_cmd_lock = created;
+      created = NULL;
+    }
+    taskEXIT_CRITICAL(&s_cmd_lock_mux);
+    if (created) {
+      vSemaphoreDelete(created);
+    }
+  }
+  return s_cmd_lock;
+}
+
+bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
+                    size_t plist_len, volatile bool *stop) {
+  SemaphoreHandle_t lock = cmd_lock();
+  // Never block forever: TEARDOWN holds the lock while it stops this task.
+  while (!lock || xSemaphoreTakeRecursive(lock, pdMS_TO_TICKS(50)) != pdTRUE) {
+    if (!lock || (stop && *stop)) {
+      return false;
+    }
+  }
+  bool handled = true;
+  if (command == MDC_FOURCC('s', 'r', 'a', 't') ||
+      command == MDC_FOURCC('s', 't', 'r', 't')) {
+    ESP_LOGI(TAG, "sid=%" PRIu32 " MDC %s -> SETRATEANCHORTIME", conn->sid,
+             command == MDC_FOURCC('s', 'r', 'a', 't') ? "srat" : "strt");
+    apply_setrateanchortime(conn, plist, plist_len, NULL, NULL);
+  } else if (command == MDC_FOURCC('f', 's', 'h', 'b')) {
+    ESP_LOGI(TAG, "sid=%" PRIu32 " MDC fshb -> FLUSHBUFFERED", conn->sid);
+    (void)apply_flushbuffered(conn, plist, plist_len);
+  } else {
+    handled = false;
+  }
+  xSemaphoreGiveRecursive(lock);
+  return handled;
+}
+
 // APAP/MDC discovery probe: while a probe profile is advertised, log a
 // sanitized tree of each binary-plist request body (data as lengths, seeds,
 // UUIDs, device IDs and MAC addresses redacted) so the sender's SETUP schema
@@ -549,7 +603,14 @@ int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
   for (const rtsp_method_handler_t *h = method_handlers; h->method; h++) {
     if (strcasecmp(req.method, h->method) == 0) {
       int64_t t0 = esp_timer_get_time();
+      SemaphoreHandle_t lock = cmd_lock();
+      if (lock) {
+        xSemaphoreTakeRecursive(lock, portMAX_DELAY);
+      }
       h->handler(socket, conn, &req, raw_request, raw_len);
+      if (lock) {
+        xSemaphoreGiveRecursive(lock);
+      }
       int64_t t_end = esp_timer_get_time();
       int64_t took_us = t_end - t0;
       // Session start, one line per request: where the time from connect to
@@ -1482,7 +1543,7 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
     if (v2 && (conn_mask & BPLIST_CONN_MDC)) {
       uint64_t seed = 0;
       if (!bplist_stream_mdc_seed(body, body_len, 0, &seed) ||
-          rtsp_mdc_start(conn->sid, conn->hap_session, seed, &mdc_port) !=
+          rtsp_mdc_start(conn, conn->sid, conn->hap_session, seed, &mdc_port) !=
               ESP_OK) {
         ESP_LOGW(TAG, "sid=%" PRIu32 " SETUP: MDC requested, not started",
                  conn->sid);
@@ -1967,15 +2028,10 @@ static void handle_flush(int socket, rtsp_conn_t *conn,
   rtsp_send_ok(socket, conn, req->cseq);
 }
 
-static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
-                                 const rtsp_request_t *req, const uint8_t *raw,
-                                 size_t raw_len) {
-  (void)raw;
-  (void)raw_len;
-
-  const uint8_t *body = req->body;
-  size_t body_len = req->body_len;
-
+// Body of FLUSHBUFFERED, shared with the MDC 'fshb' command (same plist
+// keys).  Returns true for a deferred flush.
+static bool apply_flushbuffered(rtsp_conn_t *conn, const uint8_t *body,
+                                size_t body_len) {
   int64_t flush_us = esp_timer_get_time();
   // AirPlay 2 FLUSHBUFFERED carries an optional bplist with:
   //   flushFromSeq / flushFromTS  — first sequence/timestamp to discard
@@ -2036,6 +2092,15 @@ static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
     audio_output_flush();
     ESP_LOGI(TAG, "sid=%" PRIu32 " flush done, replying", conn->sid);
   }
+  return has_deferred;
+}
+
+static void handle_flushbuffered(int socket, rtsp_conn_t *conn,
+                                 const rtsp_request_t *req, const uint8_t *raw,
+                                 size_t raw_len) {
+  (void)raw;
+  (void)raw_len;
+  bool has_deferred = apply_flushbuffered(conn, req->body, req->body_len);
 
   int sent = rtsp_send_ok(socket, conn, req->cseq);
   if (!has_deferred) {
@@ -2107,17 +2172,14 @@ static void handle_teardown(int socket, rtsp_conn_t *conn,
   rtsp_send_ok(socket, conn, req->cseq);
 }
 
-static void handle_setrateanchortime(int socket, rtsp_conn_t *conn,
-                                     const rtsp_request_t *req,
-                                     const uint8_t *raw, size_t raw_len) {
-  (void)raw;
-  (void)raw_len;
+// Body of SETRATEANCHORTIME, shared with the MDC 'srat'/'strt' commands
+// (same plist keys).  Returns the time spent in the anchor and state steps.
+static void apply_setrateanchortime(rtsp_conn_t *conn, const uint8_t *body,
+                                    size_t body_len, int64_t *t_anchor_out,
+                                    int64_t *t_state_out) {
   int64_t t0_us = esp_timer_get_time();
   int64_t t_anchor_us = t0_us;
   int64_t t_state_us = t0_us;
-
-  const uint8_t *body = req->body;
-  size_t body_len = req->body_len;
 
   double rate = 1.0;
   uint64_t clock_id = 0;
@@ -2185,6 +2247,24 @@ static void handle_setrateanchortime(int socket, rtsp_conn_t *conn,
     rtsp_events_emit(RTSP_EVENT_PLAYING, NULL);
   }
   t_state_us = esp_timer_get_time();
+  if (t_anchor_out) {
+    *t_anchor_out = t_anchor_us;
+  }
+  if (t_state_out) {
+    *t_state_out = t_state_us;
+  }
+}
+
+static void handle_setrateanchortime(int socket, rtsp_conn_t *conn,
+                                     const rtsp_request_t *req,
+                                     const uint8_t *raw, size_t raw_len) {
+  (void)raw;
+  (void)raw_len;
+  int64_t t0_us = esp_timer_get_time();
+  int64_t t_anchor_us = t0_us;
+  int64_t t_state_us = t0_us;
+  apply_setrateanchortime(conn, req->body, req->body_len, &t_anchor_us,
+                          &t_state_us);
 
   rtsp_send_ok(socket, conn, req->cseq);
   int64_t t_end_us = esp_timer_get_time();
