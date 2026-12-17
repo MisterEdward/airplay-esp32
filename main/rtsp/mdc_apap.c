@@ -8,7 +8,18 @@
 #define NS_PER_SEC 1000000000ULL
 // Allow the first AAC burst and the existing output pipeline to fill.
 // Only strt uses this lead. A sender's srat is never moved.
-#define LOCAL_LEAD_NS 120000000ULL
+#define LOCAL_LEAD_DEFAULT_MS 120U
+static volatile uint32_t s_local_lead_ms = LOCAL_LEAD_DEFAULT_MS;
+
+void mdc_apap_set_local_lead_ms(uint32_t ms) {
+  if (ms >= 20 && ms <= 1000) {
+    s_local_lead_ms = ms;
+  }
+}
+
+uint32_t mdc_apap_get_local_lead_ms(void) {
+  return s_local_lead_ms;
+}
 
 static bool get_rate(const uint8_t *p, size_t n, bool *play) {
   int64_t integer;
@@ -59,9 +70,10 @@ apap_action_t mdc_apap_command(mdc_apap_t *s, uint32_t cmd, const uint8_t *p,
     return APAP_INVALID;
   uint64_t ns;
   if (local) {
-    if (!now || !clock_id || now > INT64_MAX - LOCAL_LEAD_NS)
+    const uint64_t lead_ns = (uint64_t)s_local_lead_ms * 1000000ULL;
+    if (!now || !clock_id || now > INT64_MAX - lead_ns)
       return APAP_INVALID;
-    ns = now + LOCAL_LEAD_NS;
+    ns = now + lead_ns;
   } else {
     int64_t sec, frac, id;
     if (!bplist_find_int(p, n, "networkTimeSecs", &sec) ||
