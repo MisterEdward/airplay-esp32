@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "audio_trace.h"
 #include "esp_timer.h"
@@ -25,7 +26,9 @@
 #ifdef CONFIG_BT_A2DP_ENABLE
 #include "dac.h"
 #endif
+#include "bplist_dump.h"
 #include "hap.h"
+#include "mdns_airplay.h"
 #include "ntp_clock.h"
 #include "ptp_clock.h"
 #include "plist.h"
@@ -464,6 +467,40 @@ static bool request_uses_rtsp(const rtsp_request_t *req) {
   return req && strncasecmp(req->protocol, "RTSP/", 5) == 0;
 }
 
+// APAP/MDC discovery probe: while a probe profile is advertised, log a
+// sanitized tree of each binary-plist request body (data as lengths, seeds,
+// UUIDs, device IDs and MAC addresses redacted) so the sender's SETUP schema
+// can be read from the journal.  Off by default; see mdns_airplay_set_probe.
+#define APAP_PROBE_DUMP_BYTES 6144
+static void apap_probe_log_body(const rtsp_conn_t *conn,
+                                const rtsp_request_t *req) {
+  if (!req->body || req->body_len < 40 ||
+      memcmp(req->body, "bplist00", 8) != 0 ||
+      strcmp(req->path, "/feedback") == 0) {
+    return;
+  }
+  char *dump = heap_caps_malloc(APAP_PROBE_DUMP_BYTES,
+                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!dump) {
+    dump = malloc(APAP_PROBE_DUMP_BYTES);
+  }
+  if (!dump) {
+    ESP_LOGW("apap_probe", "no memory for a %zu-byte %s dump", req->body_len,
+             req->method);
+    return;
+  }
+  bplist_dump_sanitized(req->body, req->body_len, dump, APAP_PROBE_DUMP_BYTES);
+  ESP_LOGI("apap_probe", "sid=%" PRIu32 " %s %s: %zu-byte plist", conn->sid,
+           req->method, req->path, req->body_len);
+  for (const char *line = dump; *line;) {
+    const char *nl = strchr(line, '\n');
+    size_t n = nl ? (size_t)(nl - line) : strlen(line);
+    ESP_LOGI("apap_probe", "| %.*s", (int)n, line);
+    line += n + (nl ? 1 : 0);
+  }
+  free(dump);
+}
+
 int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
                   size_t raw_len) {
   rtsp_request_t req;
@@ -499,6 +536,10 @@ int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
   // Update DACP client session when both identifiers are available
   if (conn->dacp_id[0] != '\0' && conn->active_remote[0] != '\0') {
     dacp_set_session(conn->dacp_id, conn->active_remote, conn->client_ip);
+  }
+
+  if (mdns_airplay_probe_mode() != 0) {
+    apap_probe_log_body(conn, &req);
   }
 
   // Find handler in dispatch table
@@ -614,8 +655,7 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
     rtsp_get_device_id(device_id, sizeof(device_id));
     settings_get_device_name(device_name, sizeof(device_name));
     const uint8_t *pk = hap_get_public_key();
-    uint64_t features =
-        ((uint64_t)AIRPLAY_FEATURES_HI << 32) | AIRPLAY_FEATURES_LO;
+    uint64_t features = mdns_airplay_features();
 
 #ifdef CONFIG_AIRPLAY_FORCE_V1
     int64_t protocol_version = 1;

@@ -1,0 +1,35 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+/*
+ * Temporary capability profiles for the APAP/MDC discovery probe.
+ *   0  stock Fable features
+ *   1  stock + bit 59 (stream connection setup) + bit 60 (audio media data
+ *      control) + extended bit 72 (buffered APAP), advertised through "fex"
+ *   2  stock OR the HomePod mini words 0x4A7FCA00,0x3C356BD0 and its
+ *      extended bytes (fex=AMp/StBrNTwQoa7YDQ)
+ */
+#define AIRPLAY_PROFILE_STOCK   0
+#define AIRPLAY_PROFILE_MDC     1
+#define AIRPLAY_PROFILE_HOMEPOD 2
+#define AIRPLAY_PROFILE_COUNT   3
+#define AIRPLAY_PROFILE_EXT_MAX 8
+
+typedef struct {
+  uint64_t features;
+  uint8_t ext[AIRPLAY_PROFILE_EXT_MAX]; /* feature bits 64.. little-endian */
+  size_t ext_len;
+} airplay_profile_t;
+
+/* Returns 0, or -1 for an unknown mode. */
+int airplay_profile_build(int mode, uint64_t stock, airplay_profile_t *out);
+
+/* "0x<lo>,0x<hi>" as used by the "features" and "ft" TXT keys. */
+void airplay_profile_features_str(uint64_t features, char *out, size_t cap);
+
+/* Unpadded base64 of the 8 little-endian feature bytes plus the extended
+ * bytes, as in the "fex" TXT key.  Returns the length, or 0 when the
+ * profile has no extended bits or the buffer is too small. */
+size_t airplay_profile_fex(const airplay_profile_t *p, char *out, size_t cap);
