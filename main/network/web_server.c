@@ -1,6 +1,7 @@
 #include "web_server.h"
 
 #include "esp_log.h"
+#include "mdns_airplay.h"
 #include "esp_http_server.h"
 #include "esp_system.h"
 #include "cJSON.h"
@@ -1398,18 +1399,29 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     if (httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
       audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
     }
+    if (httpd_query_key_value(query, "apap", value, sizeof(value)) == ESP_OK) {
+      if (strcmp(value, "0") && strcmp(value, "1") && strcmp(value, "2")) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "apap must be 0, 1 or 2");
+      }
+      if (mdns_airplay_set_probe(value[0] - '0') != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "probe profile not published");
+      }
+    }
   }
-  char body[128];
+  char body[160];
   snprintf(body, sizeof(body),
            "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s,"
-           "\"history\":%s,\"cut\":%s,\"ramp\":%s}",
+           "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"apap\":%d}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
            audio_receiver_get_seq_gate() ? "true" : "false",
            audio_output_get_fade_on_pcm() ? "true" : "false",
            audio_receiver_get_history() ? "true" : "false",
            audio_output_get_cut() ? "true" : "false",
-           audio_output_get_ramp() ? "true" : "false");
+           audio_output_get_ramp() ? "true" : "false",
+           mdns_airplay_probe_mode());
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "airplay_profile.h"
 #include "hap.h"
 #include "mdns_airplay.h"
 #include "rtsp_handlers.h"
@@ -44,6 +45,72 @@ static const char *TAG = "mdns_airplay";
 // Model identifier - AudioAccessory for speaker appearance
 // AppleTV3,2 = Apple TV, AudioAccessory5,1 = HomePod mini (speaker)
 #define AIRPLAY_MODEL "AudioAccessory5,1"
+
+#define AIRPLAY_STOCK_FEATURES \
+  (((uint64_t)AIRPLAY_FEATURES_HI << 32) | AIRPLAY_FEATURES_LO)
+
+// Written by the web server task, read by the RTSP task.
+static volatile int s_probe_mode = AIRPLAY_PROFILE_STOCK;
+
+int mdns_airplay_probe_mode(void) {
+  return s_probe_mode;
+}
+
+uint64_t mdns_airplay_features(void) {
+  airplay_profile_t profile;
+  if (airplay_profile_build(s_probe_mode, AIRPLAY_STOCK_FEATURES, &profile)) {
+    return AIRPLAY_STOCK_FEATURES;
+  }
+  return profile.features;
+}
+
+static esp_err_t publish_profile(int mode) {
+  airplay_profile_t profile;
+  if (airplay_profile_build(mode, AIRPLAY_STOCK_FEATURES, &profile)) {
+    return ESP_ERR_INVALID_ARG;
+  }
+  char features_str[32];
+  char fex[32];
+  airplay_profile_features_str(profile.features, features_str,
+                               sizeof(features_str));
+  size_t fex_len = airplay_profile_fex(&profile, fex, sizeof(fex));
+  esp_err_t err =
+      mdns_service_txt_item_set("_airplay", "_tcp", "features", features_str);
+  if (err == ESP_OK) {
+    err = mdns_service_txt_item_set("_raop", "_tcp", "ft", features_str);
+  }
+  if (err == ESP_OK) {
+    if (fex_len > 0) {
+      err = mdns_service_txt_item_set("_airplay", "_tcp", "fex", fex);
+    } else {
+      // Absent on the stock profile; a missing key is not an error.
+      (void)mdns_service_txt_item_remove("_airplay", "_tcp", "fex");
+    }
+  }
+  ESP_LOGW(TAG, "probe profile %d: features=%s fex=%s -> %s", mode,
+           features_str, fex_len ? fex : "-", esp_err_to_name(err));
+  return err;
+}
+
+esp_err_t mdns_airplay_set_probe(int mode) {
+#ifdef CONFIG_AIRPLAY_FORCE_V1
+  (void)mode;
+  return ESP_ERR_NOT_SUPPORTED;
+#else
+  if (mode < 0 || mode >= AIRPLAY_PROFILE_COUNT) {
+    return ESP_ERR_INVALID_ARG;
+  }
+  esp_err_t err = publish_profile(mode);
+  if (err != ESP_OK) {
+    // Never leave a half-published profile behind.
+    (void)publish_profile(AIRPLAY_PROFILE_STOCK);
+    s_probe_mode = AIRPLAY_PROFILE_STOCK;
+    return err;
+  }
+  s_probe_mode = mode;
+  return ESP_OK;
+#endif
+}
 
 void mdns_airplay_init(void) {
   char mac_str[18];
