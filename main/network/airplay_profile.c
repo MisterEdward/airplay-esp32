@@ -12,6 +12,9 @@ int airplay_profile_build(int mode, uint64_t stock, airplay_profile_t *out) {
   switch (mode) {
   case AIRPLAY_PROFILE_STOCK:
     return 0;
+  case AIRPLAY_PROFILE_INFO_EX:
+    out->info_fex = true;
+    /* fall through */
   case AIRPLAY_PROFILE_MDC_450:
     out->srcvers = "450.1";
     /* fall through */

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -14,18 +15,21 @@
  *      as SupportsAudioMediaDataControl from 450.1 (AirPlaySender
  *      isSourceVersionAtLeast(4500100)); it also crosses the 381.9
  *      metadata-features threshold
+ *   4  profile 3 with the same fex string in /info as featuresEx
  */
 #define AIRPLAY_PROFILE_STOCK   0
 #define AIRPLAY_PROFILE_MDC     1
 #define AIRPLAY_PROFILE_HOMEPOD 2
 #define AIRPLAY_PROFILE_MDC_450 3
-#define AIRPLAY_PROFILE_COUNT   4
+#define AIRPLAY_PROFILE_INFO_EX 4
+#define AIRPLAY_PROFILE_COUNT   5
 #define AIRPLAY_PROFILE_EXT_MAX 8
 
 typedef struct {
   uint64_t features;
   uint8_t ext[AIRPLAY_PROFILE_EXT_MAX]; /* feature bits 64.. little-endian */
   size_t ext_len;
+  bool info_fex;       /* Include featuresEx in /info. */
   const char *srcvers; /* srcvers / vs / Server: AirTunes/<srcvers> */
 } airplay_profile_t;
 
