@@ -146,7 +146,7 @@ void audio_receiver_set_keep_open(bool enable);
 bool audio_receiver_get_keep_open(void);
 void audio_receiver_set_anchor_guard(bool enable);
 bool audio_receiver_get_anchor_guard(void);
-// Volatile buffered resume history. Enabling requires a PSRAM allocation.
+// Buffered resume history defaults on if its PSRAM reserve succeeds.
 bool audio_receiver_set_history(bool enabled);
 bool audio_receiver_get_history(void);
 

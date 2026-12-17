@@ -305,6 +305,9 @@ esp_err_t audio_receiver_init(void) {
   receiver.buffered_client_socket = -1;
 
   audio_receiver_reset_blocks();
+  // Optional. A failed reservation must not prevent live playback or USB.
+  if (!audio_receiver_set_history(true))
+    ESP_LOGW(TAG, "Resume history disabled: 176 KiB PSRAM unavailable");
 
   return ESP_OK;
 }
@@ -397,7 +400,8 @@ static void apply_history_mode(void) {
 }
 
 bool audio_receiver_set_history(bool enabled) {
-  // Only the HTTP task allocates. Keep the allocation across toggles so a
+  // Reserve at receiver init, before HTTP starts. An explicit enable can
+  // retry after a failed allocation. Keep storage across toggles so a
   // render copy can finish safely after a disable. Never use internal RAM.
   if (enabled && !history_pcm) {
 #ifdef CONFIG_SPIRAM
