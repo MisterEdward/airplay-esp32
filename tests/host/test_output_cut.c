@@ -222,7 +222,9 @@ static void run(bool cut) {
 
 int main(void) {
   assert(audio_output_get_cut());
-  assert(!audio_output_get_ramp());
+  assert(audio_output_get_ramp());
+  // The cut comparisons below use the long ramps; HISTORY repeats with short.
+  audio_output_set_ramp(false);
   // Warm + air at 48 kHz, identical to the speaker preset.
   peq_config_t config;
   peq_config_default(&config);

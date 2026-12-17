@@ -179,7 +179,7 @@ static void check_lengths(bool short_ramp) {
 }
 
 int main(void) {
-  assert(audio_output_get_cut() && !audio_output_get_ramp());
+  assert(audio_output_get_cut() && audio_output_get_ramp());
   check_lengths(false);
   check_lengths(true);
   assert(audio_resample_init(48000, 48000, 2));

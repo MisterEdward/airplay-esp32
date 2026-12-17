@@ -118,7 +118,7 @@ bool audio_output_get_fade_on_pcm(void);
 void audio_output_set_cut(bool enabled);
 bool audio_output_get_cut(void);
 
-/** Volatile short AirPlay ramps on I2S. Sampled at each edge, off at boot. */
+/** Volatile short AirPlay ramps on I2S. Sampled at each edge, on at boot. */
 void audio_output_set_ramp(bool enabled);
 bool audio_output_get_ramp(void);
 

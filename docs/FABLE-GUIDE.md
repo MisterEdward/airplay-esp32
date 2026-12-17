@@ -342,8 +342,10 @@ accepts `kb` for the next SETUP and the following volatile switches.
 - `guard=1` (default) checks queued PCM at the anchor and again at publication
   until the first matching block. It allows the entire decode queue and
   timeline plus 10 s of headroom. `guard=0` restores the one-sided trim.
-- On I2S, `ramp=0` (boot default) uses 150 ms in and 100 ms out. Set
-  `ramp=1` for 25 ms in and 6 ms out on AirPlay. The next start, pause or
+- On I2S, `ramp=1` (boot default since the 17 Dec 2026 blind group test
+  with the MacBook) uses 25 ms in and 6 ms out on AirPlay, the lengths
+  measured on a MacBook AirPlay receiver. `ramp=0` restores 150 ms in and
+  100 ms out. The next start, pause or
   reversal samples the switch. Play during a pause reverses from the current
   gain. The render task snapshots the cursor at the end of the pull that
   finishes the pause, so a short pause can complete before a seek flush.
