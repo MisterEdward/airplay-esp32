@@ -30,6 +30,8 @@ set( SRC_FILES
     "rtsp/rtsp_crypto.c"
     "rtsp/rtsp_rsa.c"
     "rtsp/rtsp_events.c"
+    "rtsp/rtsp_mdc.c"
+    "rtsp/mdc_codec.c"
     "plist/plist_xml.c"
     "plist/bplist_parser.c"
     "plist/bplist_builder.c"

@@ -436,3 +436,30 @@ bool bplist_stream_connections(const uint8_t *plist, size_t len,
   }
   return true;
 }
+
+bool bplist_stream_mdc_seed(const uint8_t *plist, size_t len,
+                            size_t stream_index, uint64_t *seed) {
+  dump_ctx_t c;
+  uint64_t top = 0;
+  uint64_t ref = 0;
+  size_t off = 0;
+  uint64_t n = 0;
+  size_t data = 0;
+  if (!init_ctx(&c, plist, len, &top) ||
+      !dict_lookup(&c, top, "streams", &ref) || !obj_offset(&c, ref, &off) ||
+      (c.p[off] & 0xF0) != 0xA0 || !obj_count(&c, off, &n, &data) ||
+      stream_index >= n || !ref_at(&c, data, stream_index, &ref) ||
+      !dict_lookup(&c, ref, "streamConnections", &ref) ||
+      !dict_lookup(&c, ref, "streamConnectionTypeMediaDataControl", &ref) ||
+      !dict_lookup(&c, ref, "streamConnectionKeyEncryptionSeed", &ref) ||
+      !obj_offset(&c, ref, &off) || (c.p[off] & 0xF0) != 0x10) {
+    return false;
+  }
+  size_t nb = (size_t)1 << (c.p[off] & 0x0F);
+  if (nb > 16 || off + 1 + nb > c.body_end) {
+    return false;
+  }
+  /* 16-byte ints carry the unsigned value in their low 8 bytes. */
+  *seed = be(c.p + off + 1 + (nb > 8 ? nb - 8 : 0), nb > 8 ? 8 : nb);
+  return true;
+}

@@ -1,4 +1,5 @@
 #include "rtsp_conn.h"
+#include "rtsp_mdc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -76,6 +77,7 @@ void rtsp_conn_free(rtsp_conn_t *conn) {
            conn->source_id[0] ? conn->source_id : "unknown");
 
   // Cleanup any resources
+  rtsp_mdc_stop(conn->sid);
   rtsp_conn_cleanup(conn);
 
   // Free HAP session if present
