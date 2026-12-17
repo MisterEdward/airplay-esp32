@@ -350,11 +350,18 @@ accepts `kb` for the next SETUP and the following volatile switches.
   `fade=0` starts on the first media block, including AAC priming zeros.
   Both modes render the same frames. An open envelope stays open across
   a mid-track RTP step. The seek trace detects PCM before output gain.
+- `cut=0` (boot default) keeps the original outgoing transition. On I2S,
+  `cut=1` checks for a flush again after the pull and EQ, tapers the last
+  held media block into silence and clears non-media filter tails. A short
+  wait preserves the envelope position. Replay from history is media.
+  Silence concealed inside a scheduled media block takes the ordinary path.
+  Keep `fade`, `history`, volume and EQ fixed when comparing outgoing cuts.
+  Listen for a click leaving a loud passage and for a dip on the next beat.
 - `history=1` (boot default) saves up to 45,056 consumed stereo PCM frames
   for buffered AirPlay (1.022 s at 44.1 kHz) in a separate circular window.
-  Only a same-epoch pause snapshot
-  and a resume anchor inside that window can expose it. The scheduler still
-  asks for the exact RTP, and the 192 live AAC slots remain available.
+  Only a same-epoch pause snapshot and a resume anchor inside that window
+  can expose it. The scheduler still asks for the exact RTP, and all 192
+  live AAC slots remain available.
   A flush, phase change, hole or disable invalidates the window. Receiver
   init reserves 176 KiB of PSRAM until reboot. On failure it logs a warning
   and starts with history off. An explicit enable retries the allocation

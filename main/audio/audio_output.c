@@ -113,6 +113,7 @@ static volatile audio_channel_mode_t channel_mode = AUDIO_CHANNEL_STEREO;
 static volatile uint32_t s_flush_epoch;
 static volatile bool s_pause_pending;
 static bool s_fade_on_pcm = true;
+static bool s_cut;
 static volatile audio_source_t s_requested_source = AUDIO_SOURCE_AIRPLAY;
 static volatile audio_source_t s_active_source = AUDIO_SOURCE_AIRPLAY;
 static volatile int32_t s_volume_q15[3] = {32768, 32768, 32768};
@@ -359,6 +360,28 @@ static inline void peq_reset(void) {
 }
 #endif
 
+// Both polls consume the same generation. A flush that invalidates a
+// pull must still ramp the previous block, which has not reached DMA yet.
+static bool consume_flush(uint32_t *seen, int16_t *held, bool *held_media) {
+  uint32_t epoch = __atomic_load_n(&s_flush_epoch, __ATOMIC_ACQUIRE);
+  if (epoch == *seen)
+    return false;
+  *seen = epoch;
+  if (s_held_frames && *held_media) {
+    fade_tail(held, s_held_frames);
+    dma_write(held, s_held_frames);
+    s_held_frames = 0;
+  }
+  *held_media = false;
+  audio_envelope_cut(&s_env);
+  audio_resample_reset();
+  peq_reset();
+  s_pause_pending = false;
+  s_stats.flushes++;
+  ESP_LOGD(TAG, "Flush: epoch=%" PRIu32 " (clock continuous)", epoch);
+  return true;
+}
+
 static void playback_task(void *arg) {
   (void)arg;
   int16_t *pcm = malloc((size_t)READ_CAPACITY_FRAMES * 2 * sizeof(int16_t));
@@ -382,7 +405,8 @@ static void playback_task(void *arg) {
 #endif
   s_held_frames = 0;
   bool held_media = false;
-  uint32_t seen_epoch = s_flush_epoch;
+  bool cut = false;
+  uint32_t seen_epoch = __atomic_load_n(&s_flush_epoch, __ATOMIC_ACQUIRE);
   audio_source_t active = s_requested_source;
   s_active_source = active;
   bool switch_pending = false;
@@ -397,22 +421,12 @@ static void playback_task(void *arg) {
     }
 
     /* ---- control requests ------------------------------------------ */
-    uint32_t epoch = s_flush_epoch;
-    if (epoch != seen_epoch) {
-      seen_epoch = epoch;
-      if (s_held_frames && held_media) {
-        fade_tail(held, s_held_frames);
-        dma_write(held, s_held_frames);
-        s_held_frames = 0;
-      }
-      held_media = false;
-      audio_envelope_cut(&s_env);
-      audio_resample_reset();
-      peq_reset();
-      s_pause_pending = false;
-      s_stats.flushes++;
-      ESP_LOGD(TAG, "Flush: epoch=%" PRIu32 " (clock continuous)", epoch);
-    }
+    bool was_cut = cut;
+    cut = audio_output_get_cut();
+    // On enable, even the block held from the previous mode must be safe.
+    if (cut && !was_cut && s_held_frames && !held_media)
+      memset(held, 0, s_held_frames * 2 * sizeof(*held));
+    consume_flush(&seen_epoch, held, &held_media);
 
     if (s_pause_pending && !audio_envelope_is_silent(&s_env) &&
         audio_envelope_state(&s_env) != ENVELOPE_FADING_OUT) {
@@ -482,6 +496,11 @@ static void playback_task(void *arg) {
     // and volume and fades stay plain gains on the corrected signal.
     peq_render(play, frames);
 
+    // A flush may have raced the read, including the final media flag.
+    // Preserve this pull's frame count even when its PCM is revoked.
+    if (cut && consume_flush(&seen_epoch, held, &held_media))
+      media = false;
+
     /* ---- envelope -------------------------------------------------- */
     if (media) {
       // AAC priming zeros still occupy their scheduled frames. Only the
@@ -501,6 +520,14 @@ static void playback_task(void *arg) {
       apply_channel_mode(play, frames);
       s_stats.frames_rendered += frames;
     } else if (!audio_envelope_is_silent(&s_env)) {
+      if (cut) {
+        // A scheduled zero can still carry unscaled resampler/EQ history.
+        // Only shape the last real block. Keep the gain and ramp position
+        // across a short wait so the next valid pull resumes immediately.
+        if (held_media && s_held_frames)
+          fade_tail(held, s_held_frames);
+        memset(play, 0, frames * 2 * sizeof(*play));
+      }
       // Scheduled/alignment silence while the envelope is open: the ramp
       // state must not advance on synthetic zeros, and there is nothing to
       // scale.  Leave the envelope where it is; real media continues it —
@@ -718,6 +745,14 @@ void audio_output_set_fade_on_pcm(bool enabled) {
 
 bool audio_output_get_fade_on_pcm(void) {
   return __atomic_load_n(&s_fade_on_pcm, __ATOMIC_RELAXED);
+}
+
+void audio_output_set_cut(bool enabled) {
+  __atomic_store_n(&s_cut, enabled, __ATOMIC_RELAXED);
+}
+
+bool audio_output_get_cut(void) {
+  return __atomic_load_n(&s_cut, __ATOMIC_RELAXED);
 }
 
 void audio_output_register_external_source(audio_output_pull_fn fn, void *ctx) {
