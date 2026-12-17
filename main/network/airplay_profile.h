@@ -16,13 +16,18 @@
  *      isSourceVersionAtLeast(4500100)); it also crosses the 381.9
  *      metadata-features threshold
  *   4  profile 3 with the same fex string in /info as featuresEx
+ *   5  profile 4 plus extended bit 68: AirPlaySender reports
+ *      SupportsReceiverChoosesAnchor from bit 68 and then, for a solo,
+ *      non-cluster buffered stream, starts with strt (receiver anchor)
+ *      instead of srat
  */
 #define AIRPLAY_PROFILE_STOCK   0
 #define AIRPLAY_PROFILE_MDC     1
 #define AIRPLAY_PROFILE_HOMEPOD 2
 #define AIRPLAY_PROFILE_MDC_450 3
 #define AIRPLAY_PROFILE_INFO_EX 4
-#define AIRPLAY_PROFILE_COUNT   5
+#define AIRPLAY_PROFILE_RCA     5
+#define AIRPLAY_PROFILE_COUNT   6
 #define AIRPLAY_PROFILE_EXT_MAX 8
 
 typedef struct {

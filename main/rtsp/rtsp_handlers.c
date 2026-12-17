@@ -1296,7 +1296,7 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
       bplist_stream_connections(body, body_len, 0, &conn_mask, &dynamic_id);
   const bool apap = v2 && (conn_mask & BPLIST_CONN_APAP);
   uint32_t apap_rate = 0;
-  if (apap && (mdns_airplay_probe_mode() != AIRPLAY_PROFILE_INFO_EX ||
+  if (apap && (mdns_airplay_probe_mode() < AIRPLAY_PROFILE_INFO_EX ||
                conn_mask != (BPLIST_CONN_APAP | BPLIST_CONN_MDC) ||
                !bplist_stream_apap_key(body, body_len))) {
     rtsp_send_response(socket, conn, 461, "Unsupported Transport", req->cseq,
