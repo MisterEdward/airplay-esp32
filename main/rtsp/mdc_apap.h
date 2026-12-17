@@ -29,3 +29,8 @@ apap_action_t mdc_apap_command(mdc_apap_t *state, uint32_t cmd,
                                uint64_t clock_id, uint64_t now_ns,
                                uint32_t *sample);
 size_t mdc_apap_reply(const mdc_apap_t *state, uint8_t *out, size_t cap);
+
+// Lead between a strt and the receiver-chosen first sample (volatile probe
+// knob, 20..1000 ms, default 120).
+void mdc_apap_set_local_lead_ms(uint32_t ms);
+uint32_t mdc_apap_get_local_lead_ms(void);
