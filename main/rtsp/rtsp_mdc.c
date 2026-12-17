@@ -30,6 +30,7 @@ static const char *TAG = "mdc";
 #define MDC_STACK             6144
 
 typedef struct {
+  rtsp_conn_t *conn;
   uint32_t sid;
   int listen_fd;
   int fd;
@@ -184,6 +185,10 @@ static void handle_message(mdc_state_t *m, const uint8_t *msg,
                            const mdc_header_t *h, char *dump) {
   m->messages++;
   log_message(m, h, msg, dump);
+  if (h->kind != MDC_KIND_RPLY) {
+    (void)rtsp_mdc_apply(m->conn, h->command, msg + MDC_HEADER_BYTES,
+                         h->total_len - MDC_HEADER_BYTES, &m->stop);
+  }
   if (h->kind != MDC_KIND_SYNC) {
     return;
   }
@@ -319,7 +324,8 @@ void rtsp_mdc_stop(uint32_t sid) {
   }
 }
 
-esp_err_t rtsp_mdc_start(uint32_t sid, const hap_session_t *hap, uint64_t seed,
+esp_err_t rtsp_mdc_start(rtsp_conn_t *conn, uint32_t sid,
+                         const hap_session_t *hap, uint64_t seed,
                          uint16_t *port) {
   rtsp_mdc_stop(0);
   if (s_mdc.running) {
@@ -332,6 +338,7 @@ esp_err_t rtsp_mdc_start(uint32_t sid, const hap_session_t *hap, uint64_t seed,
   memset(m, 0, sizeof(*m));
   m->listen_fd = -1;
   m->fd = -1;
+  m->conn = conn;
   m->sid = sid;
   m->salt_len = mdc_salt(seed, m->salt, sizeof(m->salt));
 
