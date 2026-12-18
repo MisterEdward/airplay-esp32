@@ -1418,6 +1418,16 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     if (httpd_query_key_value(query, "lead", value, sizeof(value)) == ESP_OK) {
       mdc_apap_set_local_lead_ms((uint32_t)atoi(value));
     }
+    if (httpd_query_key_value(query, "raop", value, sizeof(value)) == ESP_OK) {
+      if (strcmp(value, "0") && strcmp(value, "1")) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "raop must be 0 or 1");
+      }
+      if (mdns_airplay_set_raop_classic(value[0] == '1') != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "RAOP record not published");
+      }
+    }
     if (httpd_query_key_value(query, "home", value, sizeof(value)) == ESP_OK) {
       if (strlen(value) != 1 || value[0] < '0' || value[0] > '2') {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
@@ -1453,7 +1463,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s,"
            "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,\"blend\":%s,"
            "\"fast\":%s,\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s,"
-           "\"home\":%d}",
+           "\"home\":%d,\"raop\":%s}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
            audio_receiver_get_seq_gate() ? "true" : "false",
@@ -1467,7 +1477,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            mdns_airplay_probe_mode(), (unsigned)mdc_apap_get_local_lead_ms(),
            (unsigned)audio_engine_v2_get_preroll_ms(),
            rtsp_mdc_get_verbose() ? "true" : "false",
-           mdns_airplay_get_home_ident());
+           mdns_airplay_get_home_ident(),
+           mdns_airplay_get_raop_classic() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);

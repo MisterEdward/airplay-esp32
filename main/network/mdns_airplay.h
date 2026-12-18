@@ -32,6 +32,11 @@ esp_err_t mdns_airplay_set_probe(int mode);
 const char *mdns_airplay_model(void);
 const char *mdns_airplay_pairing_id(void);
 esp_err_t mdns_airplay_set_home_ident(int mode);
+
+/* raop=1: classic AirPlay 1 _raop._tcp record (no ft, pk, vv; et=0,1) for
+ * Apple Music on Windows.  _airplay._tcp is unchanged.  Volatile. */
+esp_err_t mdns_airplay_set_raop_classic(bool on);
+bool mdns_airplay_get_raop_classic(void);
 int mdns_airplay_get_home_ident(void);
 int mdns_airplay_probe_mode(void);
 void mdns_airplay_get_profile(airplay_profile_t *profile);

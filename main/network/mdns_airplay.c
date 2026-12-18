@@ -29,6 +29,8 @@ static const char *TAG = "mdns_airplay";
 #define AIRPLAY_SOURCE_VERSION AIRPLAY_STOCK_SOURCE_VERSION
 
 #ifndef CONFIG_AIRPLAY_FORCE_V1
+static esp_err_t publish_raop(void);
+
 static const char *access_flags(hap_access_t access) {
   return hap_access_flags(access) == 0x404 ? "0x404" : "0x4";
 }
@@ -48,7 +50,7 @@ esp_err_t mdns_airplay_publish_access(void) {
   if (err == ESP_OK)
     err = mdns_service_txt_item_set("_airplay", "_tcp", "flags", flags);
   if (err == ESP_OK)
-    err = mdns_service_txt_item_set("_raop", "_tcp", "sf", flags);
+    err = publish_raop();
   ESP_LOGI(TAG, "Home acl=%s flags=%s sf=%s -> %s", access_level(access), flags,
            flags, esp_err_to_name(err));
   return err;
@@ -122,6 +124,72 @@ const char *mdns_airplay_source_version(void) {
   return profile.srcvers;
 }
 
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+// raop=1 (volatile): advertise _raop._tcp like a classic AirPlay 1 receiver.
+// Apple Music for Windows opens one OPTIONS and then reports the speaker
+// "not compatible with this version of AMPLibraryAgent" while the RAOP
+// record carries the AirPlay 2 fields (ft, pk, vv, et=3,5). _airplay._tcp,
+// which iOS and macOS use for AirPlay 2, is unchanged.
+static volatile bool s_raop_classic;
+static char s_pk_str[65];
+
+static esp_err_t publish_raop(void) {
+  if (s_raop_classic) {
+    mdns_txt_item_t txt[] = {
+        {"am", mdns_airplay_model()},
+        {"tp", "UDP"},
+        {"sm", "false"},
+        {"sv", "false"},
+        {"ek", "1"},
+        {"et", "0,1"},
+        {"md", AIRPLAY_METADATA_TYPES},
+        {"cn", "0,1"},
+        {"ch", "2"},
+        {"ss", "16"},
+        {"sr", "44100"},
+        {"vn", "3"},
+        {"txtvers", "1"},
+    };
+    return mdns_service_txt_set("_raop", "_tcp", txt,
+                                sizeof(txt) / sizeof(txt[0]));
+  }
+  airplay_profile_t profile;
+  mdns_airplay_get_profile(&profile);
+  char features_str[32];
+  airplay_profile_features_str(profile.features, features_str,
+                               sizeof(features_str));
+  mdns_txt_item_t txt[] = {
+      {"am", mdns_airplay_model()},
+      {"cn", "0,1,2,3"},
+      {"da", "true"},
+      {"ek", "1"},
+      {"et", "0,1,3,5"},
+      {"ft", features_str},
+      {"md", AIRPLAY_METADATA_TYPES},
+      {"pk", s_pk_str},
+      {"sf", access_flags(hap_access_get())},
+      {"tp", "UDP"},
+      {"vn", "65537"},
+      {"vs", profile.srcvers},
+      {"vv", AIRPLAY_PROTOCOL_VERSION},
+  };
+  return mdns_service_txt_set("_raop", "_tcp", txt,
+                              sizeof(txt) / sizeof(txt[0]));
+}
+
+esp_err_t mdns_airplay_set_raop_classic(bool on) {
+  s_raop_classic = on;
+  esp_err_t err = publish_raop();
+  ESP_LOGW(TAG, "RAOP record %s -> %s", on ? "classic" : "AirPlay 2",
+           esp_err_to_name(err));
+  return err;
+}
+
+bool mdns_airplay_get_raop_classic(void) {
+  return s_raop_classic;
+}
+#endif
+
 static esp_err_t publish_profile(int mode) {
   airplay_profile_t profile;
   if (airplay_profile_build(mode, AIRPLAY_STOCK_FEATURES, &profile)) {
@@ -135,14 +203,12 @@ static esp_err_t publish_profile(int mode) {
   esp_err_t err =
       mdns_service_txt_item_set("_airplay", "_tcp", "features", features_str);
   if (err == ESP_OK) {
-    err = mdns_service_txt_item_set("_raop", "_tcp", "ft", features_str);
-  }
-  if (err == ESP_OK) {
     err = mdns_service_txt_item_set("_airplay", "_tcp", "srcvers",
                                     profile.srcvers);
   }
   if (err == ESP_OK) {
-    err = mdns_service_txt_item_set("_raop", "_tcp", "vs", profile.srcvers);
+    s_probe_mode = mode; // publish_raop() reads the profile
+    err = publish_raop();
   }
   if (err == ESP_OK) {
     if (fex_len > 0) {
@@ -191,8 +257,7 @@ esp_err_t mdns_airplay_set_home_ident(int on) {
                                     mdns_airplay_pairing_id());
   }
   if (err == ESP_OK) {
-    err =
-        mdns_service_txt_item_set("_raop", "_tcp", "am", mdns_airplay_model());
+    err = publish_raop();
   }
   ESP_LOGW(TAG, "home identity %d: model=%s pi=%s -> %s", on,
            mdns_airplay_model(), mdns_airplay_pairing_id(),
@@ -224,6 +289,9 @@ void mdns_airplay_init(void) {
   const uint8_t *pk = hap_get_public_key();
   for (int i = 0; i < 32; i++) {
     snprintf(pk_str + (size_t)i * 2, 3, "%02x", pk[i]);
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+    snprintf(s_pk_str + (size_t)i * 2, 3, "%02x", pk[i]);
+#endif
   }
 
   // Format features as "hi,lo" hex string
