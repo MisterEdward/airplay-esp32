@@ -5,6 +5,8 @@
 #include "esp_timer.h"
 #include "ptp_clock.h"
 #include <limits.h>
+#include <stdio.h>
+#include <string.h>
 
 static const char *TAG = "audio_v2";
 
@@ -360,7 +362,8 @@ void audio_trace_render(const audio_engine_v2_t *engine, uint32_t epoch,
 }
 
 void audio_trace_handover(uint32_t epoch, int64_t local_ns, uint32_t played,
-                          uint32_t muted, int64_t error_us, bool reacquire) {
+                          uint32_t muted, int64_t error_us, const char *action,
+                          int residual_us) {
   portENTER_CRITICAL(&mux);
   if (epoch == trace.epoch) {
     event_t e = {.sid = trace.sid,
@@ -371,7 +374,8 @@ void audio_trace_handover(uint32_t epoch, int64_t local_ns, uint32_t played,
                  .err = error_us > INT_MAX   ? INT_MAX
                         : error_us < INT_MIN ? INT_MIN
                                              : (int)error_us,
-                 .domain = reacquire ? "reacquire" : "continuous"};
+                 .domain = action,
+                 .ms = residual_us};
     emit(e, HANDOVER);
   }
   portEXIT_CRITICAL(&mux);
@@ -390,13 +394,17 @@ void audio_trace_drain(void) {
     portEXIT_CRITICAL(&mux);
 
     switch (e.kind) {
-    case HANDOVER:
+    case HANDOVER: {
+      char detail[40] = "";
+      if (strcmp(e.domain, "blend") == 0)
+        snprintf(detail, sizeof(detail), " target_err_us=%+d", e.ms);
       ESP_LOGI(TAG,
                "handover: sid=%u epoch=%u at_ms=%u projected_frames=%d "
-               "muted_frames=%u cursor_err_us=%+d action=%s",
+               "muted_frames=%u cursor_err_us=%+d action=%s%s",
                (unsigned)e.sid, (unsigned)e.epoch, (unsigned)e.at, e.scheduled,
-               (unsigned)e.dropped, e.err, e.domain);
+               (unsigned)e.dropped, e.err, e.domain, detail);
       break;
+    }
     case ACQUIRE:
       ESP_LOGI(TAG,
                "acquire: sid=%u epoch=%u at_ms=%u rtp=%u err_us=%+d domain=%s "

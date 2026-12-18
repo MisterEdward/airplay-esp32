@@ -30,6 +30,24 @@
 static const char *TAG = "audio_recv";
 
 static audio_receiver_state_t receiver = {0};
+static bool blend_enabled;
+static uint32_t control_generation;
+
+void audio_receiver_set_blend(bool enabled) {
+  __atomic_store_n(&blend_enabled, enabled, __ATOMIC_RELEASE);
+}
+
+bool audio_receiver_get_blend(void) {
+  return __atomic_load_n(&blend_enabled, __ATOMIC_ACQUIRE);
+}
+
+static uint32_t control_version(void) {
+  return __atomic_load_n(&control_generation, __ATOMIC_ACQUIRE);
+}
+
+static void invalidate_overlap(void) {
+  __atomic_add_fetch(&control_generation, 1, __ATOMIC_ACQ_REL);
+}
 
 // Set when an AirPlay session holds the audio path. Reported on the edges only:
 // SETUP can restate the format mid-session, and the arbitration downstream ends
@@ -179,6 +197,7 @@ static esp_err_t audio_receiver_ensure_engine_v2(audio_stream_type_t type) {
 // anchor.  Advancing the epoch invalidates in-flight decode jobs and the whole
 // timeline in one step, so no stale PCM can reach the new segment.
 static void audio_receiver_reset_engine_v2(void) {
+  invalidate_overlap();
   if (!receiver.engine_v2_ready) {
     return;
   }
@@ -452,6 +471,7 @@ void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
 
 void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
                                     uint32_t rtp_time, bool resuming) {
+  invalidate_overlap();
   if (!receiver.stream) {
     return;
   }
@@ -676,6 +696,7 @@ void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
 // estimate assumes playback has run from the moment the anchor arrived, and
 // is only the fallback, for a pause that lands before playback started.
 static void snapshot_pause_position(void) {
+  invalidate_overlap();
   if (receiver.engine_v2_ready &&
       receiver.engine_v2.scheduler.state == AUDIO_SCHED_PLAYING) {
     receiver.paused_rtp = receiver.engine_v2.scheduler.cursor_rtp;
@@ -933,7 +954,7 @@ void audio_receiver_get_stats(audio_stats_t *stats) {
   memcpy(stats, &receiver.stats, sizeof(receiver.stats));
 }
 
-size_t audio_receiver_read(int16_t *buffer, size_t samples) {
+static size_t read_pcm(int16_t *buffer, size_t samples, int16_t *old) {
   if (!buffer || samples == 0) {
     return 0;
   }
@@ -946,6 +967,9 @@ size_t audio_receiver_read(int16_t *buffer, size_t samples) {
     uint32_t epoch = e->scheduler.epoch;
     uint64_t before = e->concealed_samples;
     bool locked, bridged;
+    audio_handover_t *h = &receiver.handover;
+    uint32_t projected = h->played;
+    uint32_t control = control_version();
     const int64_t local_ns =
         audio_output_get_next_playout_time_ns(esp_timer_get_time());
     const int64_t network_ns =
@@ -960,7 +984,8 @@ size_t audio_receiver_read(int16_t *buffer, size_t samples) {
     // and recycles the buffered audio, so after the re-lock it waited ~3.6 s
     // for new data. Hold if the old timeline is unavailable. Also protect
     // the floor if a dry ring entered recovery while running on holdover.
-    audio_handover_t *h = &receiver.handover;
+    if (bridged && !projected)
+      h->control = control;
     if (!locked && !bridged && receiver.engine_v2_anchor_uses_ptp &&
         (e->scheduler.state == AUDIO_SCHED_PLAYING || h->played)) {
       if (e->scheduler.state != AUDIO_SCHED_PLAYING) {
@@ -972,18 +997,50 @@ size_t audio_receiver_read(int16_t *buffer, size_t samples) {
                          receiver.seek_backlog_dropped, buffer, samples, 0);
       return samples;
     }
+    bool blend = false;
+    int residual_us = 0;
+    int64_t error_us = 0;
     if (locked && (h->played || h->muted)) {
-      int64_t error_us;
       bool reacquire = audio_handover_reacquire(
           h, &e->clock_map, e->scheduler.cursor_rtp, network_ns, &error_us);
-      audio_trace_handover(epoch, local_ns, h->played, h->muted, error_us,
-                           reacquire);
-      *h = (audio_handover_t){0};
-      if (reacquire && e->scheduler.state == AUDIO_SCHED_PLAYING) {
+      if (reacquire && old && audio_receiver_get_blend() &&
+          receiver.engine_v2_anchor_uses_ptp &&
+          receiver.stream == receiver.buffered_stream &&
+          !receiver.engine_v2_anchor_pending &&
+          !receiver.timing.deferred_flush_pending && e->playing &&
+          e->format.channels == 2 && e->scheduler.epoch == epoch) {
+        blend = audio_handover_prepare(h, control_version(), &e->scheduler,
+                                       &e->timeline, &e->clock_map, network_ns,
+                                       old, buffer, &residual_us);
+      }
+      if (!blend) {
+        audio_trace_handover(epoch, local_ns, h->played, h->muted, error_us,
+                             reacquire ? "reacquire" : "continuous", 0);
+        *h = (audio_handover_t){0};
+      }
+      if (!blend && reacquire && e->scheduler.state == AUDIO_SCHED_PLAYING) {
         audio_scheduler_request_reacquire(&e->scheduler);
       }
     }
     size_t n = audio_engine_v2_render(e, network_ns, domain, buffer, samples);
+    if (bridged && (e->concealed_samples != before ||
+                    e->scheduler.state != AUDIO_SCHED_PLAYING))
+      h->interrupted = true;
+    if (blend) {
+      // A seek or pause during either read revokes the outgoing prefix.
+      bool valid = control == control_version() &&
+                   e->scheduler.epoch == epoch && e->playing &&
+                   e->scheduler.state == AUDIO_SCHED_PLAYING &&
+                   e->concealed_samples == before && n == samples;
+      if (valid)
+        audio_scheduler_overlap(buffer, old, AUDIO_HANDOVER_OVERLAP);
+      else if (e->scheduler.epoch == epoch && e->playing &&
+               e->scheduler.state == AUDIO_SCHED_PLAYING)
+        audio_scheduler_request_reacquire(&e->scheduler);
+      audio_trace_handover(epoch, local_ns, h->played, h->muted, error_us,
+                           valid ? "blend" : "revoked", residual_us);
+      *h = (audio_handover_t){0};
+    }
     audio_trace_render(e, epoch, local_ns, network_ns,
                        receiver.engine_v2_anchor_uses_ptp, locked,
                        receiver.seek_backlog_dropped, buffer, n,
@@ -992,6 +1049,10 @@ size_t audio_receiver_read(int16_t *buffer, size_t samples) {
   }
 
   return 0;
+}
+
+size_t audio_receiver_read(int16_t *buffer, size_t samples) {
+  return read_pcm(buffer, samples, NULL);
 }
 
 bool audio_receiver_has_data(void) {
@@ -1067,6 +1128,7 @@ void audio_receiver_realtime_flush(bool until_valid, uint32_t until_rtp) {
 }
 
 void audio_receiver_set_deferred_flush(uint32_t flush_until_ts) {
+  invalidate_overlap();
   if (!receiver.stream) {
     return;
   }
@@ -1151,7 +1213,13 @@ size_t audio_receiver_read_ex(int16_t *buffer, size_t max_frames, bool *media) {
   if (want > max_frames) {
     want = max_frames;
   }
-  size_t frames = audio_receiver_read(buffer, want);
+  // I2S already reserves 1025 stereo frames. Other consumers with only
+  // one quantum keep the existing exact recovery path.
+  int16_t *old = want >= AUDIO_HANDOVER_OVERLAP &&
+                         max_frames - want >= AUDIO_HANDOVER_OVERLAP
+                     ? buffer + 2 * want
+                     : NULL;
+  size_t frames = read_pcm(buffer, want, old);
   if (media) {
     *media =
         frames > 0 && receiver.engine_v2.scheduler.state == AUDIO_SCHED_PLAYING;

@@ -151,6 +151,10 @@ bool audio_receiver_get_anchor_guard(void);
 bool audio_receiver_set_history(bool enabled);
 bool audio_receiver_get_history(void);
 
+// Volatile, off at boot. Only for a locked return from PTP holdover.
+void audio_receiver_set_blend(bool enabled);
+bool audio_receiver_get_blend(void);
+
 /**
  * Flush for a plain RTSP FLUSH.  On the realtime stream only audio from
  * before the flush point is stale, so packets arriving after it are kept
@@ -303,15 +307,15 @@ size_t audio_receiver_read_ex(int16_t *buffer, size_t max_frames, bool *media);
 
 /** Engine state for /api/status. */
 typedef struct {
-  const char *state;      // scheduler state name
-  const char *wait;       // why it is not playing
-  bool playing;           // sender says play
-  bool scheduled;         // scheduler is PLAYING
-  int32_t err_us;         // filtered playout error
-  int32_t raw_err_us;     // last raw playout error
-  int32_t drift_ppm;      // estimated crystal offset
-  uint32_t trims;         // drift servo trims this epoch
-  uint32_t steps;         // large errors made up in one step
+  const char *state;  // scheduler state name
+  const char *wait;   // why it is not playing
+  bool playing;       // sender says play
+  bool scheduled;     // scheduler is PLAYING
+  int32_t err_us;     // filtered playout error
+  int32_t raw_err_us; // last raw playout error
+  int32_t drift_ppm;  // estimated crystal offset
+  uint32_t trims;     // drift servo trims this epoch
+  uint32_t steps;     // large errors made up in one step
   uint32_t buffered_blocks;
   uint32_t conceal_events;
   uint32_t concealed_ms;

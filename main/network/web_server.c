@@ -1366,9 +1366,9 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
   if (parsed == ESP_OK) {
-    const char *names[] = {"guard", "seq",  "fade",    "history",
-                           "cut",   "ramp", "holdover"};
-    int switches[] = {-1, -1, -1, -1, -1, -1, -1};
+    const char *names[] = {"guard", "seq",  "fade",     "history",
+                           "cut",   "ramp", "holdover", "blend"};
+    int switches[] = {-1, -1, -1, -1, -1, -1, -1, -1};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
       esp_err_t found =
           httpd_query_key_value(query, names[i], value, sizeof(value));
@@ -1376,9 +1376,9 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
         continue;
       }
       if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
-        return httpd_resp_send_err(
-            req, HTTPD_400_BAD_REQUEST,
-            "guard, seq, fade, history, cut, ramp and holdover must be 0 or 1");
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "guard, seq, fade, history, cut, ramp, "
+                                   "holdover and blend must be 0 or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1404,6 +1404,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     if (switches[6] >= 0) {
       ptp_clock_set_holdover(switches[6]);
     }
+    if (switches[7] >= 0)
+      audio_receiver_set_blend(switches[7]);
     if (httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
       audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
     }
@@ -1447,7 +1449,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
   char body[256];
   snprintf(body, sizeof(body),
            "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s,"
-           "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,"
+           "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,\"blend\":%s,"
            "\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s,\"home\":%d}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
@@ -1457,6 +1459,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            audio_output_get_cut() ? "true" : "false",
            audio_output_get_ramp() ? "true" : "false",
            ptp_clock_get_holdover() ? "true" : "false",
+           audio_receiver_get_blend() ? "true" : "false",
            mdns_airplay_probe_mode(), (unsigned)mdc_apap_get_local_lead_ms(),
            (unsigned)audio_engine_v2_get_preroll_ms(),
            rtsp_mdc_get_verbose() ? "true" : "false",

@@ -434,10 +434,7 @@ void audio_scheduler_set_paused(audio_scheduler_t *scheduler, bool paused) {
 
 /* Leave PLAYING and pick the next usable island from wanted_rtp, as after
  * an empty timeline: resets the error filters and any step in progress. */
-void audio_scheduler_enter_recovering(audio_scheduler_t *scheduler) {
-  scheduler->state = AUDIO_SCHED_RECOVERING;
-  scheduler->wait_reason = AUDIO_SCHED_WAIT_FALLBACK_DATA;
-  scheduler->preroll_started_us = esp_timer_get_time();
+static void reset_tracking(audio_scheduler_t *scheduler) {
   scheduler->error_filter_valid = false;
   scheduler->raw_playout_error_samples = 0;
   scheduler->playout_error_samples = 0;
@@ -448,6 +445,33 @@ void audio_scheduler_enter_recovering(audio_scheduler_t *scheduler) {
   scheduler->drift_servo_phase = 0;
   scheduler->drift_servo_warmup = 0;
   step_reset(scheduler);
+}
+
+void audio_scheduler_realign(audio_scheduler_t *scheduler, uint32_t target) {
+  scheduler->cursor_rtp = target;
+  reset_tracking(scheduler);
+}
+
+// Both signals run at native speed. Complementary weights keep identical
+// PCM at unity and cannot clip, even for correlated full-scale stereo.
+// trim_progress has flat ends and zero slope and curvature at both joins.
+void audio_scheduler_overlap(int16_t *pcm, const int16_t *old, size_t frames) {
+  for (size_t i = 0; i < frames; ++i) {
+    int32_t w = trim_progress(i, frames);
+    if (w > 65536)
+      w = 65536;
+    for (size_t c = 2 * i; c < 2 * i + 2; ++c) {
+      int32_t sum = old[c] * (65536 - w) + pcm[c] * w;
+      pcm[c] = (int16_t)((sum + 32768) >> 16);
+    }
+  }
+}
+
+void audio_scheduler_enter_recovering(audio_scheduler_t *scheduler) {
+  scheduler->state = AUDIO_SCHED_RECOVERING;
+  scheduler->wait_reason = AUDIO_SCHED_WAIT_FALLBACK_DATA;
+  scheduler->preroll_started_us = esp_timer_get_time();
+  reset_tracking(scheduler);
   scheduler->silent_render_calls++;
 }
 

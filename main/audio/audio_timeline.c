@@ -1011,3 +1011,58 @@ bool audio_timeline_get_diag(audio_timeline_t *t, uint32_t epoch,
   portEXIT_CRITICAL(&t->lock);
   return true;
 }
+
+bool audio_timeline_prepare_overlap(audio_timeline_t *t, uint32_t epoch,
+                                    uint32_t cursor, uint32_t target,
+                                    uint32_t preroll, int16_t *old,
+                                    int16_t *scratch, uint32_t frames) {
+  const int32_t shift = rtp_diff(target, cursor);
+  const uint32_t ahead = shift > 0 ? (uint32_t)shift : 0;
+  const uint32_t behind = shift < 0 ? cursor - target : 0;
+  uint32_t start;
+  if (!old || !scratch || !frames || frames > preroll ||
+      ahead > AUDIO_HISTORY_FRAMES || behind > AUDIO_HISTORY_FRAMES ||
+      !audio_timeline_find_contiguous_from(t, epoch, cursor, preroll + ahead, 0,
+                                           &start) ||
+      start != cursor)
+    return false;
+
+  audio_history_t *h = &t->history;
+  portENTER_CRITICAL(&t->lock);
+  const uint32_t generation = h->generation;
+  bool ready = t->base_valid && t->base_epoch == epoch && h->pcm &&
+               t->frame_samples == AUDIO_TIMELINE_FRAME_SAMPLES &&
+               !h->replay_frames && h->frames && h->frames >= behind &&
+               h->end_rtp == cursor;
+  portEXIT_CRITICAL(&t->lock);
+  if (!ready)
+    return false;
+
+  // Read once through the later of the two start positions and the end
+  // of the overlap. This pins and retires slots normally, even across a
+  // block edge. The incoming read can now start in retained PCM on either
+  // sign of the correction. Never synthesize a missing frame.
+  const uint32_t total = ahead > frames ? ahead : frames;
+  uint32_t read = 0;
+  while (read < total) {
+    uint32_t n = total - read > frames ? frames : total - read;
+    size_t lost;
+    if (audio_timeline_read(t, epoch, cursor + read, read ? scratch : old, n, 2,
+                            false, &lost) != n ||
+        lost)
+      return false;
+    read += n;
+  }
+
+  portENTER_CRITICAL(&t->lock);
+  const uint32_t replay = h->end_rtp - target;
+  ready = t->base_valid && t->base_epoch == epoch &&
+          generation == h->generation && !h->replay_frames &&
+          h->end_rtp == cursor + read && replay <= h->frames;
+  if (ready) {
+    h->replay_frames = replay;
+    h->count_replay = false; // Independent of pause/resume statistics.
+  }
+  portEXIT_CRITICAL(&t->lock);
+  return ready;
+}

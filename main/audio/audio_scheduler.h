@@ -80,6 +80,10 @@ typedef struct {
 
 void audio_scheduler_init(audio_scheduler_t *scheduler,
                           uint32_t preroll_samples, int64_t fallback_after_us);
+// Rebase an already playing cursor after a verified PTP handover.
+void audio_scheduler_realign(audio_scheduler_t *scheduler, uint32_t target);
+void audio_scheduler_overlap(int16_t *pcm, const int16_t *old, size_t frames);
+
 void audio_scheduler_begin_epoch(audio_scheduler_t *scheduler, uint32_t epoch,
                                  int64_t now_us);
 void audio_scheduler_set_paused(audio_scheduler_t *scheduler, bool paused);

@@ -149,11 +149,18 @@ void audio_timeline_signal_space(audio_timeline_t *timeline);
  * everything held is dropped. */
 bool audio_timeline_set_frame_samples(audio_timeline_t *timeline,
                                       uint32_t frame_samples);
+// Single stereo consumer. Save the outgoing prefix and position the
+// existing history reader at target. Both buffers hold frames stereo pairs.
+bool audio_timeline_prepare_overlap(audio_timeline_t *t, uint32_t epoch,
+                                    uint32_t cursor, uint32_t target,
+                                    uint32_t preroll, int16_t *old,
+                                    int16_t *scratch, uint32_t frames);
+
 size_t audio_timeline_count(audio_timeline_t *timeline);
 
 // Storage must remain alive through all in-flight reads, even after disable.
 void audio_timeline_set_history(audio_timeline_t *timeline, int16_t *pcm);
-// Only an explicit pause and a matching same-epoch anchor can expose the past.
+// Resume uses a matching same-epoch pause snapshot, separate from overlap.
 bool audio_timeline_resume_history(audio_timeline_t *timeline, uint32_t epoch,
                                    uint32_t paused_rtp, uint32_t anchor_rtp,
                                    bool have_snapshot);
