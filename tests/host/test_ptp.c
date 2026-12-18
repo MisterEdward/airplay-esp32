@@ -98,6 +98,18 @@ static void test_fast_start(void) {
   assert(ptp_clock_playout(PHONE, true, &offset) == PTP_PROVISIONAL);
   fake_now_us += 600000; // stale
   assert(ptp_clock_start_playout(PHONE, &offset) == PTP_UNAVAILABLE);
+  // The first sample after a reset 35 ms off: the latest three decide.
+  reset();
+  memset(ptp.announced, 0, sizeof(ptp.announced));
+  ptp.tracked_clock_id = PHONE;
+  announce(PHONE, PHONE);
+  feed(1, phone_off - 35000000LL, tight);
+  feed(2, phone_off, tight);
+  assert(ptp_clock_start_playout(PHONE, &offset) == PTP_UNAVAILABLE);
+  feed(1, phone_off, tight);
+  assert(!ptp.locked);
+  assert(ptp_clock_start_playout(PHONE, &offset) == PTP_PROVISIONAL);
+  assert(llabs(offset - (phone_off - 2000000LL)) < 10000000LL);
   // Samples that disagree by 15 ms are not trusted before the lock.
   reset();
   memset(ptp.announced, 0, sizeof(ptp.announced));

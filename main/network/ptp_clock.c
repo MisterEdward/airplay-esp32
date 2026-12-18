@@ -88,8 +88,10 @@ static const char *TAG = "ptp_clock";
 // local projection must expire even if the new GM never sends a Sync.
 #define HOLDOVER_FRESH_MS 375
 #define HOLDOVER_LIMIT_MS 1250
-// A start may use the new grandmaster before the full lock once this many
-// accepted samples agree within this spread and the last one is recent.
+// A start may use the new grandmaster before the full lock once the last
+// this many accepted samples agree within this spread, the filter has come
+// to them and the last one is recent. Only the latest ones count: the first
+// sample after a reset is often tens of ms off (ptp_jump right after).
 // The full lock then corrects the cursor (continue, crossfade or
 // re-acquire), as after a holdover.
 #define PROVISIONAL_SAMPLES   3
@@ -191,7 +193,7 @@ static struct {
   int64_t relate_from_offset_ns;
   uint32_t holdover_sample_ms;
   uint32_t prov_samples; // accepted samples since the filter was reset
-  int64_t prov_min_ns, prov_max_ns;
+  int64_t prov_window[PROVISIONAL_SAMPLES]; // the latest ones, circular
 } ptp = {0};
 
 static uint64_t parse_ptp_clock_id(const uint8_t *data);
@@ -454,10 +456,7 @@ static void update_offset(int64_t new_offset_ns) {
   }
 
   portENTER_CRITICAL(&playout_mux);
-  if (ptp.prov_samples == 0 || new_offset_ns < ptp.prov_min_ns)
-    ptp.prov_min_ns = new_offset_ns;
-  if (ptp.prov_samples == 0 || new_offset_ns > ptp.prov_max_ns)
-    ptp.prov_max_ns = new_offset_ns;
+  ptp.prov_window[ptp.prov_samples % PROVISIONAL_SAMPLES] = new_offset_ns;
   ptp.prov_samples++;
   portEXIT_CRITICAL(&playout_mux);
   ptp.previous_offset = smoothed_offset;
@@ -1008,9 +1007,18 @@ int64_t ptp_clock_get_offset_for_ns(uint64_t timeline_id) {
 }
 
 static bool provisional_at(uint32_t now_ms) {
-  return fast_start_enabled && ptp.prov_samples >= PROVISIONAL_SAMPLES &&
-         ptp.prov_max_ns - ptp.prov_min_ns <= PROVISIONAL_SPREAD_NS &&
-         ptp.last_sync_ms && now_ms - ptp.last_sync_ms <= PROVISIONAL_AGE_MS;
+  if (!fast_start_enabled || ptp.prov_samples < PROVISIONAL_SAMPLES ||
+      !ptp.last_sync_ms || now_ms - ptp.last_sync_ms > PROVISIONAL_AGE_MS) {
+    return false;
+  }
+  int64_t lo = ptp.prov_window[0], hi = lo;
+  for (int i = 1; i < PROVISIONAL_SAMPLES; i++) {
+    lo = ptp.prov_window[i] < lo ? ptp.prov_window[i] : lo;
+    hi = ptp.prov_window[i] > hi ? ptp.prov_window[i] : hi;
+  }
+  return hi - lo <= PROVISIONAL_SPREAD_NS &&
+         ptp.filtered_offset_ns >= lo - PROVISIONAL_SPREAD_NS &&
+         ptp.filtered_offset_ns <= hi + PROVISIONAL_SPREAD_NS;
 }
 
 // Locked, else holdover on the grandmaster just left, else a provisional
