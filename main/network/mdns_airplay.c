@@ -112,11 +112,21 @@ int mdns_airplay_probe_mode(void) {
   return s_probe_mode;
 }
 
+// ftor=<hex> (volatile): extra feature bits ORed into every advertised
+// features value (TXT features/ft, /info). For the Windows experiment: bit
+// 23 (RSA authentication) so a legacy-only sender picks RSA, not FairPlay.
+static volatile uint64_t s_feature_or;
+
 void mdns_airplay_get_profile(airplay_profile_t *profile) {
   if (airplay_profile_build(s_probe_mode, AIRPLAY_STOCK_FEATURES, profile)) {
     airplay_profile_build(AIRPLAY_PROFILE_STOCK, AIRPLAY_STOCK_FEATURES,
                           profile);
   }
+  profile->features |= s_feature_or;
+}
+
+uint64_t mdns_airplay_get_feature_or(void) {
+  return s_feature_or;
 }
 
 const char *mdns_airplay_source_version(void) {
@@ -278,6 +288,7 @@ static esp_err_t publish_profile(int mode) {
   if (airplay_profile_build(mode, AIRPLAY_STOCK_FEATURES, &profile)) {
     return ESP_ERR_INVALID_ARG;
   }
+  profile.features |= s_feature_or;
   char features_str[32];
   char fex[32];
   airplay_profile_features_str(profile.features, features_str,
@@ -305,6 +316,11 @@ static esp_err_t publish_profile(int mode) {
            features_str, fex_len ? fex : "-", profile.srcvers,
            esp_err_to_name(err));
   return err;
+}
+
+esp_err_t mdns_airplay_set_feature_or(uint64_t bits) {
+  s_feature_or = bits;
+  return mdns_airplay_set_probe(s_probe_mode);
 }
 
 esp_err_t mdns_airplay_set_probe(int mode) {

@@ -1430,6 +1430,14 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       ESP_LOGW(TAG, "_airplay._tcp withdrawn until restart: %s",
                esp_err_to_name(err));
     }
+    if (httpd_query_key_value(query, "ftor", value, sizeof(value)) == ESP_OK) {
+      uint64_t bits = strtoull(value, NULL, 16);
+      if (mdns_airplay_set_feature_or(bits) != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "features not published");
+      }
+      ESP_LOGW(TAG, "feature OR mask 0x%llx", (unsigned long long)bits);
+    }
     if (httpd_query_key_value(query, "raophost", value, sizeof(value)) ==
         ESP_OK) {
       if (strcmp(value, "0") && strcmp(value, "1")) {

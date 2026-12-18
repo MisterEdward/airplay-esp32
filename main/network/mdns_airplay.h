@@ -24,6 +24,10 @@ void mdns_airplay_init(void);
  * sanitized tree of every binary-plist request body.
  */
 esp_err_t mdns_airplay_set_probe(int mode);
+/* ftor=<hex>: extra feature bits ORed into the advertised features
+ * (experiment, volatile). */
+esp_err_t mdns_airplay_set_feature_or(uint64_t bits);
+uint64_t mdns_airplay_get_feature_or(void);
 
 /* Advertised model and pairing identity (TXT, /info).  0: HomePod mini
  * model and a zero pi (the Home app hides it).  1: model Fable1,1 and a pi
