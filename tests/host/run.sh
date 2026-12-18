@@ -107,3 +107,19 @@ if [ -f "$MBEDTLS/library/bignum.c" ]; then
 else
   echo "test_srp: skipped (no mbedtls at $MBEDTLS)"
 fi
+# Use the host libsodium, never the SRP test stub. The unchanged legacy raw
+# routines in the same translation unit link against the IDF AES source.
+if pkg-config --exists libsodium && [ -f "$MBEDTLS/library/aes.c" ]; then
+  for f in aes aesce aesni; do
+    $CC -std=c11 -O2 -I "$MBEDTLS/include" -I "$MBEDTLS/library" \
+      -c "$MBEDTLS/library/$f.c" -o "$out/legacy_$f.o"
+  done
+  $CC $FLAGS -Wno-unused-parameter $(pkg-config --cflags libsodium) \
+    -I main/hap -I "$MBEDTLS/include" -idirafter tests/host/fakes_srp \
+    tests/host/test_pair_verify.c main/hap/hap_crypto.c main/hap/hap_pair_verify.c \
+    main/hap/hap_pairings.c main/hap/tlv8.c "$out"/legacy_*.o "$out/mbed_platform_util.o" \
+    "$out/mbed_constant_time.o" $(pkg-config --libs libsodium) -o "$out/test_verify"
+  "$out/test_verify"
+else
+  echo "test_verify: skipped (needs host libsodium via pkg-config and IDF mbedtls)"
+fi

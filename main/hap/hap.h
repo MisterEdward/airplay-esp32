@@ -47,6 +47,7 @@ typedef struct {
 
   // Session state
   int pair_verify_state;
+  bool verify_tlv_pending;
   int pair_setup_state;
   bool pair_setup_transient;
   bool session_established;
@@ -79,6 +80,7 @@ void hap_session_free(hap_session_t *session);
 /**
  * Handle pair-verify M1 message from client
  * @param session HAP session
+ * @param device_id Pairing identifier returned by /configure
  * @param input Input TLV data from client
  * @param input_len Length of input
  * @param output Output buffer for M2 response
@@ -86,9 +88,10 @@ void hap_session_free(hap_session_t *session);
  * @param output_len Actual length of output
  * @return ESP_OK on success
  */
-esp_err_t hap_pair_verify_m1(hap_session_t *session, const uint8_t *input,
-                             size_t input_len, uint8_t *output,
-                             size_t output_capacity, size_t *output_len);
+esp_err_t hap_pair_verify_m1(hap_session_t *session, const char *device_id,
+                             const uint8_t *input, size_t input_len,
+                             uint8_t *output, size_t output_capacity,
+                             size_t *output_len);
 
 /**
  * Handle pair-verify M3 message from client

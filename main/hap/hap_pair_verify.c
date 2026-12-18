@@ -5,15 +5,21 @@
 #include "tlv8.h"
 
 #include "esp_log.h"
-#include "esp_mac.h"
+#include "hap_pairings.h"
 #include "mbedtls/aes.h"
 #include "sodium.h"
 
 static const char *TAG = "hap_verify";
 
-esp_err_t hap_pair_verify_m1(hap_session_t *session, const uint8_t *input,
-                             size_t input_len, uint8_t *output,
-                             size_t output_capacity, size_t *output_len) {
+esp_err_t hap_pair_verify_m1(hap_session_t *session, const char *device_id,
+                             const uint8_t *input, size_t input_len,
+                             uint8_t *output, size_t output_capacity,
+                             size_t *output_len) {
+  *output_len = 0;
+  if (!device_id || !*device_id || strlen(device_id) > HAP_PAIRING_ID_MAX ||
+      session->session_established || session->pair_verify_state ||
+      session->pair_setup_state || !tlv8_valid_single(input, input_len))
+    return ESP_ERR_INVALID_STATE;
   size_t state_len = 0;
   const uint8_t *state =
       tlv8_find(input, input_len, TLV_TYPE_STATE, &state_len);
@@ -38,12 +44,8 @@ esp_err_t hap_pair_verify_m1(hap_session_t *session, const uint8_t *input,
     return ESP_FAIL;
   }
 
-  uint8_t mac[6];
-  esp_read_mac(mac, ESP_MAC_WIFI_STA);
-  char device_id[18];
-  snprintf(device_id, sizeof(device_id), "%02X:%02X:%02X:%02X:%02X:%02X",
-           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-  size_t device_id_len = 17;
+  // Home knows the accessory by the same pi as /configure and /info.
+  size_t device_id_len = strlen(device_id);
 
   uint8_t accessory_info[128];
   size_t accessory_info_len = 0;
@@ -82,71 +84,88 @@ esp_err_t hap_pair_verify_m1(hap_session_t *session, const uint8_t *input,
 
   tlv8_encoder_t enc;
   tlv8_encoder_init(&enc, output, output_capacity);
-  tlv8_encode_byte(&enc, TLV_TYPE_STATE, PAIR_VERIFY_STATE_M2);
-  tlv8_encode(&enc, TLV_TYPE_PUBLIC_KEY, session->session_public_key,
-              HAP_X25519_KEY_SIZE);
-  tlv8_encode(&enc, TLV_TYPE_ENCRYPTED_DATA, encrypted, (size_t)encrypted_len);
+  bool ok = tlv8_encode_byte(&enc, TLV_TYPE_STATE, PAIR_VERIFY_STATE_M2) &&
+            tlv8_encode(&enc, TLV_TYPE_PUBLIC_KEY, session->session_public_key,
+                        HAP_X25519_KEY_SIZE) &&
+            tlv8_encode(&enc, TLV_TYPE_ENCRYPTED_DATA, encrypted,
+                        (size_t)encrypted_len);
+  if (ok) {
+    *output_len = tlv8_encoder_size(&enc);
+    session->pair_verify_state = PAIR_VERIFY_STATE_M2;
+    session->verify_tlv_pending = true;
+    memcpy(session->encrypt_key, session_key, sizeof(session_key));
+  }
+  sodium_memzero(session_key, sizeof(session_key));
+  return ok ? ESP_OK : ESP_ERR_NO_MEM;
+}
 
-  *output_len = tlv8_encoder_size(&enc);
-  session->pair_verify_state = PAIR_VERIFY_STATE_M2;
-
-  memcpy(session->encrypt_key, session_key, sizeof(session_key));
-
-  return ESP_OK;
+static bool check_controller(const hap_session_t *s, const uint8_t *plain,
+                             size_t n) {
+  size_t id_len, sig_len;
+  if (!tlv8_valid_single(plain, n))
+    return false;
+  const uint8_t *id = tlv8_find(plain, n, TLV_TYPE_IDENTIFIER, &id_len);
+  const uint8_t *sig = tlv8_find(plain, n, TLV_TYPE_SIGNATURE, &sig_len);
+  uint8_t pk[crypto_sign_PUBLICKEYBYTES];
+  if (!sig || sig_len != crypto_sign_BYTES ||
+      !hap_pairings_lookup(id, id_len, pk))
+    return false;
+  uint8_t transcript[2 * HAP_X25519_KEY_SIZE + HAP_PAIRING_ID_MAX];
+  memcpy(transcript, s->client_public_key, 32);
+  memcpy(transcript + 32, id, id_len);
+  memcpy(transcript + 32 + id_len, s->session_public_key, 32);
+  return crypto_sign_verify_detached(sig, transcript, 64 + id_len, pk) == 0;
 }
 
 esp_err_t hap_pair_verify_m3(hap_session_t *session, const uint8_t *input,
                              size_t input_len, uint8_t *output,
                              size_t output_capacity, size_t *output_len) {
-  size_t state_len = 0;
+  *output_len = 0;
+  if (session->session_established || output_capacity < 6)
+    return ESP_ERR_INVALID_STATE;
+  bool pending = session->verify_tlv_pending &&
+                 session->pair_verify_state == PAIR_VERIFY_STATE_M2;
+  session->verify_tlv_pending = false;
+  size_t state_len, encrypted_len;
   const uint8_t *state =
       tlv8_find(input, input_len, TLV_TYPE_STATE, &state_len);
-  if (!state || state_len != 1 || state[0] != PAIR_VERIFY_STATE_M3) {
-    ESP_LOGE(TAG, "Invalid M3 state");
-    return ESP_ERR_INVALID_ARG;
-  }
-
-  uint8_t encrypted[512];
-  size_t encrypted_len = 0;
-  if (!tlv8_decode_concat(input, input_len, TLV_TYPE_ENCRYPTED_DATA, encrypted,
-                          sizeof(encrypted), &encrypted_len)) {
-    ESP_LOGE(TAG, "Missing M3 encrypted data");
-    return ESP_ERR_INVALID_ARG;
-  }
-
-  uint8_t nonce[12] = {0, 0, 0, 0, 'P', 'V', '-', 'M', 's', 'g', '0', '3'};
-  uint8_t decrypted[512];
-  unsigned long long decrypted_len = 0;
-
-  if (crypto_aead_chacha20poly1305_ietf_decrypt(
-          decrypted, &decrypted_len, NULL, encrypted, encrypted_len, NULL, 0,
-          nonce, session->encrypt_key) != 0) {
-    ESP_LOGE(TAG, "M3 decryption failed");
-    tlv8_encoder_t enc;
-    tlv8_encoder_init(&enc, output, output_capacity);
-    tlv8_encode_byte(&enc, TLV_TYPE_STATE, PAIR_VERIFY_STATE_M4);
-    tlv8_encode_byte(&enc, TLV_TYPE_ERROR, TLV_ERROR_AUTHENTICATION);
-    *output_len = tlv8_encoder_size(&enc);
-    return ESP_ERR_INVALID_STATE;
-  }
-
-  hap_hkdf_sha512((uint8_t *)"Control-Salt", 12, session->shared_secret,
-                  HAP_X25519_KEY_SIZE, (uint8_t *)"Control-Read-Encryption-Key",
-                  27, session->encrypt_key, 32);
-
-  hap_hkdf_sha512((uint8_t *)"Control-Salt", 12, session->shared_secret,
-                  HAP_X25519_KEY_SIZE,
-                  (uint8_t *)"Control-Write-Encryption-Key", 28,
-                  session->decrypt_key, 32);
+  const uint8_t *encrypted =
+      tlv8_find(input, input_len, TLV_TYPE_ENCRYPTED_DATA, &encrypted_len);
+  // Identifier (up to 64 B), signature and tag fit in a single TLV.
+  uint8_t plaintext[255];
+  unsigned long long len = 0;
+  static const uint8_t nonce[12] = {0,   0,   0,   0,   'P', 'V',
+                                    '-', 'M', 's', 'g', '0', '3'};
+  bool valid = pending && tlv8_valid_single(input, input_len) && state &&
+               state_len == 1 && state[0] == PAIR_VERIFY_STATE_M3 &&
+               encrypted &&
+               crypto_aead_chacha20poly1305_ietf_decrypt(
+                   plaintext, &len, NULL, encrypted, encrypted_len, NULL, 0,
+                   nonce, session->encrypt_key) == 0 &&
+               check_controller(session, plaintext, (size_t)len);
+  sodium_memzero(plaintext, sizeof(plaintext));
 
   tlv8_encoder_t enc;
   tlv8_encoder_init(&enc, output, output_capacity);
   tlv8_encode_byte(&enc, TLV_TYPE_STATE, PAIR_VERIFY_STATE_M4);
-
-  *output_len = tlv8_encoder_size(&enc);
   session->pair_verify_state = PAIR_VERIFY_STATE_M4;
+  if (!valid) {
+    sodium_memzero(session->encrypt_key, sizeof(session->encrypt_key));
+    sodium_memzero(session->shared_secret, sizeof(session->shared_secret));
+    tlv8_encode_byte(&enc, TLV_TYPE_ERROR, TLV_ERROR_AUTHENTICATION);
+    *output_len = tlv8_encoder_size(&enc);
+    return ESP_ERR_INVALID_STATE;
+  }
+  hap_hkdf_sha512((uint8_t *)"Control-Salt", 12, session->shared_secret,
+                  HAP_X25519_KEY_SIZE, (uint8_t *)"Control-Read-Encryption-Key",
+                  27, session->encrypt_key, 32);
+  hap_hkdf_sha512((uint8_t *)"Control-Salt", 12, session->shared_secret,
+                  HAP_X25519_KEY_SIZE,
+                  (uint8_t *)"Control-Write-Encryption-Key", 28,
+                  session->decrypt_key, 32);
+  session->encrypt_nonce = session->decrypt_nonce = 0;
   session->session_established = true;
-
+  *output_len = tlv8_encoder_size(&enc);
   return ESP_OK;
 }
 

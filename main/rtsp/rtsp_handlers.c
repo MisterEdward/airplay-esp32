@@ -877,11 +877,26 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
 static void handle_post(int socket, rtsp_conn_t *conn,
                         const rtsp_request_t *req, const uint8_t *raw,
                         size_t raw_len) {
-  (void)raw;
-  (void)raw_len;
-
   const uint8_t *body = req->body;
   size_t body_len = req->body_len;
+
+  bool verify = strstr(req->path, "/pair-verify") != NULL;
+  if (verify || strstr(req->path, "/pair-setup")) {
+    const char *hkp = parse_raw_header(raw, raw_len, "X-Apple-HKP:");
+    int type = hkp ? atoi(hkp) : -1;
+    size_t n;
+    const uint8_t *state = tlv8_find(body, body_len, TLV_TYPE_STATE, &n);
+    ESP_LOGI(TAG, "sid=%" PRIu32 " %s HKP=%d M%d", conn->sid,
+             verify ? "verify" : "setup", type, state && n == 1 ? state[0] : 0);
+    // A sender may abandon M2 and retry or fall back on the same socket.
+    // A new TLV handshake must never reuse the previous ephemeral key.
+    if (state && n == 1 && state[0] == 1 && conn->hap_session &&
+        !conn->encrypted_mode &&
+        (verify || conn->hap_session->pair_verify_state)) {
+      hap_session_free(conn->hap_session);
+      conn->hap_session = NULL;
+    }
+  }
 
   if (strstr(req->path, "/pair-setup")) {
     conn->protocol_version = 2;
@@ -951,7 +966,12 @@ static void handle_post(int socket, rtsp_conn_t *conn,
 
     free(response);
 
-  } else if (strstr(req->path, "/pair-verify")) {
+  } else if (verify) {
+    if (conn->encrypted_mode) {
+      rtsp_send_response(socket, conn, 400, "Bad Request", req->cseq, NULL,
+                         NULL, 0);
+      return;
+    }
     conn->protocol_version = 2;
     if (!conn->hap_session) {
       conn->hap_session = hap_session_create();
@@ -971,6 +991,7 @@ static void handle_post(int socket, rtsp_conn_t *conn,
 
     size_t response_len = 0;
     esp_err_t err = ESP_FAIL;
+    bool enable_control = false;
     int64_t pv_t0 = esp_timer_get_time();
 
     if (body && body_len > 0) {
@@ -980,19 +1001,16 @@ static void handle_post(int socket, rtsp_conn_t *conn,
 
       if (state && state_len == 1) {
         if (state[0] == 0x01) {
-          err = hap_pair_verify_m1(conn->hap_session, body, body_len, response,
-                                   1024, &response_len);
+          err =
+              hap_pair_verify_m1(conn->hap_session, mdns_airplay_pairing_id(),
+                                 body, body_len, response, 1024, &response_len);
         } else if (state[0] == 0x03) {
           err = hap_pair_verify_m3(conn->hap_session, body, body_len, response,
                                    1024, &response_len);
-          // TLV8 pair-verify M3 establishes RTSP channel encryption
-          if (err == ESP_OK &&
-              conn->hap_session->pair_verify_state == PAIR_VERIFY_STATE_M4) {
-            conn->encrypted_mode = true;
-            ESP_LOGI(TAG, "RTSP encryption enabled (TLV8 pair-verify)");
-          }
+          enable_control =
+              err == ESP_OK && conn->hap_session->session_established;
         }
-      } else {
+      } else if (!conn->hap_session->verify_tlv_pending) {
         // Raw format - used for audio encryption keys, not RTSP encryption
         if (conn->hap_session->pair_verify_state == 0) {
           err = hap_pair_verify_m1_raw(conn->hap_session, body, body_len,
@@ -1012,15 +1030,24 @@ static void handle_post(int socket, rtsp_conn_t *conn,
              conn->sid, conn->hap_session->pair_verify_state, err == ESP_OK,
              (long long)(esp_timer_get_time() - pv_t0));
 
-    if (err == ESP_OK && response_len > 0) {
-      rtsp_send_response(socket, conn, 200, "OK", req->cseq,
-                         "Content-Type: application/octet-stream\r\n",
-                         (const char *)response, response_len);
-    } else {
-      ESP_LOGE(TAG, "Pair-verify failed, err=%d", err);
-      rtsp_send_response(socket, conn, 200, "OK", req->cseq,
-                         "Content-Type: application/octet-stream\r\n",
-                         "\x06\x01\x04\x07\x01\x02", 6);
+    if (!response_len) {
+      static const uint8_t failed[] = {
+          TLV_TYPE_STATE, 1, PAIR_VERIFY_STATE_M4,
+          TLV_TYPE_ERROR, 1, TLV_ERROR_AUTHENTICATION};
+      memcpy(response, failed, sizeof(failed));
+      response_len = sizeof(failed);
+    }
+    // M4 itself is clear. The first encrypted reply uses counter zero.
+    int sent = rtsp_send_response(socket, conn, 200, "OK", req->cseq,
+                                  "Content-Type: application/octet-stream\r\n",
+                                  (const char *)response, response_len);
+    if (enable_control && sent == 0) {
+      conn->encrypted_mode = true;
+      ESP_LOGI(TAG, "sid=%" PRIu32 " verified controller, encrypted RTSP",
+               conn->sid);
+    } else if (err != ESP_OK || sent < 0) {
+      hap_session_free(conn->hap_session);
+      conn->hap_session = NULL;
     }
 
     free(response);
@@ -1052,16 +1079,22 @@ static void handle_post(int socket, rtsp_conn_t *conn,
                          0);
       return;
     }
-    uint8_t reply[HAP_LIST_CAP];
+    uint8_t *reply = malloc(HAP_LIST_CAP);
+    if (!reply) {
+      rtsp_send_response(socket, conn, 500, "Internal Error", req->cseq, NULL,
+                         NULL, 0);
+      return;
+    }
     size_t n =
         strstr(req->path, "/pair-list")
-            ? hap_pairings_list(reply, sizeof(reply))
-            : hap_pairings_add_remove(body, body_len, reply, sizeof(reply));
+            ? hap_pairings_list(reply, HAP_LIST_CAP)
+            : hap_pairings_add_remove(body, body_len, reply, HAP_LIST_CAP);
     ESP_LOGW(TAG,
              "sid=%" PRIu32 " %s: %zu-byte request, %zu-byte reply, %zu "
              "pairing(s)",
              conn->sid, req->path, body_len, n, hap_pairings_count());
     if (n == 0) {
+      free(reply);
       rtsp_send_response(socket, conn, 451, "Unavailable", req->cseq, NULL,
                          NULL, 0);
       return;
@@ -1069,6 +1102,7 @@ static void handle_post(int socket, rtsp_conn_t *conn,
     rtsp_send_response(socket, conn, 200, "OK", req->cseq,
                        "Content-Type: application/octet-stream\r\n",
                        (const char *)reply, n);
+    free(reply);
 
   } else if (strstr(req->path, "/configure")) {
     char name[65];
