@@ -97,7 +97,8 @@ static const char *TAG = "ptp_clock";
 #define PROVISIONAL_SAMPLES   3
 #define PROVISIONAL_SPREAD_NS 10000000LL
 #define PROVISIONAL_AGE_MS    500
-static bool fast_start_enabled;
+// On: group starts heard together with the MacBook (18 Dec 2026).
+static bool fast_start_enabled = true;
 // On by default; seek_mode?holdover=0 restores the plain silent hold.
 static bool holdover_enabled = true;
 static portMUX_TYPE playout_mux = portMUX_INITIALIZER_UNLOCKED;

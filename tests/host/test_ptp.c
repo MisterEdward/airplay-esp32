@@ -83,6 +83,7 @@ static void test_fast_start(void) {
   memset(ptp.announced, 0, sizeof(ptp.announced));
   ptp.tracked_clock_id = PHONE;
   announce(PHONE, PHONE);
+  assert(ptp_clock_get_fast_start()); // on by default
   ptp_clock_set_fast_start(false);
   feed(2, phone_off, tight);
   assert(!ptp.locked);
@@ -144,7 +145,7 @@ static void test_fast_start(void) {
   assert(ptp_clock_start_playout(MAC, &offset) == PTP_LOCKED);
   assert(ptp_clock_start_playout(PHONE, &offset) == PTP_LOCKED);
   assert(llabs(offset - phone_locked) < 10000000LL);
-  ptp_clock_set_fast_start(false);
+  ptp_clock_set_fast_start(true);
   printf("fast start: provisional after 3 agreeing samples, holdover for "
          "the old timescale\n");
 }

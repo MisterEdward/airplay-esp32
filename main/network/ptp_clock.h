@@ -86,8 +86,9 @@ ptp_playout_t ptp_clock_playout(uint64_t timeline_id, bool continuing,
 ptp_playout_t ptp_clock_start_playout(uint64_t timeline_id, int64_t *offset_ns);
 void ptp_clock_set_holdover(bool enabled);
 bool ptp_clock_get_holdover(void);
-// Volatile: let an armed buffered start use holdover or a provisional
-// offset (3 samples within 10 ms) instead of waiting for the full lock.
+// Volatile, on at boot: let an armed buffered start use holdover or a
+// provisional offset (3 samples within 10 ms) instead of waiting for the full
+// lock.
 void ptp_clock_set_fast_start(bool enabled);
 bool ptp_clock_get_fast_start(void);
 
