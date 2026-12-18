@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "hap_pairings.h"
+#include "tlv8.h"
+
+static size_t request(uint8_t *buf, size_t cap, int method, const char *id,
+                      const uint8_t *pk) {
+  tlv8_encoder_t e;
+  tlv8_encoder_init(&e, buf, cap);
+  assert(tlv8_encode_byte(&e, TLV_TYPE_STATE, 1));
+  assert(tlv8_encode_byte(&e, TLV_TYPE_METHOD, (uint8_t)method));
+  assert(tlv8_encode(&e, TLV_TYPE_IDENTIFIER, (const uint8_t *)id, strlen(id)));
+  if (pk) {
+    assert(tlv8_encode(&e, TLV_TYPE_PUBLIC_KEY, pk, 32));
+    assert(tlv8_encode_byte(&e, 0x0B, 1));
+  }
+  return tlv8_encoder_size(&e);
+}
+
+int main(void) {
+  uint8_t req[256], out[1536], pk[32];
+  size_t n, len;
+  memset(pk, 0xAB, sizeof(pk));
+  hap_pairings_clear();
+  n = hap_pairings_list(out, sizeof(out));
+  assert(n == 3 && out[0] == TLV_TYPE_STATE && out[2] == 2);
+  // add two, re-add one (update), remove one
+  n = hap_pairings_add_remove(out, 0, out, sizeof(out));
+  assert(n == 0); // no identifier
+  len = request(req, sizeof(req), 3, "A1B2-controller", pk);
+  n = hap_pairings_add_remove(req, len, out, sizeof(out));
+  assert(n == 3 && out[2] == 2 && hap_pairings_count() == 1);
+  len = request(req, sizeof(req), 3, "second", pk);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+  assert(hap_pairings_count() == 2);
+  n = hap_pairings_list(out, sizeof(out));
+  // state + 2 x (id + pk + perm) + 1 separator
+  assert(n == 3 + (2 + 15 + 34 + 3) + 2 + (2 + 6 + 34 + 3));
+  size_t l;
+  const uint8_t *v = tlv8_find(out, n, 0xFF, &l);
+  assert(v && l == 0);
+  len = request(req, sizeof(req), 4, "A1B2-controller", NULL);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+  assert(hap_pairings_count() == 1);
+  // full table answers MaxPeers
+  for (int i = 0; i < HAP_PAIRINGS_MAX + 2; i++) {
+    char id[16];
+    snprintf(id, sizeof(id), "c%d", i);
+    len = request(req, sizeof(req), 3, id, pk);
+    n = hap_pairings_add_remove(req, len, out, sizeof(out));
+    assert(n == 3 || (n == 6 && out[3] == TLV_TYPE_ERROR &&
+                      out[5] == TLV_ERROR_MAX_PEERS));
+  }
+  assert(hap_pairings_count() == HAP_PAIRINGS_MAX);
+  assert(hap_pairings_list(out, sizeof(out)) > 0);
+  puts("HAP pairings passed");
+  return 0;
+}

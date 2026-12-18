@@ -48,6 +48,9 @@ $CC $FLAGS -I tests/host/fakes_ptp -I main/audio -I main/plist -I main/network \
 $CC $FLAGS -I main/rtsp -I main/plist tests/host/test_mdc_codec.c \
   main/rtsp/mdc_codec.c main/plist/bplist_dump.c -o "$out/test_mdc_codec"
 "$out/test_mdc_codec"
+$CC $FLAGS -I main/hap tests/host/test_pairings.c main/hap/hap_pairings.c \
+  main/hap/tlv8.c -o "$out/test_pairings"
+"$out/test_pairings"
 "$out/test_apap_probe"
 "$out/test_seek_gate"
 # Engine v2 event snapshots with a fake monotonic clock.

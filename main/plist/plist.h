@@ -297,6 +297,13 @@ size_t bplist_build_feedback_response(uint8_t *out, size_t capacity,
  * @param protocol_version AirPlay protocol version value ("vv")
  * @return Length of generated bplist, or 0 on error
  */
+/* POST /configure reply for the Home app (HomeKit access control). */
+size_t bplist_build_configure_response(uint8_t *out, size_t capacity,
+                                       const char *pairing_id,
+                                       const uint8_t *public_key,
+                                       size_t public_key_len,
+                                       const char *device_name);
+
 size_t bplist_build_info_response(
     uint8_t *out, size_t capacity, const char *device_id,
     const char *device_name, const uint8_t *public_key, size_t public_key_len,

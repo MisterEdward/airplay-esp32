@@ -671,3 +671,58 @@ size_t bplist_build_info_response(
 
   return pos;
 }
+
+size_t bplist_build_configure_response(uint8_t *out, size_t capacity,
+                                       const char *pairing_id,
+                                       const uint8_t *public_key,
+                                       size_t public_key_len,
+                                       const char *device_name) {
+  // { Identifier, Enable_HK_Access_Control: true, PublicKey, Device_Name,
+  //   Access_Control_Level: 0 } as shairport-sync answers POST /configure.
+  static const char *const keys[] = {"Identifier", "Enable_HK_Access_Control",
+                                     "PublicKey", "Device_Name",
+                                     "Access_Control_Level"};
+  if (!out || !pairing_id || !public_key || !device_name || capacity < 64) {
+    return 0;
+  }
+  size_t pos = 0;
+  size_t offsets[11];
+  size_t obj = 0;
+  memcpy(out, "bplist00", 8);
+  pos = 8;
+  for (size_t i = 0; i < 5; i++) {
+    offsets[obj++] = pos;
+    if (!bplist_write_ascii_string(out, capacity, &pos, keys[i])) {
+      return 0;
+    }
+  }
+  offsets[obj++] = pos;
+  if (!bplist_write_ascii_string(out, capacity, &pos, pairing_id)) {
+    return 0;
+  }
+  offsets[obj++] = pos;
+  if (!bplist_has_room(pos, 1, capacity)) {
+    return 0;
+  }
+  out[pos++] = 0x09; // true
+  offsets[obj++] = pos;
+  if (!bplist_write_data(out, capacity, &pos, public_key, public_key_len)) {
+    return 0;
+  }
+  offsets[obj++] = pos;
+  if (!bplist_write_ascii_string(out, capacity, &pos, device_name)) {
+    return 0;
+  }
+  offsets[obj++] = pos;
+  if (!bplist_write_int(out, capacity, &pos, 0)) {
+    return 0;
+  }
+  const uint8_t k[] = {0, 1, 2, 3, 4};
+  const uint8_t v[] = {5, 6, 7, 8, 9};
+  offsets[obj++] = pos;
+  if (!bplist_write_dict(out, capacity, &pos, k, v, 5) ||
+      !bplist_finish(out, capacity, &pos, offsets, obj, obj - 1)) {
+    return 0;
+  }
+  return pos;
+}

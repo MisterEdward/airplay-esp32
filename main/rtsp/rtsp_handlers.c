@@ -34,6 +34,7 @@
 #include "hap.h"
 #include "mdns_airplay.h"
 #include "mdc_codec.h"
+#include "hap_pairings.h"
 #include "rtsp_mdc.h"
 #include "ntp_clock.h"
 #include "ptp_clock.h"
@@ -1041,6 +1042,47 @@ static void handle_post(int socket, rtsp_conn_t *conn,
 
     rtsp_send_response(socket, conn, 200, "OK", req->cseq,
                        "Content-Type: application/octet-stream\r\n", "\x00", 1);
+
+  } else if (strstr(req->path, "/pair-add") ||
+             strstr(req->path, "/pair-remove") ||
+             strstr(req->path, "/pair-list")) {
+    // Home app: register, drop or list its controllers (TLV8 both ways).
+    uint8_t reply[1536];
+    size_t n =
+        strstr(req->path, "/pair-list")
+            ? hap_pairings_list(reply, sizeof(reply))
+            : hap_pairings_add_remove(body, body_len, reply, sizeof(reply));
+    ESP_LOGW(TAG,
+             "sid=%" PRIu32 " %s: %zu-byte request, %zu-byte reply, %zu "
+             "pairing(s)",
+             conn->sid, req->path, body_len, n, hap_pairings_count());
+    if (n == 0) {
+      rtsp_send_response(socket, conn, 451, "Unavailable", req->cseq, NULL,
+                         NULL, 0);
+      return;
+    }
+    rtsp_send_response(socket, conn, 200, "OK", req->cseq,
+                       "Content-Type: application/octet-stream\r\n",
+                       (const char *)reply, n);
+
+  } else if (strstr(req->path, "/configure")) {
+    char name[65];
+    settings_get_device_name(name, sizeof(name));
+    uint8_t reply[256];
+    size_t n = bplist_build_configure_response(reply, sizeof(reply),
+                                               mdns_airplay_pairing_id(),
+                                               hap_get_public_key(), 32, name);
+    ESP_LOGW(TAG,
+             "sid=%" PRIu32 " /configure: %zu-byte request, %zu-byte reply",
+             conn->sid, body_len, n);
+    if (n == 0) {
+      rtsp_send_response(socket, conn, 500, "Internal Error", req->cseq, NULL,
+                         NULL, 0);
+      return;
+    }
+    rtsp_send_response(socket, conn, 200, "OK", req->cseq,
+                       "Content-Type: application/x-apple-binary-plist\r\n",
+                       (const char *)reply, n);
 
   } else if (strstr(req->path, "/command")) {
     if (body && body_len >= 8 && memcmp(body, "bplist00", 8) == 0) {
