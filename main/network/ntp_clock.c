@@ -185,13 +185,19 @@ static void ntp_task(void *pvParameters) {
   // Initial delay before first request
   vTaskDelay(pdMS_TO_TICKS(300));
 
-  TickType_t last_request = 0;
+  // Prime the three-sample filter before the realtime timeline fills.
+  // Limit the burst even if the peer never answers.
+  unsigned rapid = 3;
+  TickType_t last_request =
+      xTaskGetTickCount() - pdMS_TO_TICKS(TIMING_INTERVAL_MS);
 
   while (ntp.running) {
     // Send timing request periodically
     TickType_t now = xTaskGetTickCount();
-    if (now - last_request >= pdMS_TO_TICKS(TIMING_INTERVAL_MS)) {
+    if (now - last_request >= pdMS_TO_TICKS(rapid ? 300 : TIMING_INTERVAL_MS)) {
       send_timing_request();
+      if (rapid)
+        rapid--;
       last_request = now;
     }
 
