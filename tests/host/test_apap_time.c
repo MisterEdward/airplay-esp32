@@ -37,6 +37,8 @@ int main(void) {
   uint32_t srat = MDC_FOURCC('s', 'r', 'a', 't');
   uint32_t anch = MDC_FOURCC('a', 'n', 'c', 'h');
   mdc_apap_t state = {.sample_rate = 48000};
+  assert(mdc_apap_get_local_lead_ms() == 150); // default
+  mdc_apap_set_local_lead_ms(120);             // the lead of the 17 Dec log
   assert(mdc_apap_command(&state, anch, NULL, 0, 0, 0, &sample) ==
          APAP_INVALID);
   assert(mdc_apap_command(&state, strt, buf, len, 0, 0, &sample) ==

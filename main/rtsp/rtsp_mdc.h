@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -30,3 +31,9 @@ bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
 
 /* Stop the listener if it belongs to sid (0 = whichever is running). */
 void rtsp_mdc_stop(uint32_t sid);
+
+/* Full plist dumps of SETUP bodies and MDC messages in the log.  Off by
+ * default: they fill the journal.  One summary line per MDC message is
+ * always logged. */
+void rtsp_mdc_set_verbose(bool verbose);
+bool rtsp_mdc_get_verbose(void);

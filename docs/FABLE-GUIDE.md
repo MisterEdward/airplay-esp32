@@ -341,6 +341,19 @@ accepts `kb` for the next SETUP and the following volatile switches.
   the recovery block in the total silence. A hold is outside the scheduler,
   so `dropout_ms` alone misses that part. Toggle before the group change.
   `holdover=0` goes back to silence until the new lock (~0.8 s).
+- `apap=5` (default) advertises the receiver-chosen anchor profile: bits
+  59/60, extended bits 68 and 72 (`fex` in TXT and `featuresEx` in /info)
+  and source version 450.1.  Senders then open a Media Data Control
+  channel and send APAP media.  A solo buffered start or seek uses `strt`:
+  Fable picks the anchor `lead` ms ahead (default 150) instead of waiting
+  for the sender's ~300 ms `srat` anchor.  Measured 2026-12-18 with Mac
+  Music: starts ~175 ms and seeks ~140 ms faster, same sync.  Groups still
+  use `srat`.  `apap=0` restores the stock profile (senders may cache the
+  old one until they rediscover the speaker); 1-4 are the discovery steps.
+- `lead=<ms>` (20-1000) and `preroll=<ms>` tune the `strt` start.  Below
+  ~150 ms lead the first audio was sometimes cut.
+- `mdclog=1` dumps every SETUP plist and MDC message.  Off by default: it
+  fills the journal within a few sessions.
 - `seq=1` (default) uses the **latest** immediate `flushUntilSeq`, modulo
   2^23. The reader drains older packets before decryption. The worker holds
   new AAC in the decode queue until the next anchor, then applies the RTP

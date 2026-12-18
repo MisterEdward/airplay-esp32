@@ -648,7 +648,7 @@ int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
     dacp_set_session(conn->dacp_id, conn->active_remote, conn->client_ip);
   }
 
-  if (mdns_airplay_probe_mode() != 0) {
+  if (mdns_airplay_probe_mode() != 0 && rtsp_mdc_get_verbose()) {
     apap_probe_log_body(conn, &req);
   }
 

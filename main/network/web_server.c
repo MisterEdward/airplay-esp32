@@ -4,6 +4,7 @@
 #include "audio_engine_v2.h"
 #include "mdc_apap.h"
 #include "mdns_airplay.h"
+#include "rtsp_mdc.h"
 #include "esp_http_server.h"
 #include "esp_system.h"
 #include "cJSON.h"
@@ -1413,6 +1414,14 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     if (httpd_query_key_value(query, "lead", value, sizeof(value)) == ESP_OK) {
       mdc_apap_set_local_lead_ms((uint32_t)atoi(value));
     }
+    if (httpd_query_key_value(query, "mdclog", value, sizeof(value)) ==
+        ESP_OK) {
+      if (strcmp(value, "0") && strcmp(value, "1")) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "mdclog must be 0 or 1");
+      }
+      rtsp_mdc_set_verbose(value[0] == '1');
+    }
     if (httpd_query_key_value(query, "apap", value, sizeof(value)) == ESP_OK) {
       if (strlen(value) != 1 || value[0] < '0' ||
           value[0] >= '0' + AIRPLAY_PROFILE_COUNT) {
@@ -1425,11 +1434,11 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       }
     }
   }
-  char body[192];
+  char body[256];
   snprintf(body, sizeof(body),
            "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s,"
            "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,"
-           "\"apap\":%d,\"lead\":%u,\"preroll\":%u}",
+           "\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
            audio_receiver_get_seq_gate() ? "true" : "false",
@@ -1439,7 +1448,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            audio_output_get_ramp() ? "true" : "false",
            ptp_clock_get_holdover() ? "true" : "false",
            mdns_airplay_probe_mode(), (unsigned)mdc_apap_get_local_lead_ms(),
-           (unsigned)audio_engine_v2_get_preroll_ms());
+           (unsigned)audio_engine_v2_get_preroll_ms(),
+           rtsp_mdc_get_verbose() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);

@@ -50,7 +50,13 @@ static const char *TAG = "mdns_airplay";
   (((uint64_t)AIRPLAY_FEATURES_HI << 32) | AIRPLAY_FEATURES_LO)
 
 // Written by the web server task, read by the RTSP task.
+#ifdef CONFIG_AIRPLAY_FORCE_V1
 static volatile int s_probe_mode = AIRPLAY_PROFILE_STOCK;
+#else
+// Receiver-chosen anchor (strt over MDC, APAP media): starts ~175 ms and
+// seeks ~140 ms faster than the stock profile.  apap=0 goes back to stock.
+static volatile int s_probe_mode = AIRPLAY_PROFILE_RCA;
+#endif
 
 int mdns_airplay_probe_mode(void) {
   return s_probe_mode;
@@ -252,4 +258,12 @@ void mdns_airplay_init(void) {
     ESP_LOGE(TAG, "Failed to add _raop._tcp service: %s",
              esp_err_to_name(err_raop));
   }
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+  // The TXT records above are the stock ones; apply the default profile.
+  if (s_probe_mode != AIRPLAY_PROFILE_STOCK &&
+      mdns_airplay_set_probe(s_probe_mode) != ESP_OK) {
+    ESP_LOGE(TAG, "default profile %d not published, stock instead",
+             s_probe_mode);
+  }
+#endif
 }

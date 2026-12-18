@@ -8,7 +8,9 @@
 #define NS_PER_SEC 1000000000ULL
 // Allow the first AAC burst and the existing output pipeline to fill.
 // Only strt uses this lead. A sender's srat is never moved.
-#define LOCAL_LEAD_DEFAULT_MS 120U
+// Below ~150 ms the first audio after strt was sometimes cut (19-65 ms at
+// 120 ms, measured 2026-12-18); 150 ms cut at most 7.6 ms.
+#define LOCAL_LEAD_DEFAULT_MS 150U
 static volatile uint32_t s_local_lead_ms = LOCAL_LEAD_DEFAULT_MS;
 
 void mdc_apap_set_local_lead_ms(uint32_t ms) {

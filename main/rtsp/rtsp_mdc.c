@@ -157,6 +157,16 @@ static bool send_message(mdc_state_t *m, const uint8_t *msg, size_t len) {
   return true;
 }
 
+static volatile bool s_verbose;
+
+void rtsp_mdc_set_verbose(bool verbose) {
+  s_verbose = verbose;
+}
+
+bool rtsp_mdc_get_verbose(void) {
+  return s_verbose;
+}
+
 static void log_message(mdc_state_t *m, const mdc_header_t *h,
                         const uint8_t *msg, char *dump) {
   char kind[5];
@@ -169,7 +179,7 @@ static void log_message(mdc_state_t *m, const mdc_header_t *h,
            m->sid, m->messages, kind, cmd, h->request_id, h->param, h->status,
            h->total_len);
   size_t body = h->total_len - MDC_HEADER_BYTES;
-  if (body == 0) {
+  if (body == 0 || !s_verbose) {
     return;
   }
   bplist_dump_sanitized(msg + MDC_HEADER_BYTES, body, dump, MDC_DUMP_BYTES);
