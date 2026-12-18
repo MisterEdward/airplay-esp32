@@ -297,10 +297,8 @@ size_t bplist_build_feedback_response(uint8_t *out, size_t capacity,
  * @param protocol_version AirPlay protocol version value ("vv")
  * @return Length of generated bplist, or 0 on error
  */
-size_t bplist_build_info_response(uint8_t *out, size_t capacity,
-                                  const char *device_id,
-                                  const char *device_name,
-                                  const uint8_t *public_key,
-                                  size_t public_key_len, uint64_t features,
-                                  int64_t protocol_version, const char *srcvers,
-                                  const char *features_ex);
+size_t bplist_build_info_response(
+    uint8_t *out, size_t capacity, const char *device_id,
+    const char *device_name, const uint8_t *public_key, size_t public_key_len,
+    uint64_t features, int64_t protocol_version, const char *srcvers,
+    const char *features_ex, const char *model, const char *pairing_id);

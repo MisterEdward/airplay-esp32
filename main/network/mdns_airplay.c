@@ -45,6 +45,25 @@ static const char *TAG = "mdns_airplay";
 // Model identifier - AudioAccessory for speaker appearance
 // AppleTV3,2 = Apple TV, AudioAccessory5,1 = HomePod mini (speaker)
 #define AIRPLAY_MODEL "AudioAccessory5,1"
+// Experiment (seek_mode?home=1): a non-Apple model and a pairing identity
+// derived from the MAC.  The Home app does not list Fable as a HomePod
+// mini; shairport-sync, which Home can add, advertises its own model.
+#define AIRPLAY_HOME_MODEL "Fable1,1"
+#define AIRPLAY_ZERO_PI    "00000000-0000-0000-0000-000000000000"
+static volatile bool s_home_ident;
+static char s_pairing_id[37] = AIRPLAY_ZERO_PI;
+
+const char *mdns_airplay_model(void) {
+  return s_home_ident ? AIRPLAY_HOME_MODEL : AIRPLAY_MODEL;
+}
+
+const char *mdns_airplay_pairing_id(void) {
+  return s_home_ident ? s_pairing_id : AIRPLAY_ZERO_PI;
+}
+
+bool mdns_airplay_get_home_ident(void) {
+  return s_home_ident;
+}
 
 #define AIRPLAY_STOCK_FEATURES \
   (((uint64_t)AIRPLAY_FEATURES_HI << 32) | AIRPLAY_FEATURES_LO)
@@ -131,6 +150,29 @@ esp_err_t mdns_airplay_set_probe(int mode) {
 #endif
 }
 
+esp_err_t mdns_airplay_set_home_ident(bool on) {
+#ifdef CONFIG_AIRPLAY_FORCE_V1
+  (void)on;
+  return ESP_ERR_NOT_SUPPORTED;
+#else
+  s_home_ident = on;
+  esp_err_t err = mdns_service_txt_item_set("_airplay", "_tcp", "model",
+                                            mdns_airplay_model());
+  if (err == ESP_OK) {
+    err = mdns_service_txt_item_set("_airplay", "_tcp", "pi",
+                                    mdns_airplay_pairing_id());
+  }
+  if (err == ESP_OK) {
+    err =
+        mdns_service_txt_item_set("_raop", "_tcp", "am", mdns_airplay_model());
+  }
+  ESP_LOGW(TAG, "home identity %s: model=%s pi=%s -> %s", on ? "on" : "off",
+           mdns_airplay_model(), mdns_airplay_pairing_id(),
+           esp_err_to_name(err));
+  return err;
+#endif
+}
+
 void mdns_airplay_init(void) {
   char mac_str[18];
   char device_id[18];
@@ -163,6 +205,9 @@ void mdns_airplay_init(void) {
   // Create service name for RAOP: <mac>@<name>
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  snprintf(s_pairing_id, sizeof(s_pairing_id),
+           "f4b1e000-0000-4000-8000-%02x%02x%02x%02x%02x%02x", mac[0], mac[1],
+           mac[2], mac[3], mac[4], mac[5]);
   snprintf(service_name, sizeof(service_name), "%02X%02X%02X%02X%02X%02X@%s",
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], device_name);
 

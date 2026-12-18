@@ -14,6 +14,9 @@
 /* plistlib binary dump of a SETUP-like dictionary (see
  * docs/MDC.md): streams[0] with shk, streamConnections, a seed, plus
  * deviceID, groupUUID, a 60-character name and timingPeerInfo. */
+#define MODEL "AudioAccessory5,1"
+#define PI    "00000000-0000-0000-0000-000000000000"
+
 static const unsigned char k_setup[] = {
 #include "setup_fixture.inc"
 };
@@ -165,7 +168,7 @@ static void test_info(void) {
     const char *id = "00:11:22:33:44:55";
     size_t n =
         bplist_build_info_response(out, sizeof(out), id, name, pk, sizeof(pk),
-                                   p.features, 2, p.srcvers, fex);
+                                   p.features, 2, p.srcvers, fex, MODEL, PI);
     assert(n > 0 && n <= sizeof(out));
     bplist_dump_sanitized(out, n, dump, sizeof(dump));
     expect(dump, "features: int ");
@@ -181,7 +184,8 @@ static void test_info(void) {
     }
     for (size_t cap = 0; cap < n; ++cap) {
       assert(bplist_build_info_response(out, cap, id, name, pk, sizeof(pk),
-                                        p.features, 2, p.srcvers, fex) == 0);
+                                        p.features, 2, p.srcvers, fex, MODEL,
+                                        PI) == 0);
     }
   }
 }
