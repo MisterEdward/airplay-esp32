@@ -157,6 +157,22 @@ static struct {
     uint64_t grandmaster;
     uint32_t seen_ms;
   } announced[4];
+
+  // Timescales the tracked source has left behind (grandmaster changes) and
+  // how far each sits from the current one: offset(gm) - offset(current).
+  // An anchor that still names an old grandmaster keeps playing through it.
+  // Measured 2026-12-18: the MacBook left an iPhone group, the phone became
+  // grandmaster and sent no new anchor (RTSP or MDC alike); the speaker
+  // re-locked in 0.8 s but its anchor sat 46176 s away in the MacBook's
+  // timescale, so playback stopped until the MacBook rejoined (23-32 s).
+  struct {
+    uint64_t gm;
+    int64_t rel_ns;
+  } left[4];
+  bool relate_pending;
+  uint64_t relate_from_gm;
+  uint64_t relate_to_gm;
+  int64_t relate_from_offset_ns;
 } ptp = {0};
 
 static uint64_t parse_ptp_clock_id(const uint8_t *data);
@@ -180,6 +196,45 @@ static uint64_t source_relaying(uint64_t grandmaster) {
     }
   }
   return 0;
+}
+
+static void forget_left_timescales(void) {
+  memset(ptp.left, 0, sizeof(ptp.left));
+  ptp.relate_pending = false;
+}
+
+// First lock after a grandmaster change: express every timescale left
+// behind relative to the new one.
+static void relate_timescales(void) {
+  if (!ptp.relate_pending) {
+    return;
+  }
+  ptp.relate_pending = false;
+  const int64_t delta = ptp.relate_from_offset_ns - ptp.filtered_offset_ns;
+  int free_slot = -1;
+  for (int i = 0; i < 4; i++) {
+    if (ptp.left[i].gm == 0) {
+      free_slot = free_slot < 0 ? i : free_slot;
+      continue;
+    }
+    if (ptp.left[i].gm == ptp.relate_to_gm ||
+        ptp.left[i].gm == ptp.relate_from_gm) {
+      ptp.left[i].gm = 0; // native again, or re-added below
+      free_slot = free_slot < 0 ? i : free_slot;
+      continue;
+    }
+    ptp.left[i].rel_ns += delta;
+  }
+  if (free_slot < 0) {
+    free_slot = 0; // keep the newest relations
+  }
+  ptp.left[free_slot].gm = ptp.relate_from_gm;
+  ptp.left[free_slot].rel_ns = delta;
+  ESP_LOGW(TAG,
+           "PTP timescale %016llx -> %016llx: anchors in the old one are "
+           "shifted by %+lld ns",
+           (unsigned long long)ptp.relate_from_gm,
+           (unsigned long long)ptp.relate_to_gm, (long long)delta);
 }
 
 static void reset_filter(void) {
@@ -237,6 +292,12 @@ static void note_announce(const uint8_t *data, size_t len) {
   // Start the filter afresh rather than wait for the step detector.
   if (previous != 0 && source == ptp.tracked_clock_id) {
     ESP_LOGW(TAG, "Tracked source changed grandmaster: re-locking");
+    // Remember where the old timescale was, to relate it to the new one at
+    // the next lock (an unlocked filter has nothing trustworthy to keep).
+    ptp.relate_pending = ptp.locked;
+    ptp.relate_from_gm = previous;
+    ptp.relate_to_gm = gm;
+    ptp.relate_from_offset_ns = ptp.filtered_offset_ns;
     reset_filter();
   }
 }
@@ -398,6 +459,7 @@ static void update_offset(int64_t new_offset_ns) {
                    (unsigned long)ptp.sample_count,
                    (unsigned long)ptp.sync_count,
                    (unsigned long)ptp.followup_count);
+          relate_timescales();
         }
       }
     } else {
@@ -766,6 +828,7 @@ void ptp_clock_stop(void) {
 }
 
 void ptp_clock_clear(void) {
+  forget_left_timescales();
   ptp.locked = false;
   ptp.lock_start_ms = 0;
   ptp.lock_candidate_start_ms = 0;
@@ -840,6 +903,18 @@ int64_t ptp_clock_get_offset_ns(void) {
   return ptp.filtered_offset_ns;
 }
 
+int64_t ptp_clock_get_offset_for_ns(uint64_t timeline_id) {
+  int64_t offset = ptp.filtered_offset_ns;
+  if (timeline_id != 0) {
+    for (int i = 0; i < 4; i++) {
+      if (ptp.left[i].gm == timeline_id) {
+        return offset + ptp.left[i].rel_ns;
+      }
+    }
+  }
+  return offset;
+}
+
 void ptp_clock_set_master_clock_id(uint64_t clock_id) {
   if (clock_id == ptp.expected_clock_id) {
     return;
@@ -891,6 +966,7 @@ void ptp_clock_set_master_clock_id(uint64_t clock_id) {
 
   // Drop accumulated samples / lock state — they came from a different
   // master.
+  forget_left_timescales();
   reset_filter();
 }
 

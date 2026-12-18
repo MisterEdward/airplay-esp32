@@ -139,6 +139,51 @@ int main(void) {
   ptp_clock_set_master_clock_id(PHONE);
   assert(ptp_clock_is_locked_to(PHONE) && ptp.sample_count > 0);
 
+  // 8. The MacBook leaves an iPhone group (2026-12-18): the phone stops
+  //    relaying the MacBook's timescale and becomes grandmaster itself, and
+  //    the sender sends no new anchor.  The anchor still names the MacBook;
+  //    its offset must stay continuous through the switch, and become native
+  //    again when the MacBook returns.
+  reset();
+  memset(ptp.announced, 0, sizeof(ptp.announced));
+  ptp.tracked_clock_id = PHONE;
+  announce(PHONE, MAC);
+  const int64_t mac_off = 93969323769704LL, phone_off = 47793187134900LL;
+  feed(40, mac_off, wifi_delay);
+  assert(ptp.locked);
+  ptp_clock_set_master_clock_id(MAC); // anchor names the MacBook
+  int64_t before_mac = ptp_clock_get_offset_for_ns(MAC);
+  assert(before_mac == ptp.filtered_offset_ns); // native: unchanged
+  announce(PHONE, PHONE);                       // MacBook left
+  assert(!ptp.locked);
+  feed(40, phone_off, wifi_delay);
+  assert(ptp.locked);
+  int64_t after_mac = ptp_clock_get_offset_for_ns(MAC);
+  assert(llabs(after_mac - before_mac) < 10000000LL); // continuous, < 10 ms
+  assert(ptp_clock_get_offset_for_ns(PHONE) == ptp.filtered_offset_ns);
+  assert(ptp_clock_get_offset_for_ns(0) == ptp.filtered_offset_ns);
+  printf("grandmaster left: MacBook anchor kept, residual %lld us\n",
+         (long long)((after_mac - before_mac) / 1000));
+  announce(PHONE, MAC); // MacBook rejoined
+  feed(40, mac_off, wifi_delay);
+  assert(ptp.locked);
+  assert(ptp_clock_get_offset_for_ns(MAC) == ptp.filtered_offset_ns);
+  assert(llabs(ptp_clock_get_offset_for_ns(PHONE) - (phone_off - 2000000LL)) <
+         10000000LL); // the phone's timescale is now the one left behind
+  // A session clear forgets every relation.
+  ptp_clock_clear();
+  assert(ptp_clock_get_offset_for_ns(PHONE) == ptp.filtered_offset_ns);
+  // A change while unlocked relates nothing (no trustworthy old offset).
+  reset();
+  memset(ptp.announced, 0, sizeof(ptp.announced));
+  ptp.tracked_clock_id = PHONE;
+  announce(PHONE, MAC);
+  feed(3, mac_off, wifi_delay);
+  assert(!ptp.locked);
+  announce(PHONE, PHONE);
+  feed(40, phone_off, wifi_delay);
+  assert(ptp_clock_get_offset_for_ns(MAC) == ptp.filtered_offset_ns);
+
   printf("host ptp tests passed\n");
   return 0;
 }

@@ -216,8 +216,9 @@ static int64_t audio_receiver_network_offset_ns(bool *locked) {
   if (!have_lock) {
     return 0;
   }
-  return receiver.engine_v2_anchor_uses_ptp ? ptp_clock_get_offset_ns()
-                                            : ntp_clock_get_offset_ns();
+  return receiver.engine_v2_anchor_uses_ptp
+             ? ptp_clock_get_offset_for_ns(receiver.engine_v2_anchor_clock_id)
+             : ntp_clock_get_offset_ns();
 }
 
 // Publish the pending anchor once a network clock is usable.  Before the first
@@ -633,6 +634,7 @@ void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
     // A timeline ID is only present on the AirPlay 2 (PTP) anchors; the
     // AirPlay 1 sync packet path passes 0.
     receiver.engine_v2_anchor_uses_ptp = (clock_id != 0);
+    receiver.engine_v2_anchor_clock_id = clock_id;
     receiver.engine_v2_playout_offset_ns =
         ((int64_t)receiver.timing.playout_latency_samples * 1000000000LL) /
         sample_rate;
@@ -1109,8 +1111,8 @@ size_t audio_receiver_read_ex(int16_t *buffer, size_t max_frames, bool *media) {
   }
   size_t frames = audio_receiver_read(buffer, want);
   if (media) {
-    *media = frames > 0 &&
-             receiver.engine_v2.scheduler.state == AUDIO_SCHED_PLAYING;
+    *media =
+        frames > 0 && receiver.engine_v2.scheduler.state == AUDIO_SCHED_PLAYING;
   }
   return frames;
 }
