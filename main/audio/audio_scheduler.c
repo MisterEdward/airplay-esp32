@@ -432,6 +432,29 @@ void audio_scheduler_set_paused(audio_scheduler_t *scheduler, bool paused) {
       paused ? AUDIO_SCHED_WAIT_PAUSED : AUDIO_SCHED_WAIT_PREROLL;
 }
 
+/* Leave PLAYING and pick the next usable island from wanted_rtp, as after
+ * an empty timeline: resets the error filters and any step in progress. */
+void audio_scheduler_enter_recovering(audio_scheduler_t *scheduler) {
+  scheduler->state = AUDIO_SCHED_RECOVERING;
+  scheduler->wait_reason = AUDIO_SCHED_WAIT_FALLBACK_DATA;
+  scheduler->preroll_started_us = esp_timer_get_time();
+  scheduler->error_filter_valid = false;
+  scheduler->raw_playout_error_samples = 0;
+  scheduler->playout_error_samples = 0;
+  scheduler->filtered_playout_error_q16 = 0;
+  scheduler->drift_reference_error_q16 = 0;
+  scheduler->drift_reference_network_ns = 0;
+  scheduler->drift_servo_accum = 0;
+  scheduler->drift_servo_phase = 0;
+  scheduler->drift_servo_warmup = 0;
+  step_reset(scheduler);
+  scheduler->silent_render_calls++;
+}
+
+void audio_scheduler_request_reacquire(audio_scheduler_t *scheduler) {
+  scheduler->reacquire_requested = true;
+}
+
 size_t audio_scheduler_render(audio_scheduler_t *scheduler,
                               audio_timeline_t *timeline,
                               const audio_clock_map_t *clock_map,
@@ -704,6 +727,15 @@ size_t audio_scheduler_render(audio_scheduler_t *scheduler,
     }
   }
 
+  if (scheduler->reacquire_requested) {
+    scheduler->reacquire_requested = false;
+    if (scheduler->state == AUDIO_SCHED_PLAYING) {
+      audio_scheduler_enter_recovering(scheduler);
+      output_silence(out, samples, channels);
+      return samples;
+    }
+  }
+
   /* A short hole with a known next block can be concealed safely by the
    * timeline reader.  A completely empty/unusable timeline is different:
    * advancing cursor_rtp through unlimited silence makes newly arriving PCM
@@ -712,20 +744,7 @@ size_t audio_scheduler_render(audio_scheduler_t *scheduler,
    * next usable island is selected from the current wanted_rtp. */
   if (!audio_timeline_has_playable_from(timeline, scheduler->epoch,
                                         scheduler->cursor_rtp)) {
-    scheduler->state = AUDIO_SCHED_RECOVERING;
-    scheduler->wait_reason = AUDIO_SCHED_WAIT_FALLBACK_DATA;
-    scheduler->preroll_started_us = esp_timer_get_time();
-    scheduler->error_filter_valid = false;
-    scheduler->raw_playout_error_samples = 0;
-    scheduler->playout_error_samples = 0;
-    scheduler->filtered_playout_error_q16 = 0;
-    scheduler->drift_reference_error_q16 = 0;
-    scheduler->drift_reference_network_ns = 0;
-    scheduler->drift_servo_accum = 0;
-    scheduler->drift_servo_phase = 0;
-    scheduler->drift_servo_warmup = 0;
-    step_reset(scheduler);
-    scheduler->silent_render_calls++;
+    audio_scheduler_enter_recovering(scheduler);
     output_silence(out, samples, channels);
     return samples;
   }

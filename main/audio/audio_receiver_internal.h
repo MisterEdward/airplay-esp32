@@ -75,6 +75,7 @@ typedef struct audio_receiver_state {
   // reading the offset from the other one puts the anchor decades away.
   bool engine_v2_anchor_uses_ptp;
   uint64_t engine_v2_anchor_clock_id; // timeline the anchor is expressed in
+  bool engine_v2_ptp_hold;            // rendering silence while PTP unlocked
   uint32_t engine_v2_anchor_rtp;
   uint64_t engine_v2_anchor_network_ns;
   int64_t engine_v2_playout_offset_ns;
