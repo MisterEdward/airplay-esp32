@@ -733,8 +733,22 @@ static void handle_options(int socket, rtsp_conn_t *conn,
   // shape, so safe unconditionally — iOS in AirPlay 2 mode does not send
   // this header.
   const char *challenge = parse_raw_header(raw, raw_len, "Apple-Challenge:");
+  if (rtsp_mdc_get_verbose()) {
+    // Diagnostics for AirPlay 1 senders (Apple Music for Windows).
+    ESP_LOGI(TAG, "sid=%" PRIu32 " OPTIONS request:\n%.*s", conn->sid,
+             (int)(raw_len > 700 ? 700 : raw_len), (const char *)raw);
+  }
   if (challenge) {
     conn->protocol_version = 1;
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+    if (mdns_airplay_get_raop_classic()) {
+      // What an AirPort Express answers (as shairport-sync does).
+      public_methods =
+          "Public: ANNOUNCE, SETUP, RECORD, PAUSE, FLUSH, TEARDOWN, OPTIONS, "
+          "GET_PARAMETER, SET_PARAMETER\r\n"
+          "Audio-Jack-Status: connected; type=analog\r\n";
+    }
+#endif
     esp_netif_ip_info_t ip_info;
     esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     if (netif && esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
@@ -748,6 +762,14 @@ static void handle_options(int socket, rtsp_conn_t *conn,
         char headers[768];
         snprintf(headers, sizeof(headers), "%sApple-Response: %s\r\n",
                  public_methods, response_b64);
+        if (rtsp_mdc_get_verbose()) {
+          ESP_LOGI(TAG,
+                   "sid=%" PRIu32 " OPTIONS reply (Server: AirTunes/%s):\n%s",
+                   conn->sid,
+                   mdns_airplay_get_raop_classic() ? "105.1 if AirPlay 1"
+                                                   : "profile",
+                   headers);
+        }
         rtsp_send_response(socket, conn, 200, "OK", req->cseq, headers, NULL,
                            0);
         return;
