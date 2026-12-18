@@ -753,7 +753,11 @@ static void handle_options(int socket, rtsp_conn_t *conn,
     esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     if (netif && esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
       uint8_t mac[6];
+#ifdef CONFIG_AIRPLAY_FORCE_V1
       esp_read_mac(mac, ESP_MAC_WIFI_STA);
+#else
+      mdns_airplay_raop_mac(mac); // the MAC in the RAOP instance name
+#endif
 
       char response_b64[512];
       if (rsa_apple_challenge_response(challenge, ip_info.ip.addr, mac,

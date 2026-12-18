@@ -1430,6 +1430,17 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       ESP_LOGW(TAG, "_airplay._tcp withdrawn until restart: %s",
                esp_err_to_name(err));
     }
+    if (httpd_query_key_value(query, "raopid", value, sizeof(value)) ==
+        ESP_OK) {
+      if (strcmp(value, "0") && strcmp(value, "1")) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "raopid must be 0 or 1");
+      }
+      if (mdns_airplay_set_raop_alt_id(value[0] == '1') != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "RAOP name not published");
+      }
+    }
     if (httpd_query_key_value(query, "raop", value, sizeof(value)) == ESP_OK) {
       if (strcmp(value, "0") && strcmp(value, "1")) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,

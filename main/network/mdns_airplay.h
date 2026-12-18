@@ -37,6 +37,13 @@ esp_err_t mdns_airplay_set_home_ident(int mode);
  * Apple Music on Windows.  _airplay._tcp is unchanged.  Volatile. */
 esp_err_t mdns_airplay_set_raop_classic(bool on);
 bool mdns_airplay_get_raop_classic(void);
+
+/* raopid=1: RAOP service named after a device ID other than _airplay's
+ * deviceid.  mdns_airplay_raop_mac() gives the MAC the RAOP name uses (the
+ * one an AirPlay 1 Apple-Response must contain).  Volatile. */
+esp_err_t mdns_airplay_set_raop_alt_id(bool on);
+bool mdns_airplay_get_raop_alt_id(void);
+void mdns_airplay_raop_mac(uint8_t mac[6]);
 int mdns_airplay_get_home_ident(void);
 int mdns_airplay_probe_mode(void);
 void mdns_airplay_get_profile(airplay_profile_t *profile);

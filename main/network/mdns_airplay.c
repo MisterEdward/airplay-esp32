@@ -188,6 +188,35 @@ esp_err_t mdns_airplay_set_raop_classic(bool on) {
 bool mdns_airplay_get_raop_classic(void) {
   return s_raop_classic;
 }
+
+// raopid=1 (volatile): name the RAOP service after a device ID that differs
+// from _airplay._tcp's deviceid (last MAC bit flipped), so a sender that
+// joins the two records by ID sees a separate AirPlay 1 receiver.
+static volatile bool s_raop_alt_id;
+static char s_raop_device_name[65];
+
+void mdns_airplay_raop_mac(uint8_t mac[6]) {
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  if (s_raop_alt_id) {
+    mac[5] ^= 0x01;
+  }
+}
+
+esp_err_t mdns_airplay_set_raop_alt_id(bool on) {
+  s_raop_alt_id = on;
+  uint8_t mac[6];
+  mdns_airplay_raop_mac(mac);
+  char name[80];
+  snprintf(name, sizeof(name), "%02X%02X%02X%02X%02X%02X@%s", mac[0], mac[1],
+           mac[2], mac[3], mac[4], mac[5], s_raop_device_name);
+  esp_err_t err = mdns_service_instance_name_set("_raop", "_tcp", name);
+  ESP_LOGW(TAG, "RAOP instance %s -> %s", name, esp_err_to_name(err));
+  return err;
+}
+
+bool mdns_airplay_get_raop_alt_id(void) {
+  return s_raop_alt_id;
+}
 #endif
 
 static esp_err_t publish_profile(int mode) {
@@ -306,6 +335,9 @@ void mdns_airplay_init(void) {
            mac[2], mac[3], mac[4], mac[5]);
   snprintf(service_name, sizeof(service_name), "%02X%02X%02X%02X%02X%02X@%s",
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], device_name);
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+  strlcpy(s_raop_device_name, device_name, sizeof(s_raop_device_name));
+#endif
 
   // Initialize mDNS
   ESP_ERROR_CHECK(mdns_init());
