@@ -59,6 +59,9 @@ typedef struct {
   uint32_t drift_servo_phase;
   uint32_t drift_servo_trims;
   uint32_t drift_servo_warmup;
+  // Set from another context (the receiver after a PTP hold): the next
+  // render leaves PLAYING and re-acquires from wanted_rtp.
+  volatile bool reacquire_requested;
   /* Steps: an error far beyond what the servo trims away in good time, as
    * from a stall, made up at once.  See audio_scheduler.c. */
   uint32_t drift_step_confirm;
@@ -81,6 +84,10 @@ void audio_scheduler_begin_epoch(audio_scheduler_t *scheduler, uint32_t epoch,
                                  int64_t now_us);
 void audio_scheduler_set_paused(audio_scheduler_t *scheduler, bool paused);
 
+void audio_scheduler_enter_recovering(audio_scheduler_t *scheduler);
+// Re-acquire at the next render instead of correcting a large error through
+// the confirmed step (used after the clock was held unlocked).
+void audio_scheduler_request_reacquire(audio_scheduler_t *scheduler);
 size_t audio_scheduler_render(audio_scheduler_t *scheduler,
                               audio_timeline_t *timeline,
                               const audio_clock_map_t *clock_map,

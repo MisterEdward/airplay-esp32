@@ -192,6 +192,7 @@ static void audio_receiver_reset_engine_v2(void) {
   // aac_prime_left is left alone too: the decode worker owns it under the
   // decoder mutex, and may already have primed a frame of the new epoch.
   receiver.engine_v2_anchor_pending = false;
+  receiver.engine_v2_ptp_hold = false;
 }
 
 // Local -> sender clock offset, and whether that clock is actually locked.
@@ -950,11 +951,19 @@ size_t audio_receiver_read(int16_t *buffer, size_t samples) {
     // skips the cursor to the right place with the audio still buffered.
     if (!locked && receiver.engine_v2_anchor_uses_ptp &&
         e->scheduler.state == AUDIO_SCHED_PLAYING) {
+      receiver.engine_v2_ptp_hold = true;
       memset(buffer, 0, samples * (size_t)e->format.channels * sizeof(int16_t));
       audio_trace_render(e, epoch, local_ns, network_ns,
                          receiver.engine_v2_anchor_uses_ptp, locked,
                          receiver.seek_backlog_dropped, buffer, samples, 0);
       return samples;
+    }
+    if (receiver.engine_v2_ptp_hold && locked) {
+      // The cursor stood still for the whole hold: re-acquire now rather
+      // than play late audio until the confirmed step catches up (~1-2 s
+      // measured, -960 ms off on a group join).
+      receiver.engine_v2_ptp_hold = false;
+      audio_scheduler_request_reacquire(&e->scheduler);
     }
     size_t n = audio_engine_v2_render(e, network_ns, domain, buffer, samples);
     audio_trace_render(e, epoch, local_ns, network_ns,
