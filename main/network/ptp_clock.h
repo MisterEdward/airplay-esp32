@@ -75,13 +75,21 @@ void ptp_clock_notify_resume(uint32_t pause_duration_ms);
 // as lock for an anchor, a restart or any other PTP user.
 typedef enum {
   PTP_UNAVAILABLE,
-  PTP_HOLDOVER,
+  PTP_HOLDOVER,    // last locked offset of the grandmaster just left
+  PTP_PROVISIONAL, // a few consistent samples of the new one, before lock
   PTP_LOCKED,
 } ptp_playout_t;
 ptp_playout_t ptp_clock_playout(uint64_t timeline_id, bool continuing,
                                 int64_t *offset_ns);
+// For an armed buffered start that has not played yet: with fast start on,
+// holdover and the provisional offset count too; otherwise only the lock.
+ptp_playout_t ptp_clock_start_playout(uint64_t timeline_id, int64_t *offset_ns);
 void ptp_clock_set_holdover(bool enabled);
 bool ptp_clock_get_holdover(void);
+// Volatile: let an armed buffered start use holdover or a provisional
+// offset (3 samples within 10 ms) instead of waiting for the full lock.
+void ptp_clock_set_fast_start(bool enabled);
+bool ptp_clock_get_fast_start(void);
 
 /**
  * Get synchronization statistics.

@@ -228,10 +228,21 @@ static void audio_receiver_reset_engine_v2(void) {
 // compute_early_us() in audio_timing.c this must be re-read on every render:
 // before a lock the offset is 0, and freezing that value places the anchor
 // days from local time and wraps the int32 RTP delta.
+// An armed buffered start that has not played yet may use holdover or a
+// provisional offset (fast start). The first full lock then corrects it like
+// a holdover: continue, crossfade or re-acquire.
+static bool start_may_bridge(void) {
+  const audio_engine_v2_t *e = &receiver.engine_v2;
+  return receiver.stream == receiver.buffered_stream &&
+         !receiver.engine_v2_anchor_pending && e->playing && e->clock_map.valid;
+}
+
 static int64_t audio_receiver_network_offset_ns(bool *locked, bool *bridged,
-                                                size_t frames) {
+                                                size_t frames,
+                                                ptp_playout_t *how) {
   const audio_engine_v2_t *e = &receiver.engine_v2;
   *bridged = false;
+  *how = PTP_UNAVAILABLE;
   if (!receiver.engine_v2_anchor_uses_ptp) {
     *locked = ntp_clock_is_locked();
     return *locked ? ntp_clock_get_offset_ns() : 0;
@@ -245,11 +256,14 @@ static int64_t audio_receiver_network_offset_ns(bool *locked, bool *bridged,
                             e->clock_map.valid;
     state = audio_handover_read(&receiver.handover, id, continuing, frames,
                                 &offset);
+  } else if (start_may_bridge()) {
+    state = ptp_clock_start_playout(id, &offset);
   } else {
     state = ptp_clock_playout(id, false, &offset);
   }
+  *how = state;
   *locked = state == PTP_LOCKED;
-  *bridged = state == PTP_HOLDOVER;
+  *bridged = state == PTP_HOLDOVER || state == PTP_PROVISIONAL;
   return offset;
 }
 
@@ -258,9 +272,22 @@ static int64_t audio_receiver_network_offset_ns(bool *locked, bool *bridged,
 // and wrap the int32 RTP delta into a meaningless position.
 // Retried from the playback task; re-arming with identical values is a no-op.
 static void audio_receiver_arm_engine_v2_anchor(void) {
-  if (!receiver.engine_v2_anchor_pending ||
-      !(receiver.engine_v2_anchor_uses_ptp ? ptp_clock_is_locked()
-                                           : ntp_clock_is_locked())) {
+  if (!receiver.engine_v2_anchor_pending) {
+    return;
+  }
+  bool usable;
+  if (!receiver.engine_v2_anchor_uses_ptp) {
+    usable = ntp_clock_is_locked();
+  } else if (ptp_clock_is_locked()) {
+    usable = true;
+  } else {
+    // Fast start: arm a buffered anchor on holdover or a provisional offset.
+    int64_t offset;
+    usable = receiver.stream == receiver.buffered_stream &&
+             ptp_clock_start_playout(receiver.engine_v2_anchor_clock_id,
+                                     &offset) != PTP_UNAVAILABLE;
+  }
+  if (!usable) {
     return;
   }
   if (audio_engine_v2_set_anchor(&receiver.engine_v2,
@@ -969,14 +996,16 @@ static size_t read_pcm(int16_t *buffer, size_t samples, int16_t *old) {
     uint32_t epoch = e->scheduler.epoch;
     uint64_t before = e->concealed_samples;
     bool locked, bridged;
+    ptp_playout_t how;
     audio_handover_t *h = &receiver.handover;
     uint32_t projected = h->played;
     uint32_t control = control_version();
     const int64_t local_ns =
         audio_output_get_next_playout_time_ns(esp_timer_get_time());
-    const int64_t network_ns =
-        local_ns + audio_receiver_network_offset_ns(&locked, &bridged, samples);
-    const char *domain = bridged                              ? "holdover"
+    const int64_t network_ns = local_ns + audio_receiver_network_offset_ns(
+                                              &locked, &bridged, samples, &how);
+    const char *domain = how == PTP_PROVISIONAL               ? "provisional"
+                         : bridged                            ? "holdover"
                          : !locked                            ? "unlocked"
                          : receiver.engine_v2_anchor_uses_ptp ? "ptp"
                                                               : "ntp";
@@ -1030,8 +1059,10 @@ static size_t read_pcm(int16_t *buffer, size_t samples, int16_t *old) {
       }
     }
     size_t n = audio_engine_v2_render(e, network_ns, domain, buffer, samples);
-    if (bridged && (e->concealed_samples != before ||
-                    e->scheduler.state != AUDIO_SCHED_PLAYING))
+    // A start on a bridge has projected nothing before its first sample.
+    if (bridged && h->played &&
+        (e->concealed_samples != before ||
+         e->scheduler.state != AUDIO_SCHED_PLAYING))
       h->interrupted = true;
     if (blend) {
       // A seek or pause during either read revokes the outgoing prefix.

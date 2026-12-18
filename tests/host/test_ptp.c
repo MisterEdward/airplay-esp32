@@ -67,6 +67,76 @@ static void start_group(bool enabled) {
   assert(ptp.locked);
 }
 
+static int64_t tight(int i) {
+  return 2000000LL + (i % 2) * 500000LL;
+}
+static int64_t loose(int i) {
+  return 2000000LL + (i % 2) * 15000000LL;
+}
+
+// Fast start: an armed start may use holdover or a provisional offset.
+static void test_fast_start(void) {
+  const int64_t mac_off = 93969323769704LL, phone_off = 47793187134900LL;
+  int64_t offset;
+  // A fresh session: three agreeing samples, before the full lock.
+  reset();
+  memset(ptp.announced, 0, sizeof(ptp.announced));
+  ptp.tracked_clock_id = PHONE;
+  announce(PHONE, PHONE);
+  ptp_clock_set_fast_start(false);
+  feed(2, phone_off, tight);
+  assert(!ptp.locked);
+  assert(ptp_clock_start_playout(PHONE, &offset) == PTP_UNAVAILABLE);
+  feed(1, phone_off, tight);
+  assert(!ptp.locked);
+  assert(ptp_clock_start_playout(PHONE, &offset) == PTP_UNAVAILABLE); // off
+  ptp_clock_set_fast_start(true);
+  assert(ptp_clock_start_playout(PHONE, &offset) == PTP_PROVISIONAL);
+  assert(offset == ptp.filtered_offset_ns);
+  assert(llabs(offset - (phone_off - 2000000LL)) < 1000000LL);
+  assert(ptp_clock_playout(PHONE, false, &offset) == PTP_UNAVAILABLE);
+  assert(ptp_clock_playout(PHONE, true, &offset) == PTP_PROVISIONAL);
+  fake_now_us += 600000; // stale
+  assert(ptp_clock_start_playout(PHONE, &offset) == PTP_UNAVAILABLE);
+  // Samples that disagree by 15 ms are not trusted before the lock.
+  reset();
+  memset(ptp.announced, 0, sizeof(ptp.announced));
+  ptp.tracked_clock_id = PHONE;
+  announce(PHONE, PHONE);
+  feed(3, phone_off, loose);
+  assert(!ptp.locked);
+  assert(ptp_clock_start_playout(PHONE, &offset) == PTP_UNAVAILABLE);
+  // Group start: locked on the phone, then the MacBook becomes grandmaster.
+  reset();
+  memset(ptp.announced, 0, sizeof(ptp.announced));
+  ptp.tracked_clock_id = PHONE;
+  announce(PHONE, PHONE);
+  feed(40, phone_off, tight);
+  assert(ptp.locked);
+  const int64_t phone_locked = ptp.filtered_offset_ns;
+  announce(PHONE, MAC);
+  assert(!ptp.locked && ptp.relate_pending);
+  // An anchor in the phone's timescale starts at once on holdover.
+  assert(ptp_clock_start_playout(PHONE, &offset) == PTP_HOLDOVER);
+  assert(offset == phone_locked);
+  // One in the MacBook's timescale waits for three agreeing samples.
+  assert(ptp_clock_start_playout(MAC, &offset) == PTP_UNAVAILABLE);
+  feed(3, mac_off, tight);
+  assert(!ptp.locked);
+  assert(ptp_clock_start_playout(MAC, &offset) == PTP_PROVISIONAL);
+  assert(llabs(offset - (mac_off - 2000000LL)) < 1000000LL);
+  assert(ptp_clock_start_playout(PHONE, &offset) == PTP_HOLDOVER);
+  // The full lock relates both, as before.
+  feed(40, mac_off, tight);
+  assert(ptp.locked);
+  assert(ptp_clock_start_playout(MAC, &offset) == PTP_LOCKED);
+  assert(ptp_clock_start_playout(PHONE, &offset) == PTP_LOCKED);
+  assert(llabs(offset - phone_locked) < 10000000LL);
+  ptp_clock_set_fast_start(false);
+  printf("fast start: provisional after 3 agreeing samples, holdover for "
+         "the old timescale\n");
+}
+
 static void test_holdover(void) {
   int64_t offset;
   assert(ptp_clock_get_holdover()); // on by default
@@ -285,6 +355,7 @@ int main(void) {
       (long long)((ptp_clock_get_offset_for_ns(PHONE) - phone_locked) / 1000));
 
   test_holdover();
+  test_fast_start();
   printf("host ptp tests passed\n");
   return 0;
 }

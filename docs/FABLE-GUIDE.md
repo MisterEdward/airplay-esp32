@@ -348,6 +348,13 @@ accepts `kb` for the next SETUP and the following volatile switches.
   error. Seeks, pauses, flushes, new anchors or missing PCM during it fall
   back to the exact re-acquisition. `blend=0` restores the 8 ms silent
   re-acquisition.
+- `fast=1` (experiment, default off) lets an armed buffered start play
+  before the PTP lock: on holdover when the anchor is in the grandmaster
+  just left, or on a provisional offset of the new one once 3 accepted
+  samples agree within 10 ms. The first full lock then runs the handover
+  decision (continue, `blend` crossfade or re-acquisition). Aimed at group
+  starts, where the MacBook becomes grandmaster at the start and Fable
+  waited for a fresh lock (measured 160-665 ms behind the MacBook).
 - `apap=5` (default) advertises the receiver-chosen anchor profile: bits
   59/60, extended bits 68 and 72 (`fex` in TXT and `featuresEx` in /info)
   and source version 450.1.  Senders then open a Media Data Control

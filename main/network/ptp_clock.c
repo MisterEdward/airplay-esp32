@@ -88,6 +88,14 @@ static const char *TAG = "ptp_clock";
 // local projection must expire even if the new GM never sends a Sync.
 #define HOLDOVER_FRESH_MS 375
 #define HOLDOVER_LIMIT_MS 1250
+// A start may use the new grandmaster before the full lock once this many
+// accepted samples agree within this spread and the last one is recent.
+// The full lock then corrects the cursor (continue, crossfade or
+// re-acquire), as after a holdover.
+#define PROVISIONAL_SAMPLES   3
+#define PROVISIONAL_SPREAD_NS 10000000LL
+#define PROVISIONAL_AGE_MS    500
+static bool fast_start_enabled;
 // On by default; seek_mode?holdover=0 restores the plain silent hold.
 static bool holdover_enabled = true;
 static portMUX_TYPE playout_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -182,6 +190,8 @@ static struct {
   uint64_t relate_to_gm;
   int64_t relate_from_offset_ns;
   uint32_t holdover_sample_ms;
+  uint32_t prov_samples; // accepted samples since the filter was reset
+  int64_t prov_min_ns, prov_max_ns;
 } ptp = {0};
 
 static uint64_t parse_ptp_clock_id(const uint8_t *data);
@@ -250,6 +260,7 @@ static void reset_filter(void) {
   ptp.awaiting_followup = false;
   ptp.step_run = 0;
   ptp.last_jump_ms = 0;
+  ptp.prov_samples = 0;
 }
 
 static void note_announce(const uint8_t *data, size_t len) {
@@ -442,6 +453,13 @@ static void update_offset(int64_t new_offset_ns) {
     }
   }
 
+  portENTER_CRITICAL(&playout_mux);
+  if (ptp.prov_samples == 0 || new_offset_ns < ptp.prov_min_ns)
+    ptp.prov_min_ns = new_offset_ns;
+  if (ptp.prov_samples == 0 || new_offset_ns > ptp.prov_max_ns)
+    ptp.prov_max_ns = new_offset_ns;
+  ptp.prov_samples++;
+  portEXIT_CRITICAL(&playout_mux);
   ptp.previous_offset = smoothed_offset;
   ptp.previous_offset_time_ms = now_ms;
   log_jump(smoothed_offset, now_ms);
@@ -939,6 +957,19 @@ void ptp_clock_set_holdover(bool enabled) {
   portEXIT_CRITICAL(&playout_mux);
 }
 
+void ptp_clock_set_fast_start(bool enabled) {
+  portENTER_CRITICAL(&playout_mux);
+  fast_start_enabled = enabled;
+  portEXIT_CRITICAL(&playout_mux);
+}
+
+bool ptp_clock_get_fast_start(void) {
+  portENTER_CRITICAL(&playout_mux);
+  bool enabled = fast_start_enabled;
+  portEXIT_CRITICAL(&playout_mux);
+  return enabled;
+}
+
 bool ptp_clock_get_holdover(void) {
   portENTER_CRITICAL(&playout_mux);
   bool enabled = holdover_enabled;
@@ -976,8 +1007,16 @@ int64_t ptp_clock_get_offset_for_ns(uint64_t timeline_id) {
   return offset;
 }
 
-ptp_playout_t ptp_clock_playout(uint64_t timeline_id, bool continuing,
-                                int64_t *offset_ns) {
+static bool provisional_at(uint32_t now_ms) {
+  return fast_start_enabled && ptp.prov_samples >= PROVISIONAL_SAMPLES &&
+         ptp.prov_max_ns - ptp.prov_min_ns <= PROVISIONAL_SPREAD_NS &&
+         ptp.last_sync_ms && now_ms - ptp.last_sync_ms <= PROVISIONAL_AGE_MS;
+}
+
+// Locked, else holdover on the grandmaster just left, else a provisional
+// offset of the new one. Callers say which bridges they may use.
+static ptp_playout_t playout(uint64_t timeline_id, bool holdover_ok,
+                             bool provisional_ok, int64_t *offset_ns) {
   ptp_playout_t result = PTP_UNAVAILABLE;
   int64_t offset = 0;
   portENTER_CRITICAL(&playout_mux);
@@ -986,18 +1025,44 @@ ptp_playout_t ptp_clock_playout(uint64_t timeline_id, bool continuing,
     offset = ptp.filtered_offset_ns;
     translate(timeline_id, &offset);
     result = PTP_LOCKED;
-  } else if (continuing && ptp.relate_pending && ptp.holdover_sample_ms &&
+  } else if (holdover_ok && ptp.relate_pending && ptp.holdover_sample_ms &&
              now_ms - ptp.holdover_sample_ms < HOLDOVER_LIMIT_MS) {
     // Until relate_timescales(), left[] still refers to the previous GM.
     // On rejoin the anchor can already name the incoming GM via left[].
-    offset = ptp.relate_from_offset_ns;
-    if (timeline_id == ptp.relate_from_gm || translate(timeline_id, &offset)) {
+    int64_t held = ptp.relate_from_offset_ns;
+    if (timeline_id == ptp.relate_from_gm || translate(timeline_id, &held)) {
+      offset = held;
       result = PTP_HOLDOVER;
+    }
+  }
+  if (result == PTP_UNAVAILABLE && provisional_ok && provisional_at(now_ms)) {
+    // The filter already follows the new grandmaster. Before the relation
+    // exists only an anchor in its own timescale can use it.
+    offset = ptp.filtered_offset_ns;
+    if (!ptp.relate_pending) {
+      translate(timeline_id, &offset);
+      result = PTP_PROVISIONAL;
+    } else if (timeline_id == 0 || timeline_id == ptp.relate_to_gm) {
+      result = PTP_PROVISIONAL;
     }
   }
   portEXIT_CRITICAL(&playout_mux);
   *offset_ns = result == PTP_UNAVAILABLE ? 0 : offset;
   return result;
+}
+
+ptp_playout_t ptp_clock_playout(uint64_t timeline_id, bool continuing,
+                                int64_t *offset_ns) {
+  return playout(timeline_id, continuing, continuing, offset_ns);
+}
+
+ptp_playout_t ptp_clock_start_playout(uint64_t timeline_id,
+                                      int64_t *offset_ns) {
+  bool fast;
+  portENTER_CRITICAL(&playout_mux);
+  fast = fast_start_enabled;
+  portEXIT_CRITICAL(&playout_mux);
+  return playout(timeline_id, fast, fast, offset_ns);
 }
 
 void ptp_clock_set_master_clock_id(uint64_t clock_id) {
