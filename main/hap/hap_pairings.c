@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hap_pairings.h"
 
+#include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "tlv8.h"
@@ -18,6 +20,13 @@ typedef struct {
 } pairing_t;
 
 static pairing_t s_pairings[HAP_PAIRINGS_MAX];
+
+static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t s_revision, s_saved;
+
+static bool valid_id(const uint8_t *id, size_t len) {
+  return id && len && len <= HAP_PAIRING_ID_MAX && !memchr(id, 0, len);
+}
 
 static pairing_t *find(const char *id) {
   for (int i = 0; i < HAP_PAIRINGS_MAX; i++) {
@@ -38,32 +47,43 @@ static size_t state2(uint8_t *out, size_t cap, uint8_t error) {
   return tlv8_encoder_size(&enc);
 }
 
-size_t hap_pairings_add_remove(const uint8_t *req, size_t req_len, uint8_t *out,
-                               size_t cap) {
+static size_t change_locked(const uint8_t *req, size_t req_len, uint8_t *out,
+                            size_t cap) {
+  if (!tlv8_valid_single(req, req_len))
+    return 0;
   size_t id_len = 0, pk_len = 0, m_len = 0, perm_len = 0;
   const uint8_t *id = tlv8_find(req, req_len, TLV_TYPE_IDENTIFIER, &id_len);
   const uint8_t *pk = tlv8_find(req, req_len, TLV_TYPE_PUBLIC_KEY, &pk_len);
   const uint8_t *m = tlv8_find(req, req_len, TLV_TYPE_METHOD, &m_len);
   const uint8_t *perm =
       tlv8_find(req, req_len, TLV_TYPE_PERMISSIONS, &perm_len);
-  if (!id || id_len == 0 || id_len > HAP_PAIRING_ID_MAX) {
+  if (!valid_id(id, id_len) || cap < 3 || !m || m_len != 1 ||
+      (m[0] != METHOD_ADD && m[0] != METHOD_REMOVE)) {
     return 0;
   }
   char key[HAP_PAIRING_ID_MAX + 1];
   memcpy(key, id, id_len);
   key[id_len] = '\0';
-  // Remove carries no public key; add always does (as in shairport-sync).
-  bool remove = (m && m_len == 1 && m[0] == METHOD_REMOVE) ||
-                (!pk && !(m && m_len == 1 && m[0] == METHOD_ADD));
   pairing_t *p = find(key);
-  if (remove) {
+  if (m[0] == METHOD_REMOVE) {
     if (p) {
-      p->used = false;
+      memset(p, 0, sizeof(*p));
+      s_revision++;
     }
     return state2(out, cap, 0);
   }
-  if (!pk || pk_len != 32) {
+  if (!pk || pk_len != 32 || (perm && perm_len != 1)) {
     return 0;
+  }
+  uint8_t permissions = perm ? perm[0] : 0;
+  if (p) {
+    // Changing an existing key requires an explicit remove, then add.
+    if (memcmp(p->pk, pk, 32)) {
+      return state2(out, cap, TLV_ERROR_AUTHENTICATION);
+    }
+    if (p->permissions == permissions) {
+      return state2(out, cap, 0);
+    }
   }
   if (!p) {
     for (int i = 0; i < HAP_PAIRINGS_MAX && !p; i++) {
@@ -77,12 +97,21 @@ size_t hap_pairings_add_remove(const uint8_t *req, size_t req_len, uint8_t *out,
   }
   memcpy(p->id, key, id_len + 1);
   memcpy(p->pk, pk, 32);
-  p->permissions = perm && perm_len == 1 ? perm[0] : 1;
+  p->permissions = permissions;
+  s_revision++;
   p->used = true;
   return state2(out, cap, 0);
 }
 
-size_t hap_pairings_list(uint8_t *out, size_t cap) {
+size_t hap_pairings_add_remove(const uint8_t *req, size_t len, uint8_t *out,
+                               size_t cap) {
+  pthread_mutex_lock(&s_lock);
+  size_t n = change_locked(req, len, out, cap);
+  pthread_mutex_unlock(&s_lock);
+  return n;
+}
+
+static size_t list_locked(uint8_t *out, size_t cap) {
   tlv8_encoder_t enc;
   tlv8_encoder_init(&enc, out, cap);
   if (!tlv8_encode_byte(&enc, TLV_TYPE_STATE, 2)) {
@@ -106,14 +135,133 @@ size_t hap_pairings_list(uint8_t *out, size_t cap) {
   return tlv8_encoder_size(&enc);
 }
 
-size_t hap_pairings_count(void) {
-  size_t n = 0;
-  for (int i = 0; i < HAP_PAIRINGS_MAX; i++) {
-    n += s_pairings[i].used;
-  }
+size_t hap_pairings_list(uint8_t *out, size_t cap) {
+  pthread_mutex_lock(&s_lock);
+  size_t n = list_locked(out, cap);
+  pthread_mutex_unlock(&s_lock);
   return n;
 }
 
+size_t hap_pairings_info(hap_peer_info_t *peers, bool *dirty) {
+  size_t n = 0;
+  pthread_mutex_lock(&s_lock);
+  for (int i = 0; i < HAP_PAIRINGS_MAX; i++) {
+    const pairing_t *p = &s_pairings[i];
+    if (p->used) {
+      if (peers) {
+        memcpy(peers[n].id, p->id, sizeof(p->id));
+        peers[n].permissions = p->permissions;
+      }
+      n++;
+    }
+  }
+  if (dirty)
+    *dirty = s_revision != s_saved;
+  pthread_mutex_unlock(&s_lock);
+  return n;
+}
+
+size_t hap_pairings_count(void) {
+  return hap_pairings_info(NULL, NULL);
+}
+
+bool hap_pairings_lookup(const uint8_t *id, size_t len, uint8_t pk[32]) {
+  if (!valid_id(id, len))
+    return false;
+  char key[HAP_PAIRING_ID_MAX + 1];
+  memcpy(key, id, len);
+  key[len] = 0;
+  pthread_mutex_lock(&s_lock);
+  pairing_t *p = find(key);
+  if (p)
+    memcpy(pk, p->pk, 32);
+  pthread_mutex_unlock(&s_lock);
+  return p != NULL;
+}
+
 void hap_pairings_clear(void) {
+  pthread_mutex_lock(&s_lock);
   memset(s_pairings, 0, sizeof(s_pairings));
+  s_revision++;
+  pthread_mutex_unlock(&s_lock);
+}
+
+bool hap_pairings_dirty(void) {
+  pthread_mutex_lock(&s_lock);
+  bool dirty = s_revision != s_saved;
+  pthread_mutex_unlock(&s_lock);
+  return dirty;
+}
+
+// NVS supplies the CRC. Store only used slots, without compiler padding.
+// HK, format version, count, then {id length, id, Ed25519 public key, perms}.
+size_t hap_pairings_snapshot(uint8_t *blob, size_t cap, uint32_t *revision) {
+  if (cap < HAP_BLOB_CAP)
+    return 0;
+  memcpy(blob, "HK", 2);
+  blob[2] = 1;
+  blob[3] = 0;
+  size_t pos = 4;
+  pthread_mutex_lock(&s_lock);
+  for (int i = 0; i < HAP_PAIRINGS_MAX; i++) {
+    const pairing_t *p = &s_pairings[i];
+    if (!p->used)
+      continue;
+    size_t n = strlen(p->id);
+    blob[pos++] = n;
+    memcpy(blob + pos, p->id, n);
+    pos += n;
+    memcpy(blob + pos, p->pk, 32);
+    pos += 32;
+    blob[pos++] = p->permissions;
+    blob[3]++;
+  }
+  *revision = s_revision;
+  pthread_mutex_unlock(&s_lock);
+  return pos;
+}
+
+void hap_pairings_saved(uint32_t revision) {
+  pthread_mutex_lock(&s_lock);
+  if (revision == s_revision)
+    s_saved = revision;
+  pthread_mutex_unlock(&s_lock);
+}
+
+bool hap_pairings_restore(const uint8_t *blob, size_t len) {
+  if (len < 4 || memcmp(blob, "HK", 2) || blob[2] != 1 ||
+      blob[3] > HAP_PAIRINGS_MAX)
+    return false;
+  pairing_t *next = calloc(HAP_PAIRINGS_MAX, sizeof(*next));
+  if (!next)
+    return false;
+  size_t pos = 4;
+  for (int i = 0; i < blob[3]; i++) {
+    if (pos == len)
+      goto bad;
+    size_t n = blob[pos++];
+    if (len - pos < n + 33 || !valid_id(blob + pos, n))
+      goto bad;
+    memcpy(next[i].id, blob + pos, n);
+    for (int j = 0; j < i; j++) {
+      if (!strcmp(next[i].id, next[j].id))
+        goto bad;
+    }
+    pos += n;
+    memcpy(next[i].pk, blob + pos, 32);
+    pos += 32;
+    next[i].permissions = blob[pos++];
+    next[i].used = true;
+  }
+  if (pos != len)
+    goto bad;
+  pthread_mutex_lock(&s_lock);
+  memcpy(s_pairings, next, sizeof(s_pairings));
+  s_saved = ++s_revision;
+  pthread_mutex_unlock(&s_lock);
+  free(next);
+  return true;
+bad:
+  free(next);
+  return false;
 }

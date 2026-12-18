@@ -49,6 +49,7 @@ set( SRC_FILES
     "hap/srp_pool.c"
     "hap/tlv8.c"
     "hap/hap_pairings.c"
+    "hap/hap_store.c"
     "network/wifi.c"
     "network/mdns_airplay.c"
     "network/airplay_profile.c"

@@ -7,10 +7,10 @@
 
 /*
  * HomeKit controller pairings added by the Home app (/pair-add,
- * /pair-remove, /pair-list).  RAM only for now: Home adds the speaker over a
+ * /pair-remove, /pair-list).  Home adds the speaker over a
  * transient pair-setup, then registers its controllers here.  The request
  * and reply bodies are TLV8; both functions return the reply length, 0 on a
- * malformed request or a full table.
+ * malformed request. A full table returns MaxPeers.
  */
 #define HAP_PAIRINGS_MAX   16
 #define HAP_PAIRING_ID_MAX 64
@@ -20,3 +20,20 @@ size_t hap_pairings_add_remove(const uint8_t *req, size_t req_len, uint8_t *out,
 size_t hap_pairings_list(uint8_t *out, size_t cap);
 size_t hap_pairings_count(void);
 void hap_pairings_clear(void);
+
+#define HAP_LIST_CAP (3 + HAP_PAIRINGS_MAX * (HAP_PAIRING_ID_MAX + 41))
+#define HAP_BLOB_CAP (4 + HAP_PAIRINGS_MAX * (HAP_PAIRING_ID_MAX + 34))
+
+typedef struct {
+  char id[HAP_PAIRING_ID_MAX + 1];
+  uint8_t permissions;
+} hap_peer_info_t;
+
+// The debug snapshot intentionally excludes keys.
+size_t hap_pairings_info(hap_peer_info_t *peers, bool *dirty);
+bool hap_pairings_lookup(const uint8_t *id, size_t len, uint8_t pk[32]);
+bool hap_pairings_dirty(void);
+size_t hap_pairings_snapshot(uint8_t *blob, size_t cap, uint32_t *revision);
+void hap_pairings_saved(uint32_t revision);
+bool hap_pairings_restore(const uint8_t *blob, size_t len);
+void hap_store_init(void);

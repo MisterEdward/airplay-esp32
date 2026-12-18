@@ -12,6 +12,7 @@
 #include "ethernet.h"
 #include "led.h"
 #include "hap.h"
+#include "hap_pairings.h"
 #include "mdns_airplay.h"
 #include "nvs_flash.h"
 #include "playback_control.h"
@@ -126,6 +127,7 @@ static void start_airplay_services(void) {
     }
 
     ESP_ERROR_CHECK(hap_init());
+    hap_store_init();
     if (!s_audio_ready) {
       ESP_ERROR_CHECK(audio_receiver_init());
       ESP_ERROR_CHECK(audio_output_init());

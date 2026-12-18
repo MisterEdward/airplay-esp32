@@ -11,6 +11,7 @@
 #include "fable_revision.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "hap_pairings.h"
 #include "log_stream.h"
 #include "ptp_clock.h"
 #include "rtsp_events.h"
@@ -18,6 +19,7 @@
 #include "settings.h"
 
 #include <inttypes.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef CONFIG_USB_AUDIO_SOURCE
@@ -158,6 +160,23 @@ cJSON *device_status_build_json(void) {
     cJSON_AddBoolToObject(airplay, "connected", false);
   }
   cJSON_AddItemToObject(root, "airplay", airplay);
+
+  hap_peer_info_t *peers = calloc(HAP_PAIRINGS_MAX, sizeof(*peers));
+  if (peers) {
+    bool dirty;
+    size_t n = hap_pairings_info(peers, &dirty);
+    cJSON *hk = cJSON_AddObjectToObject(root, "homekit");
+    cJSON_AddNumberToObject(hk, "count", n);
+    cJSON_AddBoolToObject(hk, "dirty", dirty);
+    cJSON *list = cJSON_AddArrayToObject(hk, "controllers");
+    for (size_t i = 0; i < n; i++) {
+      cJSON *peer = cJSON_CreateObject();
+      cJSON_AddStringToObject(peer, "id", peers[i].id);
+      cJSON_AddNumberToObject(peer, "permissions", peers[i].permissions);
+      cJSON_AddItemToArray(list, peer);
+    }
+    free(peers);
+  }
 
   // ---- Now playing -----------------------------------------------------
   cJSON *np = cJSON_CreateObject();

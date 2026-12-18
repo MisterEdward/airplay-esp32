@@ -57,6 +57,51 @@ int main(void) {
   }
   assert(hap_pairings_count() == HAP_PAIRINGS_MAX);
   assert(hap_pairings_list(out, sizeof(out)) > 0);
+  uint8_t blob[HAP_BLOB_CAP], got[32], list[HAP_LIST_CAP];
+  uint32_t rev;
+  hap_pairings_clear();
+  char id[65];
+  memset(id, 'x', 64);
+  id[64] = 0;
+  for (int i = 0; i < 16; i++) {
+    id[0] = 'A' + i;
+    len = request(req, sizeof(req), 3, id, pk);
+    assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+  }
+  assert(hap_pairings_list(list, sizeof(list)) == sizeof(list) - 2);
+  assert(hap_pairings_dirty());
+  assert(hap_pairings_snapshot(blob, sizeof(blob), &rev) == sizeof(blob));
+  hap_pairings_clear();
+  assert(hap_pairings_restore(blob, sizeof(blob)));
+  assert(!hap_pairings_dirty() && hap_pairings_count() == 16);
+  assert(hap_pairings_lookup((uint8_t *)id, 64, got) && !memcmp(got, pk, 32));
+  for (size_t i = 0; i < sizeof(blob); i++)
+    assert(!hap_pairings_restore(blob, i));
+  blob[2] = 99;
+  assert(!hap_pairings_restore(blob, sizeof(blob)));
+  blob[2] = 1;
+  blob[5 + 98] = blob[5];
+  assert(!hap_pairings_restore(blob, sizeof(blob)));
+  assert(hap_pairings_count() == 16 && !hap_pairings_dirty());
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3 &&
+         !hap_pairings_dirty());
+  pk[1]++;
+  len = request(req, sizeof(req), 3, id, pk);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 6 &&
+         out[5] == TLV_ERROR_AUTHENTICATION);
+  assert(!hap_pairings_dirty());
+  len = request(req, sizeof(req), 4, id, NULL);
+  req[len] = 1;
+  assert(!hap_pairings_add_remove(req, len + 1, out, sizeof(out)));
+  assert(hap_pairings_snapshot(blob, sizeof(blob), &rev));
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+  hap_pairings_saved(rev);
+  assert(hap_pairings_dirty());
+  n = hap_pairings_snapshot(blob, sizeof(blob), &rev);
+  hap_pairings_saved(rev);
+  assert(!hap_pairings_dirty() && hap_pairings_restore(blob, n));
+  assert(hap_pairings_count() == 15 &&
+         !hap_pairings_lookup((uint8_t *)id, 64, got));
   puts("HAP pairings passed");
   return 0;
 }

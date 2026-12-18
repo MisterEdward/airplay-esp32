@@ -91,3 +91,6 @@ const uint8_t *tlv8_find(const uint8_t *data, size_t data_len, uint8_t type,
 bool tlv8_decode_concat(const uint8_t *data, size_t data_len, uint8_t type,
                         uint8_t *out_buffer, size_t out_capacity,
                         size_t *out_len);
+
+// Single-value HAP messages with no fragmented fields or separators.
+bool tlv8_valid_single(const uint8_t *data, size_t len);

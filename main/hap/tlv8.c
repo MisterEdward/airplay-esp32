@@ -110,3 +110,19 @@ bool tlv8_decode_concat(const uint8_t *data, size_t data_len, uint8_t type,
   *out_len = out_offset;
   return found;
 }
+
+bool tlv8_valid_single(const uint8_t *data, size_t len) {
+  uint8_t seen[32] = {0};
+  while (len) {
+    if (len < 2 || data[1] > len - 2)
+      return false;
+    uint8_t type = data[0], mask = 1u << (type % 8);
+    if (seen[type / 8] & mask)
+      return false;
+    seen[type / 8] |= mask;
+    size_t n = 2 + data[1];
+    data += n;
+    len -= n;
+  }
+  return true;
+}

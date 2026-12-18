@@ -1047,7 +1047,12 @@ static void handle_post(int socket, rtsp_conn_t *conn,
              strstr(req->path, "/pair-remove") ||
              strstr(req->path, "/pair-list")) {
     // Home app: register, drop or list its controllers (TLV8 both ways).
-    uint8_t reply[1536];
+    if (!conn->encrypted_mode) {
+      rtsp_send_response(socket, conn, 403, "Forbidden", req->cseq, NULL, NULL,
+                         0);
+      return;
+    }
+    uint8_t reply[HAP_LIST_CAP];
     size_t n =
         strstr(req->path, "/pair-list")
             ? hap_pairings_list(reply, sizeof(reply))
