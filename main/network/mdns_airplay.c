@@ -46,12 +46,14 @@ static const char *TAG = "mdns_airplay";
 // AppleTV3,2 = Apple TV, AudioAccessory5,1 = HomePod mini (speaker)
 #define AIRPLAY_MODEL "AudioAccessory5,1"
 // Home app identity (seek_mode?home=0|1|2).  0: HomePod mini model and a
-// zero pi, which the Home app does not list.  1 (default): own model and a
-// pi derived from the MAC; Home adds it and Siri can play on it.  2: HomePod
-// mini model with the real pi, for the HomePod icon in Home.
+// zero pi, which the Home app does not list.  1: own model and a pi derived
+// from the MAC; the Home app lists it under Add Accessory.  2 (default): the
+// HomePod mini model with the same pi; once added, Home shows the HomePod
+// icon and Siri still plays on it (18 Dec 2026).  To add the speaker to
+// Home again, switch to 1 first.
 #define AIRPLAY_HOME_MODEL "Fable1,1"
 #define AIRPLAY_ZERO_PI    "00000000-0000-0000-0000-000000000000"
-static volatile int s_home_ident = 1;
+static volatile int s_home_ident = 2;
 static char s_pairing_id[37] = AIRPLAY_ZERO_PI;
 
 const char *mdns_airplay_model(void) {

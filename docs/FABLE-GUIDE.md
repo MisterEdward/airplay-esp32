@@ -352,6 +352,13 @@ accepts `kb` for the next SETUP and the following volatile switches.
   old one until they rediscover the speaker); 1-4 are the discovery steps.
 - `lead=<ms>` (20-1000) and `preroll=<ms>` tune the `strt` start.  Below
   ~150 ms lead the first audio was sometimes cut.
+- `home=2` (default) makes Fable usable from Apple Home and Siri: a pairing
+  identity (`pi`) derived from the MAC, the HomePod mini model, and answers
+  to the Home app's `/pair-add`, `/pair-list`, `/pair-remove` and
+  `/configure` (controllers kept in RAM).  Home only lists the speaker under
+  Add Accessory with `home=1` (model `Fable1,1`): use that to add it, then
+  go back to 2 for the HomePod icon.  `home=0` is the old identity, hidden
+  from Home.
 - `mdclog=1` dumps every SETUP plist and MDC message.  Off by default: it
   fills the journal within a few sessions.
 - `seq=1` (default) uses the **latest** immediate `flushUntilSeq`, modulo
