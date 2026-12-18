@@ -233,6 +233,10 @@ int rtsp_send_response(int socket, rtsp_conn_t *conn, int status_code,
                           status_code, status_text, cseq, server_version(conn));
   }
 
+  if (header_len < 0 || (size_t)header_len >= sizeof(header)) {
+    ESP_LOGE(TAG, "RTSP response headers too long");
+    return -1;
+  }
   // Build complete response
   size_t total_len = (size_t)header_len + body_len;
   uint8_t *response = malloc(total_len);

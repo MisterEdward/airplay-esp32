@@ -721,6 +721,47 @@ int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
 // Handler implementations
 // ============================================================================
 
+// A legacy sender can probe on one socket and challenge ANNOUNCE on
+// another. Bind the response to this request only.
+static void send_legacy_ok(int socket, rtsp_conn_t *conn,
+                           const rtsp_request_t *req, const uint8_t *raw,
+                           size_t raw_len, const char *headers) {
+  const char *value = parse_raw_header(raw, raw_len, "Apple-Challenge:");
+  if (!value || conn->encrypted_mode) {
+    rtsp_send_response(socket, conn, 200, "OK", req->cseq, headers, NULL, 0);
+    return;
+  }
+  char challenge[64];
+  strlcpy(challenge, value, sizeof(challenge));
+  conn->protocol_version = 1;
+  esp_netif_ip_info_t ip_info;
+  esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (netif && esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
+    uint8_t mac[6];
+#ifdef CONFIG_AIRPLAY_FORCE_V1
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+#else
+    mdns_airplay_raop_mac(mac);
+#endif
+    char response[512], out[768];
+    if (!rsa_apple_challenge_response(challenge, ip_info.ip.addr, mac, response,
+                                      sizeof(response))) {
+      int n = snprintf(out, sizeof(out), "%sApple-Response: %s\r\n",
+                       headers ? headers : "", response);
+      if (n > 0 && (size_t)n < sizeof(out)) {
+        ESP_LOGI(TAG, "sid=%" PRIu32 " %s challenge=%u reply=%u", conn->sid,
+                 req->method, (unsigned)strlen(challenge),
+                 (unsigned)strlen(response));
+        rtsp_send_response(socket, conn, 200, "OK", req->cseq, out, NULL, 0);
+        return;
+      }
+    }
+  }
+  ESP_LOGW(TAG, "Unable to answer %s challenge", req->method);
+  rtsp_send_response(socket, conn, 500, "Internal Server Error", req->cseq,
+                     NULL, NULL, 0);
+}
+
 static void handle_options(int socket, rtsp_conn_t *conn,
                            const rtsp_request_t *req, const uint8_t *raw,
                            size_t raw_len) {
@@ -729,61 +770,18 @@ static void handle_options(int socket, rtsp_conn_t *conn,
       "OPTIONS, POST, GET, SET_PARAMETER, GET_PARAMETER, SETPEERS, "
       "SETRATEANCHORTIME\r\n";
 
-  // AirPlay v1: handle Apple-Challenge if present. Triggered by request
-  // shape, so safe unconditionally — iOS in AirPlay 2 mode does not send
-  // this header.
-  const char *challenge = parse_raw_header(raw, raw_len, "Apple-Challenge:");
-  if (rtsp_mdc_get_verbose()) {
-    // Diagnostics for AirPlay 1 senders (Apple Music for Windows).
-    ESP_LOGI(TAG, "sid=%" PRIu32 " OPTIONS request:\n%.*s", conn->sid,
-             (int)(raw_len > 700 ? 700 : raw_len), (const char *)raw);
-  }
-  if (challenge) {
-    conn->protocol_version = 1;
 #ifndef CONFIG_AIRPLAY_FORCE_V1
-    if (mdns_airplay_get_raop_classic()) {
-      // What an AirPort Express answers (as shairport-sync does).
-      public_methods =
-          "Public: ANNOUNCE, SETUP, RECORD, PAUSE, FLUSH, TEARDOWN, OPTIONS, "
-          "GET_PARAMETER, SET_PARAMETER\r\n"
-          "Audio-Jack-Status: connected; type=analog\r\n";
-    }
-#endif
-    esp_netif_ip_info_t ip_info;
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (netif && esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
-      uint8_t mac[6];
-#ifdef CONFIG_AIRPLAY_FORCE_V1
-      esp_read_mac(mac, ESP_MAC_WIFI_STA);
-#else
-      mdns_airplay_raop_mac(mac); // the MAC in the RAOP instance name
-#endif
-
-      char response_b64[512];
-      if (rsa_apple_challenge_response(challenge, ip_info.ip.addr, mac,
-                                       response_b64,
-                                       sizeof(response_b64)) == 0) {
-        char headers[768];
-        snprintf(headers, sizeof(headers), "%sApple-Response: %s\r\n",
-                 public_methods, response_b64);
-        if (rtsp_mdc_get_verbose()) {
-          ESP_LOGI(TAG,
-                   "sid=%" PRIu32 " OPTIONS reply (Server: AirTunes/%s):\n%s",
-                   conn->sid,
-                   mdns_airplay_get_raop_classic() ? "105.1 if AirPlay 1"
-                                                   : "profile",
-                   headers);
-        }
-        rtsp_send_response(socket, conn, 200, "OK", req->cseq, headers, NULL,
-                           0);
-        return;
-      }
-    }
-    ESP_LOGW(TAG, "Failed to build Apple-Challenge response");
+  if (mdns_airplay_get_raop_classic() &&
+      parse_raw_header(raw, raw_len, "Apple-Challenge:")) {
+    // What an AirPort Express answers (as shairport-sync does).
+    public_methods =
+        "Public: ANNOUNCE, SETUP, RECORD, PAUSE, FLUSH, TEARDOWN, OPTIONS, "
+        "GET_PARAMETER, SET_PARAMETER\r\n"
+        "Audio-Jack-Status: connected; type=analog\r\n";
   }
+#endif
 
-  rtsp_send_response(socket, conn, 200, "OK", req->cseq, public_methods, NULL,
-                     0);
+  send_legacy_ok(socket, conn, req, raw, raw_len, public_methods);
 }
 
 static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
@@ -1372,14 +1370,12 @@ static void parse_sdp(rtsp_conn_t *conn, const char *sdp, size_t len) {
 static void handle_announce(int socket, rtsp_conn_t *conn,
                             const rtsp_request_t *req, const uint8_t *raw,
                             size_t raw_len) {
-  (void)raw;
-  (void)raw_len;
 
   if (req->body && req->body_len > 0) {
     parse_sdp(conn, (const char *)req->body, req->body_len);
   }
 
-  rtsp_send_ok(socket, conn, req->cseq);
+  send_legacy_ok(socket, conn, req, raw, raw_len, NULL);
 }
 
 static void handle_setup(int socket, rtsp_conn_t *conn,

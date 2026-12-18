@@ -1430,22 +1430,26 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       ESP_LOGW(TAG, "_airplay._tcp withdrawn until restart: %s",
                esp_err_to_name(err));
     }
-    if (httpd_query_key_value(query, "ftor", value, sizeof(value)) == ESP_OK) {
-      uint64_t bits = strtoull(value, NULL, 16);
-      if (mdns_airplay_set_feature_or(bits) != ESP_OK) {
+    const char *masks[] = {"ftor", "ftclr"};
+    for (int i = 0; i < 2; i++) {
+      char hex[17];
+      esp_err_t found =
+          httpd_query_key_value(query, masks[i], hex, sizeof(hex));
+      if (found == ESP_ERR_NOT_FOUND)
+        continue;
+      if (found != ESP_OK || !hex[0] ||
+          hex[strspn(hex, "0123456789abcdefABCDEF")]) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "Expected 1-16 hexadecimal digits");
+      }
+      uint64_t bits = strtoull(hex, NULL, 16);
+      esp_err_t err = i ? mdns_airplay_set_feature_clr(bits)
+                        : mdns_airplay_set_feature_or(bits);
+      if (err != ESP_OK) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "features not published");
       }
-      ESP_LOGW(TAG, "feature OR mask 0x%llx", (unsigned long long)bits);
-    }
-    if (httpd_query_key_value(query, "ftclr", value, sizeof(value)) ==
-        ESP_OK) {
-      uint64_t bits = strtoull(value, NULL, 16);
-      if (mdns_airplay_set_feature_clr(bits) != ESP_OK) {
-        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                                   "features not published");
-      }
-      ESP_LOGW(TAG, "feature clear mask 0x%llx", (unsigned long long)bits);
+      ESP_LOGW(TAG, "%s mask 0x%llx", masks[i], (unsigned long long)bits);
     }
     if (httpd_query_key_value(query, "raophost", value, sizeof(value)) ==
         ESP_OK) {
