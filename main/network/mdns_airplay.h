@@ -28,6 +28,8 @@ esp_err_t mdns_airplay_set_probe(int mode);
  * (experiment, volatile). */
 esp_err_t mdns_airplay_set_feature_or(uint64_t bits);
 uint64_t mdns_airplay_get_feature_or(void);
+/* ftclr=<hex>: feature bits removed from the advertised features. */
+esp_err_t mdns_airplay_set_feature_clr(uint64_t bits);
 
 /* Advertised model and pairing identity (TXT, /info).  0: HomePod mini
  * model and a zero pi (the Home app hides it).  1: model Fable1,1 and a pi
