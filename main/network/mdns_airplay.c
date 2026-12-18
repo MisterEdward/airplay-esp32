@@ -45,23 +45,24 @@ static const char *TAG = "mdns_airplay";
 // Model identifier - AudioAccessory for speaker appearance
 // AppleTV3,2 = Apple TV, AudioAccessory5,1 = HomePod mini (speaker)
 #define AIRPLAY_MODEL "AudioAccessory5,1"
-// Experiment (seek_mode?home=1): a non-Apple model and a pairing identity
-// derived from the MAC.  The Home app does not list Fable as a HomePod
-// mini; shairport-sync, which Home can add, advertises its own model.
+// Home app identity (seek_mode?home=0|1|2).  0: HomePod mini model and a
+// zero pi, which the Home app does not list.  1 (default): own model and a
+// pi derived from the MAC; Home adds it and Siri can play on it.  2: HomePod
+// mini model with the real pi, for the HomePod icon in Home.
 #define AIRPLAY_HOME_MODEL "Fable1,1"
 #define AIRPLAY_ZERO_PI    "00000000-0000-0000-0000-000000000000"
-static volatile bool s_home_ident;
+static volatile int s_home_ident = 1;
 static char s_pairing_id[37] = AIRPLAY_ZERO_PI;
 
 const char *mdns_airplay_model(void) {
-  return s_home_ident ? AIRPLAY_HOME_MODEL : AIRPLAY_MODEL;
+  return s_home_ident == 1 ? AIRPLAY_HOME_MODEL : AIRPLAY_MODEL;
 }
 
 const char *mdns_airplay_pairing_id(void) {
   return s_home_ident ? s_pairing_id : AIRPLAY_ZERO_PI;
 }
 
-bool mdns_airplay_get_home_ident(void) {
+int mdns_airplay_get_home_ident(void) {
   return s_home_ident;
 }
 
@@ -150,7 +151,7 @@ esp_err_t mdns_airplay_set_probe(int mode) {
 #endif
 }
 
-esp_err_t mdns_airplay_set_home_ident(bool on) {
+esp_err_t mdns_airplay_set_home_ident(int on) {
 #ifdef CONFIG_AIRPLAY_FORCE_V1
   (void)on;
   return ESP_ERR_NOT_SUPPORTED;
@@ -166,7 +167,7 @@ esp_err_t mdns_airplay_set_home_ident(bool on) {
     err =
         mdns_service_txt_item_set("_raop", "_tcp", "am", mdns_airplay_model());
   }
-  ESP_LOGW(TAG, "home identity %s: model=%s pi=%s -> %s", on ? "on" : "off",
+  ESP_LOGW(TAG, "home identity %d: model=%s pi=%s -> %s", on,
            mdns_airplay_model(), mdns_airplay_pairing_id(),
            esp_err_to_name(err));
   return err;
@@ -234,9 +235,9 @@ void mdns_airplay_init(void) {
       {"deviceid", device_id},
       {"features", features_str},
       {"flags", AIRPLAY_FLAGS},
-      {"model", AIRPLAY_MODEL},
+      {"model", mdns_airplay_model()},
       {"pk", pk_str},
-      {"pi", "00000000-0000-0000-0000-000000000000"}, // Pairing identity UUID
+      {"pi", mdns_airplay_pairing_id()}, // Pairing identity UUID
       {"srcvers", AIRPLAY_SOURCE_VERSION},
       {"vv", AIRPLAY_PROTOCOL_VERSION},
       {"acl", "0"},
@@ -260,7 +261,7 @@ void mdns_airplay_init(void) {
   // AirPlay v1 (classic RAOP): match squeezelite-esp32 txt record format.
   // No features, no pk, no HAP pairing — just classic RAOP fields.
   mdns_txt_item_t raop_txt[] = {
-      {"am", AIRPLAY_MODEL},
+      {"am", mdns_airplay_model()},
       {"tp", "UDP"},                  // Transport protocol
       {"sm", "false"},                // Sharing mode
       {"sv", "false"},                // Server version (unused)
@@ -280,7 +281,7 @@ void mdns_airplay_init(void) {
   // AirPlay 2 FairPlay/MFi-SAP. ek=1 advertises that an RSA-encrypted key
   // can be supplied via SDP rsaaeskey: at ANNOUNCE time.
   mdns_txt_item_t raop_txt[] = {
-      {"am", AIRPLAY_MODEL},
+      {"am", mdns_airplay_model()},
       {"cn", "0,1,2,3"},              // Audio codecs: PCM, ALAC, AAC, AAC-ELD
       {"da", "true"},                 // Digest auth
       {"ek", "1"},                    // Encryption key available (RSA)

@@ -25,13 +25,14 @@ void mdns_airplay_init(void);
  */
 esp_err_t mdns_airplay_set_probe(int mode);
 
-/* Advertised model and pairing identity (TXT, /info).  Off: HomePod mini
- * model and a zero pi, as before.  On: a non-Apple model and a pi derived
- * from the MAC, for the Home app experiment.  Volatile. */
+/* Advertised model and pairing identity (TXT, /info).  0: HomePod mini
+ * model and a zero pi (the Home app hides it).  1 (boot default): model
+ * Fable1,1 and a pi derived from the MAC; Home can add it.  2: HomePod mini
+ * model with the real pi (HomePod icon in Home).  Volatile. */
 const char *mdns_airplay_model(void);
 const char *mdns_airplay_pairing_id(void);
-esp_err_t mdns_airplay_set_home_ident(bool on);
-bool mdns_airplay_get_home_ident(void);
+esp_err_t mdns_airplay_set_home_ident(int mode);
+int mdns_airplay_get_home_ident(void);
 int mdns_airplay_probe_mode(void);
 void mdns_airplay_get_profile(airplay_profile_t *profile);
 const char *mdns_airplay_source_version(void);
