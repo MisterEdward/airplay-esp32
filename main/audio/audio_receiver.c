@@ -941,6 +941,21 @@ size_t audio_receiver_read(int16_t *buffer, size_t samples) {
     const char *domain = !locked                              ? "unlocked"
                          : receiver.engine_v2_anchor_uses_ptp ? "ptp"
                                                               : "ntp";
+    // The PTP filter restarts on a grandmaster change and is unlocked for
+    // about 0.8 s.  Rendering meanwhile maps local time with offset 0, days
+    // from the anchor: the scheduler then raises its playback floor there
+    // and recycles the buffered audio, so after the re-lock it waited ~3.6 s
+    // for new data (measured 2026-12-18, group leave/join).  Hold the
+    // scheduler instead and play silence; after the lock its step logic
+    // skips the cursor to the right place with the audio still buffered.
+    if (!locked && receiver.engine_v2_anchor_uses_ptp &&
+        e->scheduler.state == AUDIO_SCHED_PLAYING) {
+      memset(buffer, 0, samples * (size_t)e->format.channels * sizeof(int16_t));
+      audio_trace_render(e, epoch, local_ns, network_ns,
+                         receiver.engine_v2_anchor_uses_ptp, locked,
+                         receiver.seek_backlog_dropped, buffer, samples, 0);
+      return samples;
+    }
     size_t n = audio_engine_v2_render(e, network_ns, domain, buffer, samples);
     audio_trace_render(e, epoch, local_ns, network_ns,
                        receiver.engine_v2_anchor_uses_ptp, locked,
