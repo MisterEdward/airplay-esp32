@@ -3,6 +3,7 @@
 #include "esp_log.h"
 #include "audio_engine_v2.h"
 #include "mdc_apap.h"
+#include "mdns.h"
 #include "mdns_airplay.h"
 #include "rtsp_mdc.h"
 #include "esp_http_server.h"
@@ -1417,6 +1418,17 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     }
     if (httpd_query_key_value(query, "lead", value, sizeof(value)) == ESP_OK) {
       mdc_apap_set_local_lead_ms((uint32_t)atoi(value));
+    }
+    if (httpd_query_key_value(query, "noap2", value, sizeof(value)) == ESP_OK) {
+      // Experiment: withdraw _airplay._tcp until the next restart, to see
+      // whether Apple Music for Windows rejects the speaker because of it.
+      if (strcmp(value, "1")) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "noap2 only takes 1; restart to restore");
+      }
+      esp_err_t err = mdns_service_remove("_airplay", "_tcp");
+      ESP_LOGW(TAG, "_airplay._tcp withdrawn until restart: %s",
+               esp_err_to_name(err));
     }
     if (httpd_query_key_value(query, "raop", value, sizeof(value)) == ESP_OK) {
       if (strcmp(value, "0") && strcmp(value, "1")) {
