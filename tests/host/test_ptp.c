@@ -69,7 +69,7 @@ static void start_group(bool enabled) {
 
 static void test_holdover(void) {
   int64_t offset;
-  assert(!ptp_clock_get_holdover());
+  assert(ptp_clock_get_holdover()); // on by default
   for (int enabled = 0; enabled <= 1; ++enabled) {
     start_group(enabled);
     const int64_t old = ptp.filtered_offset_ns;
@@ -132,7 +132,7 @@ static void test_holdover(void) {
   announce(PHONE, PHONE);
   announce(PHONE, MAC); // another change before lock cancels holdover
   assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
-  ptp_clock_set_holdover(false);
+  ptp_clock_set_holdover(true);
 }
 
 int main(void) {

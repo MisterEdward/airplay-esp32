@@ -88,7 +88,8 @@ static const char *TAG = "ptp_clock";
 // local projection must expire even if the new GM never sends a Sync.
 #define HOLDOVER_FRESH_MS 375
 #define HOLDOVER_LIMIT_MS 1250
-static bool holdover_enabled;
+// On by default; seek_mode?holdover=0 restores the plain silent hold.
+static bool holdover_enabled = true;
 static portMUX_TYPE playout_mux = portMUX_INITIALIZER_UNLOCKED;
 
 // PTP state
