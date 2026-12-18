@@ -1,5 +1,6 @@
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_netif.h"
 #include "mdns.h"
 #include <stdio.h>
 #include <string.h>
@@ -133,6 +134,22 @@ const char *mdns_airplay_source_version(void) {
 static volatile bool s_raop_classic;
 static char s_pk_str[65];
 
+// raophost=1 (volatile): publish _raop._tcp under a second, delegated host
+// name on the same IP. Apple Music for Windows rejects every service of a
+// host that also advertises _airplay._tcp, while Apple devices merge the
+// two records by device ID.
+static volatile bool s_raop_host;
+static char s_raop_hostname[MDNS_HOSTNAME_MAX_LEN + 1];
+static char s_raop_instance[80];
+
+static esp_err_t set_raop_txt(mdns_txt_item_t *txt, size_t n) {
+  if (s_raop_host) {
+    return mdns_service_txt_set_for_host(s_raop_instance, "_raop", "_tcp",
+                                         s_raop_hostname, txt, (uint8_t)n);
+  }
+  return mdns_service_txt_set("_raop", "_tcp", txt, (uint8_t)n);
+}
+
 static esp_err_t publish_raop(void) {
   if (s_raop_classic) {
     mdns_txt_item_t txt[] = {
@@ -150,8 +167,7 @@ static esp_err_t publish_raop(void) {
         {"vn", "3"},
         {"txtvers", "1"},
     };
-    return mdns_service_txt_set("_raop", "_tcp", txt,
-                                sizeof(txt) / sizeof(txt[0]));
+    return set_raop_txt(txt, sizeof(txt) / sizeof(txt[0]));
   }
   airplay_profile_t profile;
   mdns_airplay_get_profile(&profile);
@@ -173,8 +189,46 @@ static esp_err_t publish_raop(void) {
       {"vs", profile.srcvers},
       {"vv", AIRPLAY_PROTOCOL_VERSION},
   };
-  return mdns_service_txt_set("_raop", "_tcp", txt,
-                              sizeof(txt) / sizeof(txt[0]));
+  return set_raop_txt(txt, sizeof(txt) / sizeof(txt[0]));
+}
+
+esp_err_t mdns_airplay_set_raop_host(bool on) {
+  if (on == s_raop_host) {
+    return ESP_OK;
+  }
+  esp_err_t err;
+  if (on) {
+    esp_netif_ip_info_t ip;
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (!netif || esp_netif_get_ip_info(netif, &ip) != ESP_OK) {
+      return ESP_ERR_INVALID_STATE;
+    }
+    mdns_ip_addr_t addr = {0};
+    addr.addr.type = ESP_IPADDR_TYPE_V4;
+    addr.addr.u_addr.ip4.addr = ip.ip.addr;
+    err = mdns_delegate_hostname_add(s_raop_hostname, &addr);
+    if (err == ESP_OK) {
+      (void)mdns_service_remove("_raop", "_tcp");
+      err = mdns_service_add_for_host(s_raop_instance, "_raop", "_tcp",
+                                      s_raop_hostname, 7000, NULL, 0);
+    }
+  } else {
+    (void)mdns_service_remove_for_host(s_raop_instance, "_raop", "_tcp",
+                                       s_raop_hostname);
+    (void)mdns_delegate_hostname_remove(s_raop_hostname);
+    err = mdns_service_add(s_raop_instance, "_raop", "_tcp", 7000, NULL, 0);
+  }
+  s_raop_host = on;
+  if (err == ESP_OK) {
+    err = publish_raop();
+  }
+  ESP_LOGW(TAG, "RAOP on host %s.local: %s -> %s", s_raop_hostname,
+           on ? "separate" : "main", esp_err_to_name(err));
+  return err;
+}
+
+bool mdns_airplay_get_raop_host(void) {
+  return s_raop_host;
 }
 
 esp_err_t mdns_airplay_set_raop_classic(bool on) {
@@ -337,6 +391,7 @@ void mdns_airplay_init(void) {
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], device_name);
 #ifndef CONFIG_AIRPLAY_FORCE_V1
   strlcpy(s_raop_device_name, device_name, sizeof(s_raop_device_name));
+  strlcpy(s_raop_instance, service_name, sizeof(s_raop_instance));
 #endif
 
   // Initialize mDNS
@@ -345,6 +400,10 @@ void mdns_airplay_init(void) {
   // Set hostname. A bad name must not panic the device, so this is logged
   // like the service registrations below rather than ESP_ERROR_CHECK'd.
   esp_err_t err_host = mdns_hostname_set(hostname);
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+  snprintf(s_raop_hostname, sizeof(s_raop_hostname), "%.*s-raop",
+           (int)(MDNS_HOSTNAME_MAX_LEN - 5), hostname);
+#endif
   if (err_host != ESP_OK) {
     ESP_LOGE(TAG, "Failed to set mDNS hostname '%s': %s", hostname,
              esp_err_to_name(err_host));
