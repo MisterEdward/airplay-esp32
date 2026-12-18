@@ -985,12 +985,17 @@ static size_t read_pcm(int16_t *buffer, size_t samples, int16_t *old) {
     // from the anchor: the scheduler then raises its playback floor there
     // and recycles the buffered audio, so after the re-lock it waited ~3.6 s
     // for new data. Hold if the old timeline is unavailable. Also protect
-    // the floor if a dry ring entered recovery while running on holdover.
+    // the floor if a dry ring entered recovery while running on holdover,
+    // and before the start: an armed anchor waiting for preroll publishes
+    // the floor at every render, and with offset 0 it recycled the audio
+    // around the anchor (18 Dec: a group started while playing lost its
+    // lock 100 ms after the anchor and stalled 4.5 s).
     if (bridged && !projected)
       h->control = control;
     if (!locked && !bridged && receiver.engine_v2_anchor_uses_ptp &&
-        (e->scheduler.state == AUDIO_SCHED_PLAYING || h->played)) {
-      if (e->scheduler.state != AUDIO_SCHED_PLAYING) {
+        (e->scheduler.state == AUDIO_SCHED_PLAYING || h->played ||
+         e->clock_map.valid)) {
+      if (e->scheduler.state != AUDIO_SCHED_PLAYING && h->played) {
         h->muted += samples;
       }
       memset(buffer, 0, samples * (size_t)e->format.channels * sizeof(int16_t));
