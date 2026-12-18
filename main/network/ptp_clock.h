@@ -47,6 +47,15 @@ uint64_t ptp_clock_get_time_ns(void);
 int64_t ptp_clock_get_offset_ns(void);
 
 /**
+ * Offset to use for an anchor whose timeline is timeline_id.  Equal to
+ * ptp_clock_get_offset_ns() unless the tracked source has since switched to
+ * another grandmaster: then the old timescale is reached through the
+ * relation measured at the switch, so playback continues instead of waiting
+ * for an anchor the sender may never send.
+ */
+int64_t ptp_clock_get_offset_for_ns(uint64_t timeline_id);
+
+/**
  * Notify the PTP clock that playback is resuming after a pause.
  *
  * If the pause lasted longer than PTP_LONG_PAUSE_THRESHOLD_MS, this
