@@ -23,6 +23,30 @@ static pairing_t s_pairings[HAP_PAIRINGS_MAX];
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t s_revision, s_saved;
+static hap_access_t s_access = {.enabled = true};
+
+hap_access_t hap_access_get(void) {
+  pthread_mutex_lock(&s_lock);
+  hap_access_t a = s_access;
+  pthread_mutex_unlock(&s_lock);
+  return a;
+}
+
+bool hap_access_update(int enabled, int level) {
+  if (enabled < -1 || enabled > 1 || level < -1 || level > 2)
+    return false;
+  pthread_mutex_lock(&s_lock);
+  hap_access_t old = s_access;
+  if (enabled >= 0)
+    s_access.enabled = enabled;
+  if (level >= 0)
+    s_access.level = level;
+  bool changed = old.enabled != s_access.enabled || old.level != s_access.level;
+  if (changed)
+    s_revision++;
+  pthread_mutex_unlock(&s_lock);
+  return changed;
+}
 
 static bool valid_id(const uint8_t *id, size_t len) {
   return id && len && len <= HAP_PAIRING_ID_MAX && !memchr(id, 0, len);
@@ -194,15 +218,18 @@ bool hap_pairings_dirty(void) {
 }
 
 // NVS supplies the CRC. Store only used slots, without compiler padding.
-// HK, format version, count, then {id length, id, Ed25519 public key, perms}.
+// HK, format version, count, enabled, level, then {id length, id, Ed25519
+// public key, perms}.
 size_t hap_pairings_snapshot(uint8_t *blob, size_t cap, uint32_t *revision) {
   if (cap < HAP_BLOB_CAP)
     return 0;
   memcpy(blob, "HK", 2);
-  blob[2] = 1;
+  blob[2] = 2;
   blob[3] = 0;
-  size_t pos = 4;
+  size_t pos = 6;
   pthread_mutex_lock(&s_lock);
+  blob[4] = s_access.enabled;
+  blob[5] = s_access.level;
   for (int i = 0; i < HAP_PAIRINGS_MAX; i++) {
     const pairing_t *p = &s_pairings[i];
     if (!p->used)
@@ -229,13 +256,20 @@ void hap_pairings_saved(uint32_t revision) {
 }
 
 bool hap_pairings_restore(const uint8_t *blob, size_t len) {
-  if (len < 4 || memcmp(blob, "HK", 2) || blob[2] != 1 ||
+  if (len < 4 || memcmp(blob, "HK", 2) || (blob[2] != 1 && blob[2] != 2) ||
       blob[3] > HAP_PAIRINGS_MAX)
     return false;
+  hap_access_t access = {.enabled = true};
+  if (blob[2] == 2) {
+    if (len < 6 || blob[4] > 1 || blob[5] > 2)
+      return false;
+    access.enabled = blob[4];
+    access.level = blob[5];
+  }
   pairing_t *next = calloc(HAP_PAIRINGS_MAX, sizeof(*next));
   if (!next)
     return false;
-  size_t pos = 4;
+  size_t pos = blob[2] == 1 ? 4 : 6;
   for (int i = 0; i < blob[3]; i++) {
     if (pos == len)
       goto bad;
@@ -257,6 +291,7 @@ bool hap_pairings_restore(const uint8_t *blob, size_t len) {
     goto bad;
   pthread_mutex_lock(&s_lock);
   memcpy(s_pairings, next, sizeof(s_pairings));
+  s_access = access;
   s_saved = ++s_revision;
   pthread_mutex_unlock(&s_lock);
   free(next);

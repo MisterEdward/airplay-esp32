@@ -6,6 +6,7 @@
 
 #include "airplay_profile.h"
 #include "hap.h"
+#include "hap_pairings.h"
 #include "mdns_airplay.h"
 #include "rtsp_handlers.h"
 #include "wifi.h"
@@ -27,8 +28,32 @@ static const char *TAG = "mdns_airplay";
 #endif
 #define AIRPLAY_SOURCE_VERSION AIRPLAY_STOCK_SOURCE_VERSION
 
-// Flags: 0x4 = audio receiver
-#define AIRPLAY_FLAGS "0x4"
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+static const char *access_flags(hap_access_t access) {
+  return hap_access_flags(access) == 0x404 ? "0x404" : "0x4";
+}
+static const char *access_level(hap_access_t access) {
+  return !access.enabled || !access.level ? "0" : access.level == 1 ? "1" : "2";
+}
+#endif
+
+esp_err_t mdns_airplay_publish_access(void) {
+#ifdef CONFIG_AIRPLAY_FORCE_V1
+  return ESP_ERR_NOT_SUPPORTED;
+#else
+  hap_access_t access = hap_access_get();
+  const char *flags = access_flags(access);
+  esp_err_t err = mdns_service_txt_item_set("_airplay", "_tcp", "acl",
+                                            access_level(access));
+  if (err == ESP_OK)
+    err = mdns_service_txt_item_set("_airplay", "_tcp", "flags", flags);
+  if (err == ESP_OK)
+    err = mdns_service_txt_item_set("_raop", "_tcp", "sf", flags);
+  ESP_LOGI(TAG, "Home acl=%s flags=%s sf=%s -> %s", access_level(access), flags,
+           flags, esp_err_to_name(err));
+  return err;
+#endif
+}
 
 // Metadata types advertised in the "md" txt record:
 //   0 = text (track title/artist/album), 1 = artwork (cover art images),
@@ -233,16 +258,17 @@ void mdns_airplay_init(void) {
   // _airplay._tcp service (port 7000)
   // Only registered for AirPlay 2 mode
   // ========================================
+  hap_access_t access = hap_access_get();
   mdns_txt_item_t airplay_txt[] = {
       {"deviceid", device_id},
       {"features", features_str},
-      {"flags", AIRPLAY_FLAGS},
+      {"flags", access_flags(access)},
       {"model", mdns_airplay_model()},
       {"pk", pk_str},
       {"pi", mdns_airplay_pairing_id()}, // Pairing identity UUID
       {"srcvers", AIRPLAY_SOURCE_VERSION},
       {"vv", AIRPLAY_PROTOCOL_VERSION},
-      {"acl", "0"},
+      {"acl", access_level(access)},
   };
 
   esp_err_t err =
@@ -291,7 +317,7 @@ void mdns_airplay_init(void) {
       {"ft", features_str},           // Features (same as airplay)
       {"md", AIRPLAY_METADATA_TYPES}, // Metadata types
       {"pk", pk_str},                 // Public key
-      {"sf", AIRPLAY_FLAGS},          // Status flags
+      {"sf", access_flags(access)},   // Status flags
       {"tp", "UDP"},                  // Transport protocol
       {"vn", "65537"},                // Version number
       {"vs", AIRPLAY_SOURCE_VERSION},

@@ -587,7 +587,7 @@ static void apap_probe_log_body(const rtsp_conn_t *conn,
                                 const rtsp_request_t *req) {
   if (!req->body || req->body_len < 40 ||
       memcmp(req->body, "bplist00", 8) != 0 ||
-      strcmp(req->path, "/feedback") == 0) {
+      strcmp(req->path, "/feedback") == 0 || strstr(req->path, "/configure")) {
     return;
   }
   char *dump = heap_caps_malloc(APAP_PROBE_DUMP_BYTES,
@@ -766,6 +766,7 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
   (void)raw_len;
 
   if (strcmp(req->path, "/info") == 0) {
+    unsigned status_flags = hap_access_flags(hap_access_get());
     // Build info response
     char device_id[18];
     char device_name[65];
@@ -792,7 +793,7 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
       size_t body_len = bplist_build_info_response(
           body, sizeof(body), device_id, device_name, pk, 32, profile.features,
           protocol_version, profile.srcvers, fex, mdns_airplay_model(),
-          mdns_airplay_pairing_id());
+          mdns_airplay_pairing_id(), status_flags);
       if (body_len == 0) {
         ESP_LOGE(TAG, "Failed to build binary /info response");
         rtsp_send_response(socket, conn, 500, "Internal Error", req->cseq, NULL,
@@ -821,7 +822,7 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
     plist_dict_string(&p, "protovers", "1.1");
     plist_dict_string(&p, "srcvers", profile.srcvers);
     plist_dict_int(&p, "vv", protocol_version);
-    plist_dict_int(&p, "statusFlags", 4);
+    plist_dict_int(&p, "statusFlags", status_flags);
     plist_dict_data(&p, "pk", pk, 32);
     plist_dict_string(&p, "pi", mdns_airplay_pairing_id());
     plist_dict_string(&p, "name", device_name);
@@ -1107,13 +1108,26 @@ static void handle_post(int socket, rtsp_conn_t *conn,
   } else if (strstr(req->path, "/configure")) {
     char name[65];
     settings_get_device_name(name, sizeof(name));
-    uint8_t reply[256];
-    size_t n = bplist_build_configure_response(reply, sizeof(reply),
-                                               mdns_airplay_pairing_id(),
-                                               hap_get_public_key(), 32, name);
+    bplist_home_t fields = {.enabled = -1, .level = -1, .password_set = -1};
+    bool parsed = bplist_home_configuration(body, body_len, &fields);
+    bool changed = parsed && conn->encrypted_mode &&
+                   hap_access_update(fields.enabled, fields.level);
+    hap_access_t access = hap_access_get();
+    if (changed && mdns_airplay_publish_access() != ESP_OK)
+      ESP_LOGW(TAG, "Home TXT update failed");
+    uint8_t reply[384];
+    size_t n = bplist_build_configure_response(
+        reply, sizeof(reply), mdns_airplay_pairing_id(), hap_get_public_key(),
+        32, name, access.enabled, access.level);
     ESP_LOGW(TAG,
-             "sid=%" PRIu32 " /configure: %zu-byte request, %zu-byte reply",
-             conn->sid, body_len, n);
+             "sid=%" PRIu32
+             " /configure: %zu-byte request, %zu-byte reply parsed=%d "
+             "requested=%d enabled=%d level=%d flags=0x%x changed=%d%s",
+             conn->sid, body_len, n, parsed, fields.level, access.enabled,
+             access.level, hap_access_flags(access), changed,
+             fields.password_set < 0 ? ""
+             : fields.password_set   ? " password=set"
+                                     : " password=empty");
     if (n == 0) {
       rtsp_send_response(socket, conn, 500, "Internal Error", req->cseq, NULL,
                          NULL, 0);

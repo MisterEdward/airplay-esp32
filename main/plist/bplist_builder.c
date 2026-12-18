@@ -442,11 +442,13 @@ size_t bplist_build_feedback_response(uint8_t *out, size_t capacity,
   return pos;
 }
 
-size_t bplist_build_info_response(
-    uint8_t *out, size_t capacity, const char *device_id,
-    const char *device_name, const uint8_t *public_key, size_t public_key_len,
-    uint64_t features, int64_t protocol_version, const char *srcvers,
-    const char *features_ex, const char *model, const char *pairing_id) {
+size_t
+bplist_build_info_response(uint8_t *out, size_t capacity, const char *device_id,
+                           const char *device_name, const uint8_t *public_key,
+                           size_t public_key_len, uint64_t features,
+                           int64_t protocol_version, const char *srcvers,
+                           const char *features_ex, const char *model,
+                           const char *pairing_id, unsigned status_flags) {
   if (!out || !device_id || !device_name || !public_key ||
       public_key_len == 0 || capacity < 512 || !model || !pairing_id) {
     return 0;
@@ -524,7 +526,7 @@ size_t bplist_build_info_response(
     return 0;
   }
   ADD_OFFSET(); // 13: statusFlags value
-  if (!bplist_write_int(out, capacity, &pos, 4)) {
+  if (!bplist_write_int(out, capacity, &pos, status_flags)) {
     return 0;
   }
   ADD_OFFSET(); // 14: "pk"
@@ -676,9 +678,9 @@ size_t bplist_build_configure_response(uint8_t *out, size_t capacity,
                                        const char *pairing_id,
                                        const uint8_t *public_key,
                                        size_t public_key_len,
-                                       const char *device_name) {
-  // { Identifier, Enable_HK_Access_Control: true, PublicKey, Device_Name,
-  //   Access_Control_Level: 0 } as shairport-sync answers POST /configure.
+                                       const char *device_name, bool enabled,
+                                       uint8_t level) {
+  // Echo the current values, including on clientPID-only queries.
   static const char *const keys[] = {"Identifier", "Enable_HK_Access_Control",
                                      "PublicKey", "Device_Name",
                                      "Access_Control_Level"};
@@ -704,7 +706,7 @@ size_t bplist_build_configure_response(uint8_t *out, size_t capacity,
   if (!bplist_has_room(pos, 1, capacity)) {
     return 0;
   }
-  out[pos++] = 0x09; // true
+  out[pos++] = enabled ? 0x09 : 0x08;
   offsets[obj++] = pos;
   if (!bplist_write_data(out, capacity, &pos, public_key, public_key_len)) {
     return 0;
@@ -714,7 +716,7 @@ size_t bplist_build_configure_response(uint8_t *out, size_t capacity,
     return 0;
   }
   offsets[obj++] = pos;
-  if (!bplist_write_int(out, capacity, &pos, 0)) {
+  if (!bplist_write_int(out, capacity, &pos, level)) {
     return 0;
   }
   const uint8_t k[] = {0, 1, 2, 3, 4};

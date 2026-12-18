@@ -22,7 +22,7 @@ size_t hap_pairings_count(void);
 void hap_pairings_clear(void);
 
 #define HAP_LIST_CAP (3 + HAP_PAIRINGS_MAX * (HAP_PAIRING_ID_MAX + 41))
-#define HAP_BLOB_CAP (4 + HAP_PAIRINGS_MAX * (HAP_PAIRING_ID_MAX + 34))
+#define HAP_BLOB_CAP (6 + HAP_PAIRINGS_MAX * (HAP_PAIRING_ID_MAX + 34))
 
 typedef struct {
   char id[HAP_PAIRING_ID_MAX + 1];
@@ -37,3 +37,15 @@ size_t hap_pairings_snapshot(uint8_t *blob, size_t cap, uint32_t *revision);
 void hap_pairings_saved(uint32_t revision);
 bool hap_pairings_restore(const uint8_t *blob, size_t len);
 void hap_store_init(void);
+
+typedef struct {
+  bool enabled;
+  uint8_t level;
+} hap_access_t;
+
+hap_access_t hap_access_get(void);
+// A missing property (-1) preserves the previous field.
+bool hap_access_update(int enabled, int level);
+static inline unsigned hap_access_flags(hap_access_t a) {
+  return a.enabled && a.level ? 0x404 : 0x4;
+}

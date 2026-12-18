@@ -166,6 +166,10 @@ cJSON *device_status_build_json(void) {
     bool dirty;
     size_t n = hap_pairings_info(peers, &dirty);
     cJSON *hk = cJSON_AddObjectToObject(root, "homekit");
+    hap_access_t access = hap_access_get();
+    cJSON_AddBoolToObject(hk, "enabled", access.enabled);
+    cJSON_AddNumberToObject(hk, "level", access.level);
+    cJSON_AddNumberToObject(hk, "status_flags", hap_access_flags(access));
     cJSON_AddNumberToObject(hk, "count", n);
     cJSON_AddBoolToObject(hk, "dirty", dirty);
     cJSON *list = cJSON_AddArrayToObject(hk, "controllers");

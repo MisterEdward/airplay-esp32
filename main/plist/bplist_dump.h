@@ -43,3 +43,11 @@ bool bplist_stream_apap_key(const uint8_t *plist, size_t len);
  * .streamConnectionKeyEncryptionSeed as an unsigned 64-bit value. */
 bool bplist_stream_mdc_seed(const uint8_t *plist, size_t len,
                             size_t stream_index, uint64_t *seed);
+
+// Optional fields of Home's ConfigurationDictionary. Missing fields are -1.
+// The password is never copied, only its presence and nonempty status.
+typedef struct {
+  int enabled, level, password_set;
+} bplist_home_t;
+bool bplist_home_configuration(const uint8_t *plist, size_t len,
+                               bplist_home_t *out);

@@ -79,8 +79,8 @@ int main(void) {
     assert(!hap_pairings_restore(blob, i));
   blob[2] = 99;
   assert(!hap_pairings_restore(blob, sizeof(blob)));
-  blob[2] = 1;
-  blob[5 + 98] = blob[5];
+  blob[2] = 2;
+  blob[7 + 98] = blob[7];
   assert(!hap_pairings_restore(blob, sizeof(blob)));
   assert(hap_pairings_count() == 16 && !hap_pairings_dirty());
   assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3 &&
@@ -102,6 +102,26 @@ int main(void) {
   assert(!hap_pairings_dirty() && hap_pairings_restore(blob, n));
   assert(hap_pairings_count() == 15 &&
          !hap_pairings_lookup((uint8_t *)id, 64, got));
+  assert(hap_access_get().enabled && hap_access_get().level == 0);
+  assert(hap_access_flags(hap_access_get()) == 4);
+  assert(!hap_access_update(-1, -1) && !hap_pairings_dirty());
+  assert(hap_access_update(-1, 1));
+  assert(hap_access_flags(hap_access_get()) == 0x404);
+  assert(!hap_access_update(1, 1));
+  assert(hap_access_update(0, -1));
+  assert(hap_access_flags(hap_access_get()) == 4 &&
+         hap_access_get().level == 1);
+  n = hap_pairings_snapshot(blob, sizeof(blob), &rev);
+  assert(hap_access_update(1, 2) &&
+         hap_access_flags(hap_access_get()) == 0x404);
+  assert(!hap_access_update(0, 3) && hap_access_get().enabled);
+  assert(hap_pairings_restore(blob, n));
+  assert(!hap_access_get().enabled && hap_access_get().level == 1 &&
+         !hap_pairings_dirty());
+  blob[5] = 3;
+  assert(!hap_pairings_restore(blob, n));
+  assert(!hap_access_get().enabled && hap_access_get().level == 1);
+  assert(hap_access_update(1, 0) && hap_access_flags(hap_access_get()) == 4);
   puts("HAP pairings passed");
   return 0;
 }

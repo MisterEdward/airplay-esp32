@@ -153,7 +153,7 @@ static bool read_key(const dump_ctx_t *c, uint64_t idx, char *buf, size_t cap) {
   uint64_t n = 0;
   size_t data = 0;
   if (!obj_offset(c, idx, &off) || (c->p[off] & 0xF0) != 0x50 ||
-      !obj_count(c, off, &n, &data) || data + n > c->body_end) {
+      !obj_count(c, off, &n, &data) || n > c->body_end - data) {
     return false;
   }
   size_t k = n < cap - 1 ? (size_t)n : cap - 1;
@@ -363,7 +363,8 @@ static bool dict_lookup(const dump_ctx_t *c, uint64_t idx, const char *key,
   uint64_t n = 0;
   size_t data = 0;
   if (!obj_offset(c, idx, &off) || (c->p[off] & 0xF0) != 0xD0 ||
-      !obj_count(c, off, &n, &data)) {
+      !obj_count(c, off, &n, &data) ||
+      n > (c->body_end - data) / (2 * c->rsz)) {
     return false;
   }
   for (uint64_t i = 0; i < n; i++) {
@@ -478,5 +479,52 @@ bool bplist_stream_mdc_seed(const uint8_t *plist, size_t len,
   }
   /* 16-byte ints carry the unsigned value in their low 8 bytes. */
   *seed = be(c.p + off + 1 + (nb > 8 ? nb - 8 : 0), nb > 8 ? 8 : nb);
+  return true;
+}
+
+bool bplist_home_configuration(const uint8_t *plist, size_t len,
+                               bplist_home_t *out) {
+  dump_ctx_t c;
+  uint64_t top, dict, n;
+  size_t off, refs;
+  if (!init_ctx(&c, plist, len, &top) ||
+      !dict_lookup(&c, top, "ConfigurationDictionary", &dict) ||
+      !obj_offset(&c, dict, &off) || (plist[off] & 0xf0) != 0xd0 ||
+      !obj_count(&c, off, &n, &refs) || n > (c.body_end - refs) / (2 * c.rsz))
+    return false;
+  bplist_home_t fields = {.enabled = -1, .level = -1, .password_set = -1};
+  for (uint64_t i = 0; i < n; i++) {
+    uint64_t k, v;
+    char key[DUMP_KEY_MAX];
+    if (!ref_at(&c, refs, i, &k) || !read_key(&c, k, key, sizeof(key)) ||
+        !ref_at(&c, refs, n + i, &v) || !obj_offset(&c, v, &off))
+      return false;
+    uint8_t marker = plist[off];
+    if (!strcmp(key, "Enable_HK_Access_Control")) {
+      if (fields.enabled != -1 || (marker != 8 && marker != 9))
+        return false;
+      fields.enabled = marker == 9;
+    } else if (!strcmp(key, "Access_Control_Level")) {
+      if (fields.level != -1 || marker < 0x10 || marker > 0x13)
+        return false;
+      size_t bytes = 1u << (marker & 15);
+      if (bytes > c.body_end - off - 1)
+        return false;
+      uint64_t level = be(plist + off + 1, bytes);
+      if (level > 2)
+        return false;
+      fields.level = (int)level;
+    } else if (!strcmp(key, "Password")) {
+      uint64_t count;
+      size_t pos;
+      uint8_t type = marker & 0xf0;
+      if (fields.password_set != -1 || (type != 0x50 && type != 0x60) ||
+          !obj_count(&c, off, &count, &pos) ||
+          count > (c.body_end - pos) / (type == 0x60 ? 2 : 1))
+        return false;
+      fields.password_set = count != 0;
+    }
+  }
+  *out = fields;
   return true;
 }
