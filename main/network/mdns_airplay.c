@@ -145,7 +145,7 @@ const char *mdns_airplay_source_version(void) {
 // "not compatible with this version of AMPLibraryAgent" while the RAOP
 // record carries the AirPlay 2 fields (ft, pk, vv, et=3,5). _airplay._tcp,
 // which iOS and macOS use for AirPlay 2, is unchanged.
-static volatile bool s_raop_classic;
+static volatile bool s_raop_classic = true;
 static char s_pk_str[65];
 
 // raophost=1 (volatile): publish _raop._tcp under a second, delegated host
@@ -247,7 +247,7 @@ bool mdns_airplay_get_raop_host(void) {
 
 esp_err_t mdns_airplay_set_raop_classic(bool on) {
   s_raop_classic = on;
-  esp_err_t err = publish_raop();
+  esp_err_t err = mdns_airplay_set_probe(s_probe_mode);
   ESP_LOGW(TAG, "RAOP record %s -> %s", on ? "classic" : "AirPlay 2",
            esp_err_to_name(err));
   return err;
@@ -296,8 +296,14 @@ static esp_err_t publish_profile(int mode) {
   profile.features &= ~s_feature_clr;
   char features_str[32];
   char fex[32];
-  airplay_profile_features_str(profile.features, features_str,
-                               sizeof(features_str));
+  // Windows reads the legacy features field. Modern clients also read
+  // fex and /info, which continue to describe the full AirPlay 2 service.
+  uint64_t legacy = profile.features;
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+  if (s_raop_classic)
+    legacy &= ~(1ULL << 9);
+#endif
+  airplay_profile_features_str(legacy, features_str, sizeof(features_str));
   size_t fex_len = airplay_profile_fex(&profile, fex, sizeof(fex));
   esp_err_t err =
       mdns_service_txt_item_set("_airplay", "_tcp", "features", features_str);
@@ -443,6 +449,9 @@ void mdns_airplay_init(void) {
   // _airplay._tcp service (port 7000)
   // Only registered for AirPlay 2 mode
   // ========================================
+  if (s_raop_classic)
+    airplay_profile_features_str(AIRPLAY_STOCK_FEATURES & ~(1ULL << 9),
+                                 features_str, sizeof(features_str));
   hap_access_t access = hap_access_get();
   mdns_txt_item_t airplay_txt[] = {
       {"deviceid", device_id},
