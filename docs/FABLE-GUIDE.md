@@ -341,6 +341,13 @@ accepts `kb` for the next SETUP and the following volatile switches.
   the recovery block in the total silence. A hold is outside the scheduler,
   so `dropout_ms` alone misses that part. Toggle before the group change.
   `holdover=0` goes back to silence until the new lock (~0.8 s).
+- `blend=1` (default) replaces that re-acquisition, for errors from 100 µs
+  to 25 ms on a clean locked handover, with a 256-frame (5.8 ms at
+  44.1 kHz) crossfade from the old cursor to the new position: no silent
+  render. The `handover:` line then says `action=blend` with the residual
+  error. Seeks, pauses, flushes, new anchors or missing PCM during it fall
+  back to the exact re-acquisition. `blend=0` restores the 8 ms silent
+  re-acquisition.
 - `apap=5` (default) advertises the receiver-chosen anchor profile: bits
   59/60, extended bits 68 and 72 (`fex` in TXT and `featuresEx` in /info)
   and source version 450.1.  Senders then open a Media Data Control

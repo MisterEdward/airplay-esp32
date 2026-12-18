@@ -151,7 +151,7 @@ bool audio_receiver_get_anchor_guard(void);
 bool audio_receiver_set_history(bool enabled);
 bool audio_receiver_get_history(void);
 
-// Volatile, off at boot. Only for a locked return from PTP holdover.
+// Volatile, on at boot. Only for a locked return from PTP holdover.
 void audio_receiver_set_blend(bool enabled);
 bool audio_receiver_get_blend(void);
 

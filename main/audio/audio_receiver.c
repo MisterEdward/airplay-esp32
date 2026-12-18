@@ -30,7 +30,9 @@
 static const char *TAG = "audio_recv";
 
 static audio_receiver_state_t receiver = {0};
-static bool blend_enabled;
+// Crossfade a locked PTP handover instead of a silent re-acquisition.
+// Edward heard no gap on group rejoins (18 Dec 2026); blend=0 turns it off.
+static bool blend_enabled = true;
 static uint32_t control_generation;
 
 void audio_receiver_set_blend(bool enabled) {
