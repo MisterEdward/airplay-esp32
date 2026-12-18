@@ -262,6 +262,28 @@ int main(void) {
   feed(40, phone_off, wifi_delay);
   assert(ptp_clock_get_offset_for_ns(MAC) == ptp.filtered_offset_ns);
 
+  // The anchor naming the phone arrives in the same millisecond as the
+  // Announce that makes the MacBook grandmaster, before any new sample
+  // (18 Dec, run 2: the relation was dropped and playback stalled 20 s).
+  reset();
+  memset(ptp.announced, 0, sizeof(ptp.announced));
+  ptp.tracked_clock_id = PHONE;
+  announce(PHONE, PHONE);
+  feed(40, phone_off, wifi_delay);
+  assert(ptp.locked);
+  const int64_t phone_locked = ptp.filtered_offset_ns;
+  announce(PHONE, MAC); // MacBook joins and becomes grandmaster
+  assert(!ptp.locked && ptp.sample_count == 0 && ptp.relate_pending);
+  ptp_clock_set_master_clock_id(PHONE); // srat names the phone timescale
+  assert(ptp.relate_pending && ptp.expected_clock_id == PHONE);
+  feed(40, mac_off, wifi_delay);
+  assert(ptp.locked);
+  assert(llabs(ptp_clock_get_offset_for_ns(PHONE) - phone_locked) <
+         10000000LL); // the phone anchor still maps to the phone timescale
+  printf(
+      "anchor at the grandmaster change: phone timescale kept, %lld us\n",
+      (long long)((ptp_clock_get_offset_for_ns(PHONE) - phone_locked) / 1000));
+
   test_holdover();
   printf("host ptp tests passed\n");
   return 0;

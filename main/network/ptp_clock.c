@@ -1011,8 +1011,10 @@ void ptp_clock_set_master_clock_id(uint64_t clock_id) {
   // time, so the very first anchor of every session was scheduled against
   // offset=0 — a hundreds-of-thousands-of-seconds error that the late-frame
   // drain then "corrected" by throwing audio away.
-  if (clock_id != 0 && clock_id == ptp.tracked_clock_id &&
-      ptp.sample_count > 0) {
+  // No sample is needed: an Announce naming a new grandmaster empties the
+  // filter, and an anchor in that same millisecond (18 Dec, group started
+  // while playing) must not also drop the relation to the old timescale.
+  if (clock_id != 0 && clock_id == ptp.tracked_clock_id) {
     ptp.expected_clock_id = clock_id;
     ESP_LOGI(TAG,
              "PTP master pinned to tracked source %016llx (locked=%d, "
@@ -1024,7 +1026,7 @@ void ptp_clock_set_master_clock_id(uint64_t clock_id) {
 
   // The anchor names a grandmaster whose time reaches us relayed by the
   // source we already track: same timeline, keep the samples and the lock.
-  if (clock_id != 0 && ptp.tracked_clock_id != 0 && ptp.sample_count > 0 &&
+  if (clock_id != 0 && ptp.tracked_clock_id != 0 &&
       announced_gm(ptp.tracked_clock_id) == clock_id) {
     ptp.expected_clock_id = ptp.tracked_clock_id;
     ESP_LOGI(TAG,
