@@ -71,6 +71,18 @@ int64_t ptp_clock_get_offset_for_ns(uint64_t timeline_id);
  */
 void ptp_clock_notify_resume(uint32_t pause_duration_ms);
 
+// Only a continuing buffered render may opt into holdover. It never counts
+// as lock for an anchor, a restart or any other PTP user.
+typedef enum {
+  PTP_UNAVAILABLE,
+  PTP_HOLDOVER,
+  PTP_LOCKED,
+} ptp_playout_t;
+ptp_playout_t ptp_clock_playout(uint64_t timeline_id, bool continuing,
+                                int64_t *offset_ns);
+void ptp_clock_set_holdover(bool enabled);
+bool ptp_clock_get_holdover(void);
+
 /**
  * Get synchronization statistics.
  */

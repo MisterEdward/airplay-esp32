@@ -84,6 +84,13 @@ static const char *TAG = "ptp_clock";
 // window.  Below this threshold the drift is negligible (<0.25 ms at 5 s).
 #define PTP_LONG_PAUSE_THRESHOLD_MS 30000
 
+// The last accepted sample must be recent before the handover, and its
+// local projection must expire even if the new GM never sends a Sync.
+#define HOLDOVER_FRESH_MS 375
+#define HOLDOVER_LIMIT_MS 1250
+static bool holdover_enabled;
+static portMUX_TYPE playout_mux = portMUX_INITIALIZER_UNLOCKED;
+
 // PTP state
 static struct {
   bool running;
@@ -173,6 +180,7 @@ static struct {
   uint64_t relate_from_gm;
   uint64_t relate_to_gm;
   int64_t relate_from_offset_ns;
+  uint32_t holdover_sample_ms;
 } ptp = {0};
 
 static uint64_t parse_ptp_clock_id(const uint8_t *data);
@@ -205,10 +213,7 @@ static void forget_left_timescales(void) {
 
 // First lock after a grandmaster change: express every timescale left
 // behind relative to the new one.
-static void relate_timescales(void) {
-  if (!ptp.relate_pending) {
-    return;
-  }
+static int64_t relate_timescales(void) {
   ptp.relate_pending = false;
   const int64_t delta = ptp.relate_from_offset_ns - ptp.filtered_offset_ns;
   int free_slot = -1;
@@ -230,11 +235,7 @@ static void relate_timescales(void) {
   }
   ptp.left[free_slot].gm = ptp.relate_from_gm;
   ptp.left[free_slot].rel_ns = delta;
-  ESP_LOGW(TAG,
-           "PTP timescale %016llx -> %016llx: anchors in the old one are "
-           "shifted by %+lld ns",
-           (unsigned long long)ptp.relate_from_gm,
-           (unsigned long long)ptp.relate_to_gm, (long long)delta);
+  return delta;
 }
 
 static void reset_filter(void) {
@@ -294,11 +295,18 @@ static void note_announce(const uint8_t *data, size_t len) {
     ESP_LOGW(TAG, "Tracked source changed grandmaster: re-locking");
     // Remember where the old timescale was, to relate it to the new one at
     // the next lock (an unlocked filter has nothing trustworthy to keep).
+    portENTER_CRITICAL(&playout_mux);
     ptp.relate_pending = ptp.locked;
+    const uint32_t accepted = ptp.previous_offset_time_ms;
+    ptp.holdover_sample_ms = holdover_enabled && gm && accepted &&
+                                     now_ms - accepted <= HOLDOVER_FRESH_MS
+                                 ? accepted
+                                 : 0;
     ptp.relate_from_gm = previous;
     ptp.relate_to_gm = gm;
     ptp.relate_from_offset_ns = ptp.filtered_offset_ns;
     reset_filter();
+    portEXIT_CRITICAL(&playout_mux);
   }
 }
 
@@ -355,7 +363,9 @@ static void log_jump(int64_t next, uint32_t now_ms) {
 // delay — the best available approximation of the true clock offset.
 static void update_offset(int64_t new_offset_ns) {
   uint32_t now_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+  portENTER_CRITICAL(&playout_mux);
   ptp.last_sync_ms = now_ms;
+  portEXIT_CRITICAL(&playout_mux);
   ptp.sample_count++;
   // Record the raw sample before any smoothing or outlier rejection, so the
   // divergence between measured and filtered offset stays observable.
@@ -395,7 +405,9 @@ static void update_offset(int64_t new_offset_ns) {
             now_ms - ptp.step_start_ms >= STEP_MIN_MS) {
           ptp.step_count++;
           log_jump(ptp.step_best_ns, now_ms);
+          portENTER_CRITICAL(&playout_mux);
           ptp.filtered_offset_ns = ptp.step_best_ns;
+          portEXIT_CRITICAL(&playout_mux);
           ptp.previous_offset = ptp.step_best_ns;
           ptp.previous_offset_time_ms = now_ms;
           // Aggressive positive tracking again, as after a fresh start.
@@ -432,7 +444,9 @@ static void update_offset(int64_t new_offset_ns) {
   ptp.previous_offset = smoothed_offset;
   ptp.previous_offset_time_ms = now_ms;
   log_jump(smoothed_offset, now_ms);
+  portENTER_CRITICAL(&playout_mux);
   ptp.filtered_offset_ns = smoothed_offset;
+  portEXIT_CRITICAL(&playout_mux);
 
   // Check lock status: once we have enough samples and the offset is stable,
   // declare lock.  Use the deviation between the raw sample and the smoothed
@@ -449,9 +463,16 @@ static void update_offset(int64_t new_offset_ns) {
           ptp.lock_candidate_start_ms = now_ms;
         }
         if ((now_ms - ptp.lock_candidate_start_ms) >= LOCK_STABLE_TIME_MS) {
+          // A render must never see the new offset and the old relations,
+          // even while this task is blocked writing the LOCKED line.
+          portENTER_CRITICAL(&playout_mux);
+          const bool changed = ptp.relate_pending;
+          const uint64_t from = ptp.relate_from_gm, to = ptp.relate_to_gm;
+          const int64_t delta = changed ? relate_timescales() : 0;
           ptp.locked = true;
           ptp.lock_start_ms = now_ms;
           ptp.lock_candidate_start_ms = 0;
+          portEXIT_CRITICAL(&playout_mux);
           ESP_LOGI(TAG,
                    "LOCKED: offset=%+lldns dev=%lldns samples=%lu "
                    "sync=%lu followup=%lu",
@@ -459,14 +480,23 @@ static void update_offset(int64_t new_offset_ns) {
                    (unsigned long)ptp.sample_count,
                    (unsigned long)ptp.sync_count,
                    (unsigned long)ptp.followup_count);
-          relate_timescales();
+          if (changed) {
+            ESP_LOGW(
+                TAG,
+                "PTP timescale %016llx -> %016llx: anchors in the old one are "
+                "shifted by %+lld ns",
+                (unsigned long long)from, (unsigned long long)to,
+                (long long)delta);
+          }
         }
       }
     } else {
       ptp.lock_candidate_start_ms = 0;
       if (ptp.locked && dev > LOCK_THRESHOLD_NS * 4) {
+        portENTER_CRITICAL(&playout_mux);
         ptp.locked = false;
         ptp.lock_start_ms = 0;
+        portEXIT_CRITICAL(&playout_mux);
         ESP_LOGW(TAG, "LOST LOCK: dev=%lldns (threshold=%lldns)",
                  (long long)dev, (long long)(LOCK_THRESHOLD_NS * 4));
       }
@@ -828,6 +858,7 @@ void ptp_clock_stop(void) {
 }
 
 void ptp_clock_clear(void) {
+  portENTER_CRITICAL(&playout_mux);
   forget_left_timescales();
   ptp.locked = false;
   ptp.lock_start_ms = 0;
@@ -855,6 +886,7 @@ void ptp_clock_clear(void) {
   // its anchor packet names (which may differ from the previous session).
   ptp.expected_clock_id = 0;
   ptp.tracked_clock_id = 0;
+  portEXIT_CRITICAL(&playout_mux);
   ESP_LOGI(TAG, "PTP state cleared");
 }
 
@@ -881,9 +913,8 @@ void ptp_clock_notify_resume(uint32_t pause_duration_ms) {
            (float)pause_duration_ms * 50.0f / 1000000.0f);
 }
 
-bool ptp_clock_is_locked(void) {
+static bool locked_at(uint32_t now_ms) {
   if (ptp.locked && ptp.last_sync_ms > 0) {
-    uint32_t now_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
     if ((now_ms - ptp.last_sync_ms) > LOCK_TIMEOUT_MS) {
       ptp.locked = false;
       ptp.lock_start_ms = 0;
@@ -892,6 +923,26 @@ bool ptp_clock_is_locked(void) {
   }
 
   return ptp.locked;
+}
+
+bool ptp_clock_is_locked(void) {
+  portENTER_CRITICAL(&playout_mux);
+  bool locked = locked_at(xTaskGetTickCount() * portTICK_PERIOD_MS);
+  portEXIT_CRITICAL(&playout_mux);
+  return locked;
+}
+
+void ptp_clock_set_holdover(bool enabled) {
+  portENTER_CRITICAL(&playout_mux);
+  holdover_enabled = enabled;
+  portEXIT_CRITICAL(&playout_mux);
+}
+
+bool ptp_clock_get_holdover(void) {
+  portENTER_CRITICAL(&playout_mux);
+  bool enabled = holdover_enabled;
+  portEXIT_CRITICAL(&playout_mux);
+  return enabled;
 }
 
 uint64_t ptp_clock_get_time_ns(void) {
@@ -903,16 +954,49 @@ int64_t ptp_clock_get_offset_ns(void) {
   return ptp.filtered_offset_ns;
 }
 
-int64_t ptp_clock_get_offset_for_ns(uint64_t timeline_id) {
-  int64_t offset = ptp.filtered_offset_ns;
-  if (timeline_id != 0) {
+// Read the offset and its relation together on the 32-bit S3.
+static bool translate(uint64_t timeline_id, int64_t *offset) {
+  if (timeline_id) {
     for (int i = 0; i < 4; i++) {
       if (ptp.left[i].gm == timeline_id) {
-        return offset + ptp.left[i].rel_ns;
+        *offset += ptp.left[i].rel_ns;
+        return true;
       }
     }
   }
+  return false;
+}
+
+int64_t ptp_clock_get_offset_for_ns(uint64_t timeline_id) {
+  portENTER_CRITICAL(&playout_mux);
+  int64_t offset = ptp.filtered_offset_ns;
+  translate(timeline_id, &offset);
+  portEXIT_CRITICAL(&playout_mux);
   return offset;
+}
+
+ptp_playout_t ptp_clock_playout(uint64_t timeline_id, bool continuing,
+                                int64_t *offset_ns) {
+  ptp_playout_t result = PTP_UNAVAILABLE;
+  int64_t offset = 0;
+  portENTER_CRITICAL(&playout_mux);
+  const uint32_t now_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+  if (locked_at(now_ms)) {
+    offset = ptp.filtered_offset_ns;
+    translate(timeline_id, &offset);
+    result = PTP_LOCKED;
+  } else if (continuing && ptp.relate_pending && ptp.holdover_sample_ms &&
+             now_ms - ptp.holdover_sample_ms < HOLDOVER_LIMIT_MS) {
+    // Until relate_timescales(), left[] still refers to the previous GM.
+    // On rejoin the anchor can already name the incoming GM via left[].
+    offset = ptp.relate_from_offset_ns;
+    if (timeline_id == ptp.relate_from_gm || translate(timeline_id, &offset)) {
+      result = PTP_HOLDOVER;
+    }
+  }
+  portEXIT_CRITICAL(&playout_mux);
+  *offset_ns = result == PTP_UNAVAILABLE ? 0 : offset;
+  return result;
 }
 
 void ptp_clock_set_master_clock_id(uint64_t clock_id) {
@@ -961,13 +1045,14 @@ void ptp_clock_set_master_clock_id(uint64_t clock_id) {
            clock_id ? "set" : "cleared", (unsigned long long)clock_id,
            (unsigned long long)source,
            (unsigned long long)ptp.tracked_clock_id);
-  ptp.expected_clock_id = source;
-  ptp.tracked_clock_id = source;
-
   // Drop accumulated samples / lock state — they came from a different
   // master.
+  portENTER_CRITICAL(&playout_mux);
+  ptp.expected_clock_id = source;
+  ptp.tracked_clock_id = source;
   forget_left_timescales();
   reset_filter();
+  portEXIT_CRITICAL(&playout_mux);
 }
 
 uint64_t ptp_clock_get_master_clock_id(void) {

@@ -10,7 +10,7 @@ static const char *TAG = "audio_v2";
 
 // The log broadcaster formats these snapshots. Never wait for a logger,
 // allocate memory or scan the timeline from the render task.
-typedef enum { ACQUIRE, SESSION, SEEK, DRY, WET } kind_t;
+typedef enum { ACQUIRE, SESSION, SEEK, DRY, WET, HANDOVER } kind_t;
 typedef struct {
   kind_t kind;
   uint32_t at, sid, epoch, rtp, blocks, backlog, dropped, trimmed;
@@ -359,6 +359,24 @@ void audio_trace_render(const audio_engine_v2_t *engine, uint32_t epoch,
   portEXIT_CRITICAL(&mux);
 }
 
+void audio_trace_handover(uint32_t epoch, int64_t local_ns, uint32_t played,
+                          uint32_t muted, int64_t error_us, bool reacquire) {
+  portENTER_CRITICAL(&mux);
+  if (epoch == trace.epoch) {
+    event_t e = {.sid = trace.sid,
+                 .epoch = epoch,
+                 .at = journal_ms(local_ns / 1000),
+                 .scheduled = (int)played,
+                 .dropped = muted,
+                 .err = error_us > INT_MAX   ? INT_MAX
+                        : error_us < INT_MIN ? INT_MIN
+                                             : (int)error_us,
+                 .domain = reacquire ? "reacquire" : "continuous"};
+    emit(e, HANDOVER);
+  }
+  portEXIT_CRITICAL(&mux);
+}
+
 void audio_trace_drain(void) {
   for (int i = 0; i < PENDING; i++) {
     portENTER_CRITICAL(&mux);
@@ -372,6 +390,13 @@ void audio_trace_drain(void) {
     portEXIT_CRITICAL(&mux);
 
     switch (e.kind) {
+    case HANDOVER:
+      ESP_LOGI(TAG,
+               "handover: sid=%u epoch=%u at_ms=%u projected_frames=%d "
+               "muted_frames=%u cursor_err_us=%+d action=%s",
+               (unsigned)e.sid, (unsigned)e.epoch, (unsigned)e.at, e.scheduled,
+               (unsigned)e.dropped, e.err, e.domain);
+      break;
     case ACQUIRE:
       ESP_LOGI(TAG,
                "acquire: sid=%u epoch=%u at_ms=%u rtp=%u err_us=%+d domain=%s "

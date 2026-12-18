@@ -40,5 +40,7 @@ void audio_trace_render(const audio_engine_v2_t *engine, uint32_t epoch,
                         int64_t local_ns, int64_t network_ns, bool ptp,
                         bool locked, uint32_t backlog, const int16_t *pcm,
                         size_t frames, size_t concealed);
+void audio_trace_handover(uint32_t epoch, int64_t local_ns, uint32_t played,
+                          uint32_t muted, int64_t error_us, bool reacquire);
 void audio_trace_status(audio_trace_status_t *out);
 void audio_trace_drain(void);

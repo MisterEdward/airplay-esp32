@@ -32,6 +32,7 @@
 #include "audio_output.h"
 #include "audio_receiver.h"
 #include "audio_trace.h"
+#include "ptp_clock.h"
 #include "esp_app_desc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -1361,8 +1362,9 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
   if (parsed == ESP_OK) {
-    const char *names[] = {"guard", "seq", "fade", "history", "cut", "ramp"};
-    int switches[] = {-1, -1, -1, -1, -1, -1};
+    const char *names[] = {"guard", "seq",  "fade",    "history",
+                           "cut",   "ramp", "holdover"};
+    int switches[] = {-1, -1, -1, -1, -1, -1, -1};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
       esp_err_t found =
           httpd_query_key_value(query, names[i], value, sizeof(value));
@@ -1372,7 +1374,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
         return httpd_resp_send_err(
             req, HTTPD_400_BAD_REQUEST,
-            "guard, seq, fade, history, cut and ramp must be 0 or 1");
+            "guard, seq, fade, history, cut, ramp and holdover must be 0 or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1395,21 +1397,25 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     if (switches[5] >= 0) {
       audio_output_set_ramp(switches[5]);
     }
+    if (switches[6] >= 0) {
+      ptp_clock_set_holdover(switches[6]);
+    }
     if (httpd_query_key_value(query, "kb", value, sizeof(value)) == ESP_OK) {
       audio_receiver_set_advertised_buffer_bytes((uint32_t)atoi(value) * 1024U);
     }
   }
-  char body[128];
+  char body[160];
   snprintf(body, sizeof(body),
            "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s,"
-           "\"history\":%s,\"cut\":%s,\"ramp\":%s}",
+           "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s}",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
            audio_receiver_get_seq_gate() ? "true" : "false",
            audio_output_get_fade_on_pcm() ? "true" : "false",
            audio_receiver_get_history() ? "true" : "false",
            audio_output_get_cut() ? "true" : "false",
-           audio_output_get_ramp() ? "true" : "false");
+           audio_output_get_ramp() ? "true" : "false",
+           ptp_clock_get_holdover() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);

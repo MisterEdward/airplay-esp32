@@ -62,6 +62,10 @@ for test in test_output_cut test_output_ramp; do
     main/audio/audio_scheduler.c main/audio/audio_timeline.c -lm -o "$out/$test"
   "$out/$test"
 done
+# PTP grandmaster changes with the actual PCM ring and scheduler.
+$CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio -I main/network \
+  tests/host/test_handover.c main/audio/audio_clock_map.c -o "$out/test_handover"
+"$out/test_handover"
 # Recorded iPhone anchors with the real clock map, scheduler and timeline.
 $CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio \
   tests/host/test_resume_history.c main/audio/audio_clock_map.c \

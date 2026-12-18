@@ -18,6 +18,7 @@
 #include "audio_decode_worker.h"
 #include "audio_decoder.h"
 #include "audio_engine_v2.h"
+#include "audio_handover.h"
 #include "audio_packet.h"
 #include "audio_receiver.h"
 #include "audio_seek_gate.h"
@@ -75,7 +76,7 @@ typedef struct audio_receiver_state {
   // reading the offset from the other one puts the anchor decades away.
   bool engine_v2_anchor_uses_ptp;
   uint64_t engine_v2_anchor_clock_id; // timeline the anchor is expressed in
-  bool engine_v2_ptp_hold;            // rendering silence while PTP unlocked
+  audio_handover_t handover;
   uint32_t engine_v2_anchor_rtp;
   uint64_t engine_v2_anchor_network_ns;
   int64_t engine_v2_playout_offset_ns;

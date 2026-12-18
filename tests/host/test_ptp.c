@@ -57,6 +57,84 @@ static void announce(uint64_t source, uint64_t gm) {
 #define NEWGM 0xcc6146fffefc2f15ULL
 #define MAC   0x3c06307f6ae40008ULL
 
+static void start_group(bool enabled) {
+  reset();
+  ptp_clock_set_holdover(enabled);
+  ptp.tracked_clock_id = PHONE;
+  announce(PHONE, MAC);
+  feed(40, TRUE_OFFSET, wifi_delay);
+  ptp_clock_set_master_clock_id(MAC);
+  assert(ptp.locked);
+}
+
+static void test_holdover(void) {
+  int64_t offset;
+  assert(!ptp_clock_get_holdover());
+  for (int enabled = 0; enabled <= 1; ++enabled) {
+    start_group(enabled);
+    const int64_t old = ptp.filtered_offset_ns;
+    // An announcement from the other port is not a switch.
+    announce(MAC, MAC);
+    assert(ptp_clock_playout(MAC, true, &offset) == PTP_LOCKED &&
+           offset == old);
+    announce(PHONE, PHONE);
+    assert(ptp_clock_playout(MAC, false, &offset) == PTP_UNAVAILABLE);
+    assert(ptp_clock_playout(PHONE, true, &offset) == PTP_UNAVAILABLE);
+    assert(ptp_clock_playout(NEWGM, true, &offset) == PTP_UNAVAILABLE);
+    const int64_t phone = TRUE_OFFSET - 46390670856334LL;
+    // Do not mistake the first few samples of the new GM for lock.
+    for (int i = 0; i < 6; ++i) {
+      assert(!ptp_clock_is_locked());
+      assert(ptp_clock_playout(MAC, true, &offset) ==
+             (enabled ? PTP_HOLDOVER : PTP_UNAVAILABLE));
+      assert(offset == (enabled ? old : 0));
+      feed(1, phone, wifi_delay);
+    }
+    assert(ptp_clock_playout(MAC, true, &offset) == PTP_LOCKED &&
+           offset == old);
+    feed(24, phone, wifi_delay);
+    // Rejoining with a Mac anchor needs the translation already in left[].
+    int64_t translated = ptp_clock_get_offset_for_ns(MAC);
+    announce(PHONE, MAC);
+    assert(ptp_clock_playout(MAC, true, &offset) ==
+           (enabled ? PTP_HOLDOVER : PTP_UNAVAILABLE));
+    assert(offset == (enabled ? translated : 0));
+    feed(6, TRUE_OFFSET, wifi_delay);
+    assert(ptp_clock_playout(MAC, true, &offset) == PTP_LOCKED);
+    assert(offset == ptp.filtered_offset_ns);
+    // An ordinary Wi-Fi timeout must still hold, then recover.
+    fake_now_us += 5100000;
+    assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
+    feed(4, TRUE_OFFSET, wifi_delay);
+    assert(ptp_clock_playout(MAC, true, &offset) == PTP_LOCKED);
+  }
+
+  start_group(true);
+  feed(5, TRUE_OFFSET, congested_steady); // recent packets, stale estimate
+  announce(PHONE, PHONE);
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
+  start_group(true);
+  announce(PHONE, PHONE);
+  fake_now_us += 1250000;
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
+  feed(7, TRUE_OFFSET - 46390670856334LL, wifi_delay);
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_LOCKED);
+
+  start_group(true);
+  announce(PHONE, PHONE);
+  ptp_clock_clear();
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
+  start_group(true);
+  announce(PHONE, PHONE);
+  ptp_clock_set_master_clock_id(NEWGM);
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
+  start_group(true);
+  announce(PHONE, PHONE);
+  announce(PHONE, MAC); // another change before lock cancels holdover
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
+  ptp_clock_set_holdover(false);
+}
+
 int main(void) {
   // 1. Lock, then an 11.37 s step (the 2026-09-23 incident): followed.
   reset();
@@ -184,6 +262,7 @@ int main(void) {
   feed(40, phone_off, wifi_delay);
   assert(ptp_clock_get_offset_for_ns(MAC) == ptp.filtered_offset_ns);
 
+  test_holdover();
   printf("host ptp tests passed\n");
   return 0;
 }

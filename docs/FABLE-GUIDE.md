@@ -331,6 +331,15 @@ Mac's Send-Q (`sendq-mytag.txt`). A sustained backlog before a flush can
 delay the first packet of the new position. In v2, `/api/debug/seek_mode`
 accepts `kb` for the next SETUP and the following volatile switches.
 
+- `holdover=1` (experiment, default off) keeps an already playing buffered
+  stream on its last locked PTP offset during an announced grandmaster
+  change. It requires a known timeline and an accepted sample at most
+  375 ms old. The projection expires 1250 ms after that sample. No new
+  start uses it. At full lock the `handover:` line reports projected and
+  muted source frames, and the cursor error **before** correction. A hold
+  or an absolute error above 100 µs requests normal re-acquisition. Include
+  the recovery block in the total silence. A hold is outside the scheduler,
+  so `dropout_ms` alone misses that part. Toggle before the group change.
 - `seq=1` (default) uses the **latest** immediate `flushUntilSeq`, modulo
   2^23. The reader drains older packets before decryption. The worker holds
   new AAC in the decode queue until the next anchor, then applies the RTP

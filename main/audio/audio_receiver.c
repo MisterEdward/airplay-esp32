@@ -192,7 +192,7 @@ static void audio_receiver_reset_engine_v2(void) {
   // aac_prime_left is left alone too: the decode worker owns it under the
   // decoder mutex, and may already have primed a frame of the new epoch.
   receiver.engine_v2_anchor_pending = false;
-  receiver.engine_v2_ptp_hold = false;
+  receiver.handover = (audio_handover_t){0};
 }
 
 // Local -> sender clock offset, and whether that clock is actually locked.
@@ -207,19 +207,29 @@ static void audio_receiver_reset_engine_v2(void) {
 // compute_early_us() in audio_timing.c this must be re-read on every render:
 // before a lock the offset is 0, and freezing that value places the anchor
 // days from local time and wraps the int32 RTP delta.
-static int64_t audio_receiver_network_offset_ns(bool *locked) {
-  const bool have_lock = receiver.engine_v2_anchor_uses_ptp
-                             ? ptp_clock_is_locked()
-                             : ntp_clock_is_locked();
-  if (locked) {
-    *locked = have_lock;
+static int64_t audio_receiver_network_offset_ns(bool *locked, bool *bridged,
+                                                size_t frames) {
+  const audio_engine_v2_t *e = &receiver.engine_v2;
+  *bridged = false;
+  if (!receiver.engine_v2_anchor_uses_ptp) {
+    *locked = ntp_clock_is_locked();
+    return *locked ? ntp_clock_get_offset_ns() : 0;
   }
-  if (!have_lock) {
-    return 0;
+  int64_t offset;
+  const uint64_t id = receiver.engine_v2_anchor_clock_id;
+  ptp_playout_t state;
+  if (e->scheduler.state == AUDIO_SCHED_PLAYING) {
+    const bool continuing = receiver.stream == receiver.buffered_stream &&
+                            !receiver.engine_v2_anchor_pending && e->playing &&
+                            e->clock_map.valid;
+    state = audio_handover_read(&receiver.handover, id, continuing, frames,
+                                &offset);
+  } else {
+    state = ptp_clock_playout(id, false, &offset);
   }
-  return receiver.engine_v2_anchor_uses_ptp
-             ? ptp_clock_get_offset_for_ns(receiver.engine_v2_anchor_clock_id)
-             : ntp_clock_get_offset_ns();
+  *locked = state == PTP_LOCKED;
+  *bridged = state == PTP_HOLDOVER;
+  return offset;
 }
 
 // Publish the pending anchor once a network clock is usable.  Before the first
@@ -227,9 +237,9 @@ static int64_t audio_receiver_network_offset_ns(bool *locked) {
 // and wrap the int32 RTP delta into a meaningless position.
 // Retried from the playback task; re-arming with identical values is a no-op.
 static void audio_receiver_arm_engine_v2_anchor(void) {
-  bool locked = false;
-  (void)audio_receiver_network_offset_ns(&locked);
-  if (!receiver.engine_v2_anchor_pending || !locked) {
+  if (!receiver.engine_v2_anchor_pending ||
+      !(receiver.engine_v2_anchor_uses_ptp ? ptp_clock_is_locked()
+                                           : ntp_clock_is_locked())) {
     return;
   }
   if (audio_engine_v2_set_anchor(&receiver.engine_v2,
@@ -934,36 +944,43 @@ size_t audio_receiver_read(int16_t *buffer, size_t samples) {
     audio_engine_v2_t *e = &receiver.engine_v2;
     uint32_t epoch = e->scheduler.epoch;
     uint64_t before = e->concealed_samples;
-    bool locked;
+    bool locked, bridged;
     const int64_t local_ns =
         audio_output_get_next_playout_time_ns(esp_timer_get_time());
     const int64_t network_ns =
-        local_ns + audio_receiver_network_offset_ns(&locked);
-    const char *domain = !locked                              ? "unlocked"
+        local_ns + audio_receiver_network_offset_ns(&locked, &bridged, samples);
+    const char *domain = bridged                              ? "holdover"
+                         : !locked                            ? "unlocked"
                          : receiver.engine_v2_anchor_uses_ptp ? "ptp"
                                                               : "ntp";
     // The PTP filter restarts on a grandmaster change and is unlocked for
     // about 0.8 s.  Rendering meanwhile maps local time with offset 0, days
     // from the anchor: the scheduler then raises its playback floor there
     // and recycles the buffered audio, so after the re-lock it waited ~3.6 s
-    // for new data (measured 2026-12-18, group leave/join).  Hold the
-    // scheduler instead and play silence; after the lock its step logic
-    // skips the cursor to the right place with the audio still buffered.
-    if (!locked && receiver.engine_v2_anchor_uses_ptp &&
-        e->scheduler.state == AUDIO_SCHED_PLAYING) {
-      receiver.engine_v2_ptp_hold = true;
+    // for new data. Hold if the old timeline is unavailable. Also protect
+    // the floor if a dry ring entered recovery while running on holdover.
+    audio_handover_t *h = &receiver.handover;
+    if (!locked && !bridged && receiver.engine_v2_anchor_uses_ptp &&
+        (e->scheduler.state == AUDIO_SCHED_PLAYING || h->played)) {
+      if (e->scheduler.state != AUDIO_SCHED_PLAYING) {
+        h->muted += samples;
+      }
       memset(buffer, 0, samples * (size_t)e->format.channels * sizeof(int16_t));
       audio_trace_render(e, epoch, local_ns, network_ns,
                          receiver.engine_v2_anchor_uses_ptp, locked,
                          receiver.seek_backlog_dropped, buffer, samples, 0);
       return samples;
     }
-    if (receiver.engine_v2_ptp_hold && locked) {
-      // The cursor stood still for the whole hold: re-acquire now rather
-      // than play late audio until the confirmed step catches up (~1-2 s
-      // measured, -960 ms off on a group join).
-      receiver.engine_v2_ptp_hold = false;
-      audio_scheduler_request_reacquire(&e->scheduler);
+    if (locked && (h->played || h->muted)) {
+      int64_t error_us;
+      bool reacquire = audio_handover_reacquire(
+          h, &e->clock_map, e->scheduler.cursor_rtp, network_ns, &error_us);
+      audio_trace_handover(epoch, local_ns, h->played, h->muted, error_us,
+                           reacquire);
+      *h = (audio_handover_t){0};
+      if (reacquire && e->scheduler.state == AUDIO_SCHED_PLAYING) {
+        audio_scheduler_request_reacquire(&e->scheduler);
+      }
     }
     size_t n = audio_engine_v2_render(e, network_ns, domain, buffer, samples);
     audio_trace_render(e, epoch, local_ns, network_ns,
