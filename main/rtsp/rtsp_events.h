@@ -21,7 +21,13 @@ typedef enum {
 // Metadata Event Data
 // ============================================================================
 
-#define METADATA_STRING_MAX 64
+#define METADATA_STRING_MAX  64
+#define METADATA_ARTWORK_MAX (512 * 1024)
+
+typedef enum {
+  METADATA_ARTWORK_JPEG = 1,
+  METADATA_ARTWORK_PNG = 2,
+} metadata_artwork_format_t;
 
 typedef struct {
   char title[METADATA_STRING_MAX];  // Track title (DMAP minm / bplist itemName)
@@ -32,6 +38,12 @@ typedef struct {
   uint32_t duration_secs;           // Total track duration in seconds
   uint32_t position_secs;           // Current playback position in seconds
   bool has_artwork;                 // Whether artwork is available
+  bool clear_artwork;               // Sender cleared artwork (e.g. image/none)
+  // Valid only for the duration of the RTSP_EVENT_METADATA callback. Copy it
+  // before returning if the image must outlive the request.
+  const uint8_t *artwork;
+  size_t artwork_len;
+  metadata_artwork_format_t artwork_format;
 } rtsp_metadata_t;
 
 // ============================================================================

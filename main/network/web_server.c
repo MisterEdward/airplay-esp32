@@ -1,6 +1,7 @@
 #include "web_server.h"
 
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "audio_engine_v2.h"
 #include "mdc_apap.h"
 #include "mdns_airplay.h"
@@ -34,6 +35,7 @@
 #include "usb_audio_capture.h"
 #endif
 #include "rtsp_server.h"
+#include "rtsp_events.h"
 #include "audio_output.h"
 #include "audio_receiver.h"
 #include "audio_trace.h"
@@ -1246,6 +1248,23 @@ static esp_err_t status_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+static esp_err_t artwork_handler(httpd_req_t *req) {
+  uint8_t *image = NULL;
+  size_t len = 0;
+  int format = 0;
+  if (!device_status_copy_artwork(&image, &len, &format) || !image) {
+    httpd_resp_set_status(req, "404 Not Found");
+    httpd_resp_send(req, NULL, 0);
+    return ESP_OK;
+  }
+  httpd_resp_set_type(
+      req, format == METADATA_ARTWORK_PNG ? "image/png" : "image/jpeg");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  esp_err_t err = httpd_resp_send(req, (const char *)image, len);
+  heap_caps_free(image);
+  return err;
+}
+
 static esp_err_t pc_wake_handler(httpd_req_t *req) {
   pc_wake_result_t r;
   esp_err_t err = pc_wake_trigger(&r);
@@ -2270,6 +2289,11 @@ esp_err_t web_server_start(uint16_t port) {
   httpd_uri_t status_uri = {
       .uri = "/api/status", .method = HTTP_GET, .handler = status_handler};
   httpd_register_uri_handler(s_server, &status_uri);
+
+  httpd_uri_t artwork_uri = {.uri = "/api/now-playing/artwork",
+                             .method = HTTP_GET,
+                             .handler = artwork_handler};
+  httpd_register_uri_handler(s_server, &artwork_uri);
 
   httpd_uri_t dropouts_uri = {
       .uri = "/api/dropouts", .method = HTTP_GET, .handler = dropouts_handler};

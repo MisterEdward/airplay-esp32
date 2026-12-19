@@ -33,10 +33,7 @@ int rtsp_parse_cseq(const char *request) {
 }
 
 int rtsp_parse_content_length(const char *request) {
-  const char *cl = strstr(request, "Content-Length:");
-  if (!cl) {
-    cl = strstr(request, "content-length:");
-  }
+  const char *cl = strcasestr(request, "Content-Length:");
   if (cl) {
     return (int)strtol(cl + 15, NULL, 10);
   }
@@ -133,10 +130,10 @@ int rtsp_request_parse(const uint8_t *data, size_t len, rtsp_request_t *req) {
   // Parse Content-Length
   req->content_length = (size_t)rtsp_parse_content_length((const char *)data);
 
-  // Parse Content-Type
-  const char *ct = strstr((const char *)data, "Content-Type:");
-  if (ct) {
-    sscanf(ct, "Content-Type: %63s", req->content_type);
+  // Parse Content-Type within headers only (case-insensitive)
+  const char *ct = strcasestr((const char *)data, "Content-Type:");
+  if (ct && ct < (const char *)header_end) {
+    sscanf(ct + 13, " %63s", req->content_type);
   }
 
   // Get body

@@ -38,6 +38,20 @@ static rtsp_metadata_t s_meta;
 static int64_t s_meta_us;
 static bool s_meta_valid;
 static SemaphoreHandle_t s_lock;
+static uint8_t *s_artwork;
+static size_t s_artwork_len;
+static metadata_artwork_format_t s_artwork_format;
+static uint32_t s_artwork_seq;
+
+static void clear_artwork_locked(void) {
+  if (s_artwork) {
+    heap_caps_free(s_artwork);
+    s_artwork = NULL;
+  }
+  s_artwork_len = 0;
+  s_artwork_format = METADATA_ARTWORK_JPEG;
+  s_artwork_seq = 0;
+}
 
 static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
                           void *user_data) {
@@ -49,33 +63,92 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
   switch (event) {
   case RTSP_EVENT_METADATA:
     if (data) {
-      // Senders deliver title/artist/album and progress in separate
-      // messages; merge so a progress-only update does not wipe the title.
+      // Senders deliver title/artist/album, progress, and artwork in separate
+      // messages; merge so one update does not wipe the others or reset age_s.
+      bool updated_meta = false;
       if (data->metadata.title[0]) {
         strlcpy(s_meta.title, data->metadata.title, sizeof(s_meta.title));
+        updated_meta = true;
       }
       if (data->metadata.artist[0]) {
         strlcpy(s_meta.artist, data->metadata.artist, sizeof(s_meta.artist));
+        updated_meta = true;
       }
       if (data->metadata.album[0]) {
         strlcpy(s_meta.album, data->metadata.album, sizeof(s_meta.album));
+        updated_meta = true;
       }
       if (data->metadata.duration_secs) {
         s_meta.duration_secs = data->metadata.duration_secs;
         s_meta.position_secs = data->metadata.position_secs;
+        updated_meta = true;
       }
-      s_meta_us = esp_timer_get_time();
-      s_meta_valid = true;
+      if (data->metadata.clear_artwork) {
+        clear_artwork_locked();
+        s_meta.has_artwork = false;
+      } else if (data->metadata.has_artwork && data->metadata.artwork &&
+                 data->metadata.artwork_len > 0 &&
+                 data->metadata.artwork_len <= METADATA_ARTWORK_MAX) {
+        uint8_t *copy = heap_caps_malloc(data->metadata.artwork_len,
+                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (copy) {
+          memcpy(copy, data->metadata.artwork, data->metadata.artwork_len);
+          if (s_artwork) {
+            heap_caps_free(s_artwork);
+          }
+          s_artwork = copy;
+          s_artwork_len = data->metadata.artwork_len;
+          s_artwork_format = data->metadata.artwork_format;
+          s_artwork_seq++;
+          if (s_artwork_seq == 0) {
+            s_artwork_seq = 1;
+          }
+          s_meta.has_artwork = true;
+        }
+      }
+      if (updated_meta) {
+        s_meta_us = esp_timer_get_time();
+        s_meta_valid = true;
+      } else if (s_meta.has_artwork && !s_meta_valid) {
+        s_meta_us = esp_timer_get_time();
+        s_meta_valid = true;
+      }
     }
     break;
   case RTSP_EVENT_DISCONNECTED:
     memset(&s_meta, 0, sizeof(s_meta));
     s_meta_valid = false;
+    clear_artwork_locked();
     break;
   default:
     break;
   }
   xSemaphoreGive(s_lock);
+}
+
+bool device_status_copy_artwork(uint8_t **out_buf, size_t *out_len,
+                                int *out_format) {
+  if (!out_buf || !out_len || !out_format || !s_lock) {
+    return false;
+  }
+  *out_buf = NULL;
+  *out_len = 0;
+  *out_format = 0;
+  bool copied = false;
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  if (s_artwork && s_artwork_len > 0) {
+    uint8_t *copy =
+        heap_caps_malloc(s_artwork_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (copy) {
+      memcpy(copy, s_artwork, s_artwork_len);
+      *out_buf = copy;
+      *out_len = s_artwork_len;
+      *out_format = s_artwork_format;
+      copied = true;
+    }
+  }
+  xSemaphoreGive(s_lock);
+  return copied;
 }
 
 esp_err_t device_status_init(void) {
@@ -191,6 +264,9 @@ cJSON *device_status_build_json(void) {
   if (s_lock) {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     cJSON_AddBoolToObject(np, "valid", s_meta_valid);
+    bool has_artwork = s_artwork && s_artwork_len > 0;
+    cJSON_AddBoolToObject(np, "has_artwork", has_artwork);
+    cJSON_AddNumberToObject(np, "artwork_seq", has_artwork ? s_artwork_seq : 0);
     if (s_meta_valid) {
       cJSON_AddStringToObject(np, "title", s_meta.title);
       cJSON_AddStringToObject(np, "artist", s_meta.artist);

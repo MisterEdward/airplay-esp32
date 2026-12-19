@@ -2105,19 +2105,38 @@ static void handle_set_parameter(int socket, rtsp_conn_t *conn,
       parse_dmap_metadata(body, body_len, &event_data.metadata, 0);
       has_metadata = true;
     }
-  } else if (strstr(req->content_type, "image/jpeg") ||
-             strstr(req->content_type, "image/png")) {
+  } else if (strcasestr(req->content_type, "image/jpeg") ||
+             strcasestr(req->content_type, "image/png")) {
 #ifdef CONFIG_ENABLE_AIRPLAY_ARTWORK
-    // Artwork - log and flag in metadata
-    ESP_LOGI(TAG, "Received artwork: %s (%zu bytes)", req->content_type,
-             body_len);
-    event_data.metadata.has_artwork = true;
-    has_metadata = true;
+    if (body && body_len > 0 && body_len <= METADATA_ARTWORK_MAX) {
+      ESP_LOGI(TAG, "Received artwork: %s (%zu bytes)", req->content_type,
+               body_len);
+      event_data.metadata.has_artwork = true;
+      event_data.metadata.artwork = body;
+      event_data.metadata.artwork_len = body_len;
+      event_data.metadata.artwork_format =
+          strcasestr(req->content_type, "image/png") ? METADATA_ARTWORK_PNG
+                                                     : METADATA_ARTWORK_JPEG;
+      has_metadata = true;
+    } else if (body_len == 0) {
+      ESP_LOGI(TAG, "Clearing artwork: %s (0 bytes)", req->content_type);
+      event_data.metadata.clear_artwork = true;
+      has_metadata = true;
+    } else {
+      ESP_LOGW(TAG, "Ignoring oversized artwork: %s (%zu bytes > %u)",
+               req->content_type, body_len, (unsigned)METADATA_ARTWORK_MAX);
+    }
 #else
     // Artwork reception disabled — ignore it.  The md txt record already asks
     // senders not to transmit cover art, but some send it regardless.
     ESP_LOGD(TAG, "Ignoring artwork (%s, %zu bytes): disabled in config",
              req->content_type, body_len);
+#endif
+  } else if (strcasestr(req->content_type, "image/none")) {
+#ifdef CONFIG_ENABLE_AIRPLAY_ARTWORK
+    ESP_LOGI(TAG, "Clearing artwork: %s", req->content_type);
+    event_data.metadata.clear_artwork = true;
+    has_metadata = true;
 #endif
   } else if (strstr(req->content_type, "application/x-apple-binary-plist")) {
     if (body && body_len >= 8 && memcmp(body, "bplist00", 8) == 0) {
@@ -2167,6 +2186,9 @@ static void handle_set_parameter(int socket, rtsp_conn_t *conn,
         }
       }
     }
+  } else if (req->content_type[0]) {
+    ESP_LOGI(TAG, "SET_PARAMETER unhandled ct=%s len=%zu", req->content_type,
+             body_len);
   }
 
   if (has_metadata) {

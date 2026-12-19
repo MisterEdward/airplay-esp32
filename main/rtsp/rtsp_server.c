@@ -32,7 +32,7 @@ static const char *TAG = "rtsp_server";
 
 #define RTSP_PORT           7000
 #define RTSP_BUFFER_INITIAL 4096
-#define RTSP_BUFFER_LARGE   ((size_t)256 * 1024)
+#define RTSP_BUFFER_LARGE   ((size_t)544 * 1024)
 
 #define CLIENT_STACK_SIZE 8192
 #define SERVER_STACK_SIZE 4096
@@ -155,6 +155,8 @@ static void process_rtsp_buffer(client_slot_t *slot, uint8_t *buffer,
     if (total_len > RTSP_BUFFER_LARGE || *buf_len < total_len) {
       free(header_str);
       if (total_len > RTSP_BUFFER_LARGE) {
+        ESP_LOGW(TAG, "RTSP message too large (%zu bytes > %zu)", total_len,
+                 RTSP_BUFFER_LARGE);
         *buf_len = 0;
       }
       break;

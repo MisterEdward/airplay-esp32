@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "sdkconfig.h"
 
 #include "rtsp_conn.h"
 #include "rtsp_message.h"
@@ -14,16 +15,24 @@
  */
 
 // Key bits:
+//   Bit 15: MetadataFeatures_1 (Artwork)
+//   Bit 16: MetadataFeatures_2 (Progress)
+//   Bit 17: MetadataFeatures_0 (Text)
 //   Bit 38: SupportsCoreUtilsPairingAndEncryption
 //   Bit 46: SupportsHKPairingAndAccessControl
 //   Bit 48: SupportsTransientPairing
+#ifdef CONFIG_ENABLE_AIRPLAY_ARTWORK
+#define AIRPLAY_METADATA_FEATURE_BITS 0x38000
+#else
+#define AIRPLAY_METADATA_FEATURE_BITS 0x0
+#endif
 #ifdef CONFIG_AIRPLAY_FORCE_V1
 // AirPlay v1: strip pairing/encryption bits so iOS uses classic RAOP
 #define AIRPLAY_FEATURES_HI 0x0
-#define AIRPLAY_FEATURES_LO 0x5C4A00
+#define AIRPLAY_FEATURES_LO (0x5C4A00 | AIRPLAY_METADATA_FEATURE_BITS)
 #else
 #define AIRPLAY_FEATURES_HI 0x1C340
-#define AIRPLAY_FEATURES_LO 0x405C4A00
+#define AIRPLAY_FEATURES_LO (0x405C4A00 | AIRPLAY_METADATA_FEATURE_BITS)
 #endif
 
 // audioBufferSize for buffered streams (type 103): see

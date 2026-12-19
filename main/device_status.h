@@ -17,5 +17,12 @@ esp_err_t device_status_init(void);
 /** Build the /api/status document.  Caller owns the returned object. */
 cJSON *device_status_build_json(void);
 
+/**
+ * Copy the current artwork into a newly allocated PSRAM buffer owned by the
+ * caller (free with heap_caps_free/free). Returns false when none is stored.
+ */
+bool device_status_copy_artwork(uint8_t **out_buf, size_t *out_len,
+                                int *out_format);
+
 /** Mark the running image valid (OTA rollback) once the device is healthy. */
 void device_status_ota_mark_valid_if_pending(const char *reason);

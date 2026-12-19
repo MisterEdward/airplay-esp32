@@ -69,6 +69,10 @@ let peq = {output_bits:32,loudness:false,fine_volume:false,enabled:true,active:f
         return route.fulfill({json:{verify:status.homekit.prefer_verify}});
       }
       if(p==='/api/status' && failStatus)return route.fulfill({status:503,body:'offline'});
+      if(p==='/api/now-playing/artwork'){
+        const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
+        return route.fulfill({status:200,contentType:'image/png',body:png});
+      }
       if(p==='/api/speedtest/download')return route.fulfill({body:Buffer.alloc(Number(url.searchParams.get('bytes')))});
       if(p==='/api/speedtest/ping')return route.fulfill({body:'pong'});
       const data={
@@ -108,11 +112,22 @@ let peq = {output_bits:32,loudness:false,fine_volume:false,enabled:true,active:f
     Object.assign(status,{
       output:{source:'airplay',envelope:'open',dma_underruns:0},
       airplay:{connected:true,stream_active:true,paused:false,sender_name:'Phone',volume_db:-27},
-      now_playing:{valid:true,title:'Drift',artist:'Mira',album:'Coastlines',duration_s:259,position_s:92,age_s:0}
+      now_playing:{valid:true,title:'Drift',artist:'Mira',album:'Coastlines',duration_s:259,position_s:92,age_s:0,has_artwork:true,artwork_seq:1}
     });
     await page.waitForTimeout(4200);
     assert.equal(await page.locator('#track').innerText(),'Drift');
     assert.equal(await page.locator('#volume').innerText(),'Volume 10%');
+    await page.locator('#artwork:not([hidden])').waitFor();
+    assert.equal(await page.locator('#artwork').getAttribute('src'),'/api/now-playing/artwork?v=1');
+    assert.equal(await page.locator('#artwork-fallback').isHidden(),true);
+    status.now_playing.artwork_seq=2;
+    await page.waitForTimeout(4200);
+    assert.equal(await page.locator('#artwork').getAttribute('src'),'/api/now-playing/artwork?v=2');
+    status.now_playing.has_artwork=false;
+    status.now_playing.artwork_seq=0;
+    await page.waitForTimeout(4200);
+    assert.equal(await page.locator('#artwork').isHidden(),true);
+    assert.equal(await page.locator('#artwork-fallback').isHidden(),false);
     await snap('playing');
     await go('Activity');
     await page.locator('.event').first().waitFor();
