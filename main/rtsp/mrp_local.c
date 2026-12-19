@@ -178,7 +178,10 @@ static void process(rtsp_conn_t *conn, local_stream_t *slot,
   case MRP_SET_VOLUME: {
     bool target = !r->output[0] || !strcmp(r->output, l->output) ||
                   !strcmp(r->output, l->group);
-    bool ok = target && rtsp_remote_send_volume(r->volume);
+    // Mac Music acknowledges a volume event without ever sending back
+    // SET_PARAMETER. Use the same ramp and per-sender level as that path.
+    bool ok = target && rtsp_server_set_controller_volume(
+                            l->owner, (r->volume - 1.f) * 30.f);
     if (r->id[0])
       send_frame(conn, slot, 0, r, ok);
     break;

@@ -50,3 +50,6 @@ typedef struct {
 
 /** Fill `out` for the current client; returns false if none is connected. */
 bool rtsp_server_get_session_info(rtsp_session_info_t *out);
+
+// Apply a controller's volume only to the sender it subscribed to.
+bool rtsp_server_set_controller_volume(uint32_t sid, float volume_db);

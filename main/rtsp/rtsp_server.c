@@ -89,6 +89,19 @@ void airplay_set_volume(float volume_db) {
   }
 }
 
+bool rtsp_server_set_controller_volume(uint32_t sid, float volume_db) {
+  // Both a handover and the unpublish-before-close step in cleanup take
+  // this mutex. Never let a delayed slider event reach the next sender.
+  xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
+  client_slot_t *c = &clients[current_slot];
+  bool ok = c->claimed && !c->is_old && !c->should_stop && c->socket >= 0 &&
+            c->conn && c->conn->sid == sid && c->conn->stream_active;
+  if (ok)
+    rtsp_conn_set_volume(c->conn, volume_db);
+  xSemaphoreGive(s_slot_mutex);
+  return ok;
+}
+
 int32_t airplay_get_volume_q15(void) {
   client_slot_t *c = &clients[current_slot];
   if (c->claimed && c->conn && !c->is_old) {
