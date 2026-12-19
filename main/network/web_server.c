@@ -1447,11 +1447,23 @@ static esp_err_t mrp_test_handler(httpd_req_t *req) {
                                   sizeof(target)) != ESP_OK ||
       (strcmp(target, "off") && inet_pton(AF_INET, target, &peer) != 1))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "IPv4 or off");
-  struct sockaddr_in host = {0};
+  // httpd listens on IPv6 when built with dual stack. RTSP listens on
+  // IPv4. Compare the same network-order address on both sockets.
+  struct sockaddr_storage host = {0};
   socklen_t len = sizeof(host);
-  if (getpeername(httpd_req_to_sockfd(req), (struct sockaddr *)&host, &len) ||
-      host.sin_family != AF_INET ||
-      !mrp_local_test(host.sin_addr.s_addr, peer.s_addr))
+  uint32_t source = 0;
+  if (!getpeername(httpd_req_to_sockfd(req), (struct sockaddr *)&host, &len)) {
+    if (host.ss_family == AF_INET && len >= sizeof(struct sockaddr_in))
+      source = ((struct sockaddr_in *)&host)->sin_addr.s_addr;
+#if CONFIG_LWIP_IPV6
+    if (host.ss_family == AF_INET6 && len >= sizeof(struct sockaddr_in6)) {
+      const struct in6_addr *ip = &((struct sockaddr_in6 *)&host)->sin6_addr;
+      if (IN6_IS_ADDR_V4MAPPED(ip))
+        memcpy(&source, ip->s6_addr + 12, sizeof(source));
+    }
+#endif
+  }
+  if (!source || !mrp_local_test(source, peer.s_addr))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No matching Mac");
   httpd_resp_set_type(req, "application/json");
   return httpd_resp_sendstr(req, peer.s_addr ? "{\"seconds\":120}"
