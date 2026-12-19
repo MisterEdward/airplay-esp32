@@ -100,15 +100,22 @@ body.listening .mast { position:absolute; inset:0 0 auto; color:#273f49 }
 .scene-title { display:grid; gap:9px; align-self:flex-start; color:#29424a }
 .scene-title h1 { font-size:clamp(42px,6.1vw,90px); font-weight:560; letter-spacing:-.042em; text-shadow:0 1px 14px #e6e9d54a }
 .scene-title .eyebrow { color:#405c62; letter-spacing:.19em }
-.player { width:min(820px,100%); align-self:center; padding:17px 22px 15px; border-radius:30px;
+.player { width:min(820px,100%); align-self:center; padding:22px 22px 15px; border-radius:30px; isolation:isolate;
  background:linear-gradient(115deg,#e9f4edb8 0%,#d1e4df96 33%,#f4dfc3a6 61%,#b5d5d6a8 100%);
  border:1px solid #ffffffc4; box-shadow:inset 0 1px 2px #fff,inset 0 -2px 6px #f4ffff60,0 16px 42px #203b4d38,0 2px 6px #243e4d24;
  backdrop-filter:blur(24px) saturate(135%); -webkit-backdrop-filter:blur(24px) saturate(135%); color:#203944 }
 .player-main { display:flex; align-items:center; gap:17px; min-width:0 }
-.disc { width:68px; height:68px; flex:none; border-radius:21px; overflow:hidden; border:1px solid #ffffff88; box-shadow:0 3px 7px #28485330;
+/* Concentric with .player: 30px radius - (1px border + 22px pad) inset = 7px */
+.disc { width:68px; height:68px; flex:none; align-self:flex-start; border-radius:7px; overflow:hidden; border:1px solid #ffffff88; box-shadow:0 3px 7px #28485330;
  background:linear-gradient(145deg,#7197a0,#426675 50%,#284b5b) }
 .disc svg,.disc img { width:100%; height:100%; display:block }
 .disc img { object-fit:cover }
+.player::before { content:''; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none; opacity:0; transition:opacity .9s ease;
+ background:radial-gradient(115% 150% at 0% 50%,rgb(var(--art-a,255 255 255) / .46),transparent 64%),radial-gradient(85% 130% at 100% 0%,rgb(var(--art-b,255 255 255) / .30),transparent 72%) }
+.player.tinted::before { opacity:1 }
+.player.tinted .progress i { background:rgb(var(--art-ink)) }
+.player.tinted .disc { box-shadow:0 4px 10px rgb(var(--art-ink) / .32) }
+.progress i { transition:background .9s ease }
 .player-copy { min-width:0; flex:1 }
 .player-copy .eyebrow { color:#405d64; font-size:10px; letter-spacing:.14em }
 #track { font-size:clamp(22px,3vw,34px); font-weight:600; letter-spacing:-.032em; line-height:1.15; overflow-wrap:anywhere; margin:2px 0 }
@@ -131,7 +138,7 @@ body:not(.listening) .mast { border-bottom:1px solid var(--line); background:#fa
  .scene-title h1 { font-size:clamp(39px,10vw,62px) }
  .landscape { width:100%; height:100% }
  .player { padding:14px 14px 12px; border-radius:24px }
- .disc { width:49px; height:49px; border-radius:15px }
+ .disc { width:49px; height:49px; border-radius:9px } /* 24px - (1px + 14px) */
  .player-main { gap:10px }
  .player-state { min-width:0 } .player-state strong { font-size:13px } .player-state small { font-size:11px }
  #track { font-size:23px } #artist { font-size:12px }
@@ -317,14 +324,30 @@ function setArtwork(coverKey) {
   if (!disc || !fallback || disc.dataset.coverKey === coverKey) return;
   disc.dataset.coverKey = coverKey;
   if (coverKey) {
-    disc.onload = () => { if (disc.dataset.coverKey === coverKey) { disc.hidden = false; fallback.toggleAttribute('hidden', true); } };
-    disc.onerror = () => { if (disc.dataset.coverKey === coverKey) { disc.hidden = true; fallback.toggleAttribute('hidden', false); } };
+    disc.onload = () => { if (disc.dataset.coverKey === coverKey) { disc.hidden = false; fallback.toggleAttribute('hidden', true); tintFromArtwork(disc); } };
+    disc.onerror = () => { if (disc.dataset.coverKey === coverKey) { disc.hidden = true; fallback.toggleAttribute('hidden', false); tintFromArtwork(null); } };
     disc.src = '/api/now-playing/artwork?v=' + encodeURIComponent(coverKey);
   } else {
     disc.onload = null; disc.onerror = null;
     disc.hidden = true; fallback.toggleAttribute('hidden', false); disc.removeAttribute('src');
+    tintFromArtwork(null);
   }
 }
+function hsl(r,g,b){r/=255;g/=255;b/=255;const M=Math.max(r,g,b),m=Math.min(r,g,b),l=(M+m)/2,d=M-m;if(!d)return[0,0,l];
+ return[((M===r?(g-b)/d+6:M===g?(b-r)/d+2:(r-g)/d+4)%6)*60,d/(1-Math.abs(2*l-1)),l]}
+function rgb(h,s,l){const c=(1-Math.abs(2*l-1))*s,f=n=>{const k=(n+h/30)%12;return Math.round((l-c/2*Math.max(-1,Math.min(k-3,9-k,1)))*255)};return f(0)+' '+f(8)+' '+f(4)}
+// Tint the glass player from the cover's two strongest hue families; saturation
+// is capped and lightness pinned so text stays readable within the UI palette.
+function tintFromArtwork(img){const p=document.querySelector('.player');if(!p)return;p.classList.remove('tinted');if(!img)return;
+ try{const c=document.createElement('canvas');c.width=c.height=24;const x=c.getContext('2d');x.drawImage(img,0,0,24,24);
+  const d=x.getImageData(0,0,24,24).data,B=Array.from({length:12},()=>({w:0,x:0,y:0,s:0}));let g=0,t=0;
+  for(let i=0;i<d.length;i+=4){const[h,s,l]=hsl(d[i],d[i+1],d[i+2]);if(l<.06||l>.96)continue;if(s<.12){g++;continue}
+   const w=s*(1-Math.abs(l-.5)),o=B[Math.floor(h/30)%12],a=h*Math.PI/180;o.w+=w;o.x+=Math.cos(a)*w;o.y+=Math.sin(a)*w;o.s+=s*w;t+=w}
+  const R=B.filter(o=>o.w).map(o=>({h:(Math.atan2(o.y,o.x)*180/Math.PI+360)%360,s:o.s/o.w,w:o.w})).sort((u,v)=>v.w-u.w);
+  let a=R[0];if(!a||t<g*.08)a={h:200,s:.08};
+  const b=R.find(o=>Math.min(Math.abs(o.h-a.h),360-Math.abs(o.h-a.h))>=40&&o.w>t*.12)||{h:(a.h+25)%360,s:a.s*.8},S=v=>Math.min(v,.5);
+  p.style.setProperty('--art-a',rgb(a.h,S(a.s),.66));p.style.setProperty('--art-b',rgb(b.h,S(b.s),.7));p.style.setProperty('--art-ink',rgb(a.h,Math.min(a.s,.42),.3));
+  p.classList.add('tinted')}catch(e){}}
 function showPlayback(d) {
   const out = d.output || {}, ap = d.airplay || {}, pc = d.pc || {}, np = d.now_playing || {};
   const source = out.source;
