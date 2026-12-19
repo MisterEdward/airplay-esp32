@@ -902,7 +902,7 @@ ResampleResult resampleProcessInterleaved(Resample *cxt,
     }
 
     if (exact) {
-      cxt->outputOffset = tick / 160.0;
+      cxt->outputOffset = (double)tick / 160;
       return res;
     }
     cxt->outputOffset += offset2;
