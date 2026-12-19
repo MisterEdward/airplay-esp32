@@ -17,6 +17,9 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include "mdns_airplay.h"
+#include "rtsp_claim.h"
+#include "rtsp_relay.h"
 #include "rtsp_conn.h"
 #include "rtsp_crypto.h"
 #include "rtsp_handlers.h"
@@ -54,13 +57,12 @@ typedef struct {
   volatile bool should_stop;
   volatile bool is_old;         // Marked as old client being killed
   volatile bool audio_released; // cleanup has stopped/flushed the audio path
-  volatile bool claimed; // This connection started or owns a session.  An
-                         // unclaimed one is a passive probe (iOS sends a lone
-                         // GET /info when the phone wakes) and must not
-                         // disturb the session that is playing.
+  volatile bool claimed;        // only the sender owns the session
+  volatile bool remote_control; // evict after probes
 } client_slot_t;
 
-static client_slot_t clients[2] = {0}; // Current and old
+#define RTSP_MAX_CLIENTS 4
+static client_slot_t clients[RTSP_MAX_CLIENTS];
 // The slot that owns the session.  Set in claim_session() under
 // s_slot_mutex, read by the volume and status API.
 static volatile int current_slot = 0;
@@ -82,14 +84,14 @@ static volatile bool s_resume_requested = false;
 // Public API for volume control
 void airplay_set_volume(float volume_db) {
   client_slot_t *c = &clients[current_slot];
-  if (c->conn && !c->is_old) {
+  if (c->claimed && c->conn && !c->is_old) {
     rtsp_conn_set_volume(c->conn, volume_db);
   }
 }
 
 int32_t airplay_get_volume_q15(void) {
   client_slot_t *c = &clients[current_slot];
-  if (c->conn && !c->is_old) {
+  if (c->claimed && c->conn && !c->is_old) {
     return rtsp_conn_get_volume_q15(c->conn);
   }
   return 16384; // 50% volume for new clients
@@ -107,7 +109,7 @@ bool rtsp_server_get_session_info(rtsp_session_info_t *out) {
   portENTER_CRITICAL(&s_slot_lock);
   client_slot_t *c = &clients[current_slot];
   rtsp_conn_t *conn = c->conn;
-  bool ok = conn && !c->is_old && c->socket >= 0;
+  bool ok = c->claimed && conn && !c->is_old && c->socket >= 0;
   if (ok) {
     out->sid = conn->sid;
     strlcpy(out->source_id, conn->source_id, sizeof(out->source_id));
@@ -127,10 +129,11 @@ bool rtsp_server_get_session_info(rtsp_session_info_t *out) {
 static uint8_t *grow_buffer(uint8_t *old_buf, size_t old_size, size_t new_size,
                             size_t data_len) {
   (void)old_size;
+  // process_rtsp_buffer temporarily terminates even an exactly full message.
   uint8_t *new_buf =
-      heap_caps_malloc(new_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      heap_caps_malloc(new_size + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!new_buf) {
-    new_buf = malloc(new_size);
+    new_buf = malloc(new_size + 1);
   }
   if (!new_buf) {
     return NULL;
@@ -144,36 +147,41 @@ static uint8_t *grow_buffer(uint8_t *old_buf, size_t old_size, size_t new_size,
 
 static void signal_old_client_stop(int old_slot);
 
-// Requests that only query the receiver and never start a session.  buf is
-// NUL-terminated at the message boundary by process_rtsp_buffer.
-static bool request_is_passive(const uint8_t *buf) {
-  const char *req = (const char *)buf;
-  if (strncmp(req, "OPTIONS ", 8) == 0) {
-    return true;
+// A controller's stream IDs belong to one sender. Shut down the RTSP
+// sockets to wake their tasks, which own and close the side connections.
+// Caller holds s_slot_mutex.
+static void close_remote_controls(void) {
+  for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
+    client_slot_t *c = &clients[i];
+    if (c->task && c->remote_control) {
+      c->should_stop = true;
+      if (c->socket >= 0)
+        shutdown(c->socket, SHUT_RDWR);
+    }
   }
-  return strncmp(req, "GET /info", 9) == 0 && (req[9] == ' ' || req[9] == '?');
+  rtsp_relay_reset();
 }
 
-// Called on a connection's first non-passive request: it now owns the
-// session, so the previous one is told to stop.  Previously that happened at
-// accept, so the lone GET /info an iPhone sends on wake stopped whatever was
-// playing (airplay-esp32 #236).  Returns false if this connection is itself
-// being stopped and must not take over.
+// Only the first request that needs audio takes the session (#236, #252).
 static bool claim_session(client_slot_t *slot) {
   if (slot->claimed) {
     return true;
   }
   int idx = (int)(slot - clients);
-  int old_idx = 1 - idx;
 
   xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
   if (slot->should_stop) {
     xSemaphoreGive(s_slot_mutex);
     return false;
   }
+  int old_idx = current_slot;
+  bool had_old =
+      old_idx != idx && clients[old_idx].claimed && clients[old_idx].task;
   slot->claimed = true;
-  bool had_old = clients[old_idx].task != NULL;
-  signal_old_client_stop(old_idx); // no-op if the other slot has no task
+  if (had_old) {
+    signal_old_client_stop(old_idx);
+    close_remote_controls();
+  }
   current_slot = idx;
   xSemaphoreGive(s_slot_mutex);
 
@@ -186,7 +194,7 @@ static bool claim_session(client_slot_t *slot) {
   // audio release, not the task exit.
   if (had_old) {
     int waited_ms = 0;
-    while (clients[old_idx].task != NULL &&
+    while (clients[old_idx].task != NULL && clients[old_idx].is_old &&
            !clients[old_idx].audio_released && waited_ms < HANDOVER_WAIT_MS) {
       vTaskDelay(pdMS_TO_TICKS(20));
       waited_ms += 20;
@@ -200,28 +208,37 @@ static bool claim_session(client_slot_t *slot) {
   } else {
     ESP_LOGI(TAG, "Slot %d claimed the session", idx);
   }
+  if (slot->should_stop)
+    return false;
+  mdns_airplay_set_relay(false, NULL, false);
+  rtsp_conn_claim(slot->conn);
   return true;
 }
 
 // Choose the slot for a new connection.  Caller holds s_slot_mutex.  Never
 // the session owner: a connection that has not claimed yet may be a probe.
 static int pick_slot_for_new_client(void) {
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
     if (clients[i].task == NULL) {
       return i;
     }
   }
-  for (int i = 0; i < 2; i++) {
-    if (!clients[i].claimed) {
-      return i; // a probe, or a client that sent only passive requests
+  for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
+    if (!clients[i].claimed && !clients[i].remote_control) {
+      return i; // a probe, or a client that has sent only passive requests
     }
   }
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
     if (clients[i].is_old) {
-      return i; // a replaced session still cleaning up (e.g. DACP grace)
+      return i; // a replaced session still cleaning up
     }
   }
-  return 1 - current_slot;
+  for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
+    if (!clients[i].claimed) {
+      return i; // a remote control
+    }
+  }
+  return (current_slot + 1) % RTSP_MAX_CLIENTS;
 }
 
 // Process buffered RTSP requests
@@ -262,7 +279,16 @@ static void process_rtsp_buffer(client_slot_t *slot, uint8_t *buffer,
     // the message boundary (buffer capacity > total_len).
     uint8_t saved = buffer[total_len];
     buffer[total_len] = '\0';
-    if (!request_is_passive(buffer) && !claim_session(slot)) {
+    rtsp_claim_t claim =
+        rtsp_request_claim(buffer, total_len, slot->conn->remote_control_only);
+    if (claim == RTSP_CLAIM_REMOTE_CONTROL && !slot->claimed) {
+      xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
+      slot->remote_control = true;
+      slot->conn->remote_control_only = true;
+      xSemaphoreGive(s_slot_mutex);
+    }
+    if (slot->should_stop ||
+        (claim == RTSP_CLAIM_SESSION && !claim_session(slot))) {
       // Stopped by the server while taking over: drop the request.
       free(header_str);
       *buf_len = 0;
@@ -313,7 +339,7 @@ static void client_task(void *pvParameters) {
 
   // Allocate buffer
   size_t buf_capacity = RTSP_BUFFER_INITIAL;
-  uint8_t *buffer = malloc(buf_capacity);
+  uint8_t *buffer = grow_buffer(NULL, 0, buf_capacity, 0);
   if (!buffer) {
     ESP_LOGE(TAG, "Failed to allocate buffer");
     portENTER_CRITICAL(&s_slot_lock);
@@ -357,6 +383,8 @@ static void client_task(void *pvParameters) {
           if (new_cap > RTSP_BUFFER_LARGE) {
             goto cleanup;
           }
+          // process_rtsp_buffer temporarily terminates even an exactly full
+          // message.
           uint8_t *new_buf =
               grow_buffer(buffer, buf_capacity, new_cap, buf_len);
           if (!new_buf) {
@@ -366,6 +394,11 @@ static void client_task(void *pvParameters) {
           buf_capacity = new_cap;
         }
 
+        // A blocking RTSP read would leave Wi-Fi buffers pinned on the
+        // controller's idle event and data sockets.
+        if (conn->remote_control_only &&
+            !rtsp_remote_control_wait(slot->socket, conn, 1000))
+          continue;
         int block_len = rtsp_crypto_read_block(
             slot->socket, conn, buffer + buf_len, buf_capacity - buf_len);
         if (block_len <= 0) {
@@ -394,6 +427,8 @@ static void client_task(void *pvParameters) {
       if (new_cap > RTSP_BUFFER_LARGE) {
         break;
       }
+      // process_rtsp_buffer temporarily terminates even an exactly full
+      // message.
       uint8_t *new_buf = grow_buffer(buffer, buf_capacity, new_cap, buf_len);
       if (!new_buf) {
         break;
@@ -402,6 +437,9 @@ static void client_task(void *pvParameters) {
       buf_capacity = new_cap;
     }
 
+    if (conn->remote_control_only &&
+        !rtsp_remote_control_wait(slot->socket, conn, 1000))
+      continue;
     ssize_t recv_len =
         recv(slot->socket, buffer + buf_len, buf_capacity - buf_len, 0);
     if (recv_len <= 0) {
@@ -421,16 +459,18 @@ cleanup:
            : slot->should_stop ? "server stop"
                                : "peer closed");
   free(buffer);
-  close(slot->socket);
+  // Unpublish the descriptor before close can recycle it for a new owner.
+  xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
+  int sock = slot->socket;
   slot->socket = -1;
+  xSemaphoreGive(s_slot_mutex);
+  close(sock);
 
   if (!slot->claimed) {
-    // A passive probe (OPTIONS, GET /info) never owned a session: leave the
-    // receiver, NTP, PTP, the event port and its remote-control keys alone.
-    if (conn->event_socket >= 0) {
-      close(conn->event_socket);
-      conn->event_socket = -1;
-    }
+    // No global cleanup for a probe or controller. Forget the map before
+    // freeing its event keys or closing its private sockets.
+    if (slot->remote_control)
+      rtsp_relay_forget(conn);
     portENTER_CRITICAL(&s_slot_lock);
     slot->conn = NULL;
     portEXIT_CRITICAL(&s_slot_lock);
@@ -466,6 +506,12 @@ cleanup:
   // Flash writes must finish before the next client can start playback.
   settings_persist_volume();
   source_volume_store_persist();
+  xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
+  if (!slot->is_old) {
+    close_remote_controls();
+    mdns_airplay_set_relay(false, NULL, false);
+  }
+  xSemaphoreGive(s_slot_mutex);
   slot->audio_released = true;
 
   bool has_dacp_remote = conn && conn->protocol_version == 1 &&
@@ -611,13 +657,14 @@ static void server_task(void *pvParameters) {
   }
 
   // Initialize slots
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
     clients[i].socket = -1;
     clients[i].conn = NULL;
     clients[i].task = NULL;
     clients[i].should_stop = false;
     clients[i].is_old = false;
     clients[i].claimed = false;
+    clients[i].remote_control = false;
   }
 
   server_socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -671,7 +718,7 @@ static void server_task(void *pvParameters) {
     ESP_LOGI(TAG, "New client connected");
 
     // The previous session is not stopped here but in claim_session(), once
-    // the new connection sends a request that is not OPTIONS or GET /info.
+    // the new connection sends a request that drives audio.
     xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
     int new_slot = pick_slot_for_new_client();
     bool busy = clients[new_slot].task != NULL;
@@ -704,6 +751,7 @@ static void server_task(void *pvParameters) {
     clients[new_slot].is_old = false;
     clients[new_slot].audio_released = false;
     clients[new_slot].claimed = false;
+    clients[new_slot].remote_control = false;
 
     // Start new client task immediately.
     clients[new_slot].task = NULL;
@@ -720,7 +768,7 @@ static void server_task(void *pvParameters) {
   }
 
   // Stop all clients
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
     if (clients[i].task != NULL) {
       clients[i].should_stop = true;
       if (clients[i].socket >= 0) {
@@ -759,6 +807,8 @@ esp_err_t rtsp_server_start(void) {
     }
   }
 
+  if (!rtsp_relay_init())
+    return ESP_ERR_NO_MEM;
   BaseType_t task_ret =
       xTaskCreate(server_task, "rtsp_server", SERVER_STACK_SIZE, NULL, 5,
                   &server_task_handle);

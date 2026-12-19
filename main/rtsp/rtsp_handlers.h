@@ -94,6 +94,13 @@ int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
  */
 void rtsp_get_device_id(char *device_id, size_t len);
 
+// A remote-control connection's own sockets: accept the controller's event
+// and data connections and drain them, logging what arrives. Waits up to
+// timeout_ms for any of them or for the RTSP socket, and returns true once
+// the RTSP socket has data (or select fails), so the caller reads it.
+bool rtsp_remote_control_wait(int rtsp_socket, rtsp_conn_t *conn,
+                              int timeout_ms);
+
 // Event port task management
 esp_err_t rtsp_start_event_port_task(int listen_socket);
 void rtsp_stop_event_port_task(void);

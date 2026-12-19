@@ -31,20 +31,29 @@ rtsp_conn_t *rtsp_conn_create(void) {
 
   // Start from the last level used on this speaker until the sender
   // identifies itself (then its own remembered level applies) or sends a
-  // volume.  Snap, do not ramp: no audio has played yet.
+  // volume. Only apply it once we know this connection owns audio.
   float saved_volume;
   if (settings_get_volume(&saved_volume) != ESP_OK) {
     saved_volume = -15.0f; // midpoint of -30..0 dB
   }
   conn->volume_db = saved_volume;
   conn->volume_q15 = airplay_playback_gain(saved_volume);
-  audio_output_set_source_volume(AUDIO_SOURCE_AIRPLAY, conn->volume_q15, true);
 
   conn->data_socket = -1;
   conn->control_socket = -1;
   conn->event_socket = -1;
+  conn->rc_event_client = -1;
+  conn->rc_data_socket = -1;
+  for (int i = 0; i < RTSP_RC_DATA_CLIENTS; i++) {
+    conn->rc_data_clients[i] = -1;
+  }
 
   return conn;
+}
+
+void rtsp_conn_claim(rtsp_conn_t *conn) {
+  conn->owns_session = true;
+  audio_output_set_source_volume(AUDIO_SOURCE_AIRPLAY, conn->volume_q15, true);
 }
 
 void rtsp_conn_free(rtsp_conn_t *conn) {
@@ -107,6 +116,21 @@ void rtsp_conn_cleanup(rtsp_conn_t *conn) {
     close(conn->event_socket);
     conn->event_socket = -1;
   }
+  if (conn->rc_event_client >= 0) {
+    close(conn->rc_event_client);
+    conn->rc_event_client = -1;
+  }
+  if (conn->rc_data_socket >= 0) {
+    close(conn->rc_data_socket);
+    conn->rc_data_socket = -1;
+  }
+  for (int i = 0; i < RTSP_RC_DATA_CLIENTS; i++) {
+    if (conn->rc_data_clients[i] >= 0) {
+      close(conn->rc_data_clients[i]);
+      conn->rc_data_clients[i] = -1;
+    }
+  }
+  conn->rc_data_port = 0;
 
   // Reset stream state
   conn->stream_active = false;

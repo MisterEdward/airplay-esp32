@@ -47,3 +47,16 @@ bool rtsp_remote_send_volume(double unit_volume); // 0.0-1.0
 
 // Result of the most recent command: -1 none yet, 0 failed, 1 sent
 int rtsp_remote_last_result(void);
+
+// MediaRemote relay: POST /command with this plist to the sender, tagged
+// X-Apple-StreamID: stream_id (none for 0), and wait for its answer. Needs
+// only the keys and an event connection, not the group UUID. true: 2xx.
+bool rtsp_remote_post_stream(const uint8_t *plist, size_t plist_len,
+                             uint32_t stream_id);
+
+// The same request, encrypted with the given key and nonce counter, written
+// to another connection's event socket (a controller's). Does not wait for
+// the answer: whoever reads that socket discards it. true: written.
+bool rtsp_remote_write_command(int sock, const uint8_t *write_key,
+                               uint64_t *write_nonce, const uint8_t *plist,
+                               size_t plist_len, uint32_t stream_id);

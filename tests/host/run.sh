@@ -139,3 +139,26 @@ if pkg-config --exists libsodium && [ -f "$MBEDTLS/library/aes.c" ]; then
 else
   echo "test_verify: skipped (needs host libsodium via pkg-config and IDF mbedtls)"
 fi
+# MediaRemote wire format, session claims and routing with recorded channels.
+mkdir -p "$out/mrp/freertos"
+for header in esp_err esp_log esp_heap_caps esp_random freertos/FreeRTOS freertos/semphr; do
+  touch "$out/mrp/$header.h"
+done
+cat >"$out/mrp/audio_stream.h" <<'STUB'
+#include <stdbool.h>
+typedef int audio_stream_type_t;
+static inline bool audio_stream_uses_buffer(audio_stream_type_t type) {
+  return type == 103;
+}
+STUB
+for test in relay_plist rtsp_claim rtsp_relay; do
+  source=""
+  if [ "$test" != relay_plist ]; then source="main/rtsp/$test.c"; fi
+  $CC $FLAGS -I "$out/mrp" -I main/rtsp -I main/plist -I main/hap \
+    -include tests/host/fakes_relay.h "tests/host/test_$test.c" $source \
+    main/plist/bplist_parser.c main/plist/bplist_builder.c -o "$out/$test"
+done
+python3 tests/host/test_rtsp_claim.py "$out/rtsp_claim"
+"$out/rtsp_relay" >"$out/relay.log" || { cat "$out/relay.log"; exit 1; }
+grep '^PASS' "$out/relay.log"
+python3 tests/host/test_relay_plist.py "$out/relay_plist"

@@ -33,6 +33,8 @@ set( SRC_FILES
     "rtsp/rtsp_rsa.c"
     "rtsp/rtsp_events.c"
     "rtsp/rtsp_remote.c"
+    "rtsp/rtsp_claim.c"
+    "rtsp/rtsp_relay.c"
     "rtsp/rtsp_mdc.c"
     "rtsp/mdc_codec.c"
     "rtsp/mdc_apap.c"
