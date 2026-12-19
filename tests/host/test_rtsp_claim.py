@@ -49,6 +49,8 @@ CASES = [
      False, "NONE"),
     ("GET /infox is not /info", request("GET /infox RTSP/1.0"), False,
      "SESSION"),
+    ("controller starts PIN pairing", request("POST /pair-pin-start RTSP/1.0"),
+     False, "NONE"),
     ("pair-setup", request("POST /pair-setup RTSP/1.0", b"\x06\x01\x01"),
      False, "NONE"),
     ("a hub's pair-verify", request("POST /pair-verify RTSP/1.0",

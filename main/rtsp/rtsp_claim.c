@@ -58,6 +58,8 @@ static const struct {
     {"POST", "/pair-add"},  {"POST", "/pair-remove"}, {"POST", "/pair-list"},
     {"POST", "/configure"}, {"POST", "/feedback"},    {"POST", "/command"},
     {"POST", "/fp-setup"},  {"POST", "/auth-setup"},
+    // A controller may start transient pairing before declaring its role.
+    {"POST", "/pair-pin-start"},
 };
 
 rtsp_claim_t rtsp_request_claim(const uint8_t *msg, size_t len,
