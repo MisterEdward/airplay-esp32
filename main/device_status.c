@@ -50,7 +50,8 @@ static void clear_artwork_locked(void) {
   }
   s_artwork_len = 0;
   s_artwork_format = METADATA_ARTWORK_JPEG;
-  s_artwork_seq = 0;
+  // Keep s_artwork_seq running: restarting it at 1 after a clear or a
+  // reconnect would hand the next cover a key the UI may still hold.
 }
 
 static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,

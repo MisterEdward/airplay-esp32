@@ -100,19 +100,21 @@ body.listening .mast { position:absolute; inset:0 0 auto; color:#273f49 }
 .scene-title { display:grid; gap:9px; align-self:flex-start; color:#29424a }
 .scene-title h1 { font-size:clamp(42px,6.1vw,90px); font-weight:560; letter-spacing:-.042em; text-shadow:0 1px 14px #e6e9d54a }
 .scene-title .eyebrow { color:#405c62; letter-spacing:.19em }
-.player { width:min(820px,100%); align-self:center; padding:22px 22px 15px; border-radius:30px; isolation:isolate;
+.player { width:min(820px,100%); align-self:center; padding:22px 22px 15px; border-radius:30px; isolation:isolate; overflow:hidden;
  background:linear-gradient(115deg,#e9f4edb8 0%,#d1e4df96 33%,#f4dfc3a6 61%,#b5d5d6a8 100%);
  border:1px solid #ffffffc4; box-shadow:inset 0 1px 2px #fff,inset 0 -2px 6px #f4ffff60,0 16px 42px #203b4d38,0 2px 6px #243e4d24;
  backdrop-filter:blur(24px) saturate(135%); -webkit-backdrop-filter:blur(24px) saturate(135%); color:#203944 }
 .player-main { display:flex; align-items:center; gap:17px; min-width:0 }
 /* Concentric with .player: 30px radius - (1px border + 22px pad) inset = 7px */
-.disc { width:68px; height:68px; flex:none; align-self:flex-start; border-radius:7px; overflow:hidden; border:1px solid #ffffff88; box-shadow:0 3px 7px #28485330;
+.disc { width:68px; height:68px; flex:none; align-self:flex-start; border-radius:7px; overflow:hidden; box-shadow:0 3px 8px #28485330;
  background:linear-gradient(145deg,#7197a0,#426675 50%,#284b5b) }
 .disc svg,.disc img { width:100%; height:100%; display:block }
 .disc img { object-fit:cover }
 .player::before { content:''; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none; opacity:0; transition:opacity .9s ease;
  background:radial-gradient(115% 150% at 0% 50%,rgb(var(--art-a,255 255 255) / .46),transparent 64%),radial-gradient(85% 130% at 100% 0%,rgb(var(--art-b,255 255 255) / .30),transparent 72%) }
 .player.tinted::before { opacity:1 }
+#fluid { position:absolute; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none; opacity:0; filter:blur(16px); transition:opacity 1.2s ease }
+.player.tinted #fluid { opacity:.62 }
 .player.tinted .progress i { background:rgb(var(--art-ink)) }
 .player.tinted .disc { box-shadow:0 4px 10px rgb(var(--art-ink) / .32) }
 .progress i { transition:background .9s ease }
@@ -200,7 +202,7 @@ body:not(.listening) .mast { border-bottom:1px solid var(--line); background:#fa
 
 <div class="scene-title"><span class="eyebrow">Fable audio system</span><h1>Listening room</h1></div>
 <div class="bottom">
-<section class="player" aria-label="Now playing">
+<section class="player" aria-label="Now playing"><canvas id="fluid" aria-hidden="true"></canvas>
 <div class="player-main">
 <div class="disc" aria-hidden="true">
 <img id="artwork" alt="" hidden>
@@ -265,7 +267,7 @@ async function request(path, options = {}) {
   if (!response.ok) throw Error('HTTP ' + response.status);
   return response;
 }
-async function read(path) { return (await request(path)).json(); }
+async function read(path, options) { return (await request(path, options)).json(); }
 async function write(path, data) {
   const response = await request(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
   const result = await response.json();
@@ -338,7 +340,7 @@ function hsl(r,g,b){r/=255;g/=255;b/=255;const M=Math.max(r,g,b),m=Math.min(r,g,
 function rgb(h,s,l){const c=(1-Math.abs(2*l-1))*s,f=n=>{const k=(n+h/30)%12;return Math.round((l-c/2*Math.max(-1,Math.min(k-3,9-k,1)))*255)};return f(0)+' '+f(8)+' '+f(4)}
 // Tint the glass player from the cover's two strongest hue families; saturation
 // is capped and lightness pinned so text stays readable within the UI palette.
-function tintFromArtwork(img){const p=document.querySelector('.player');if(!p)return;p.classList.remove('tinted');if(!img)return;
+function tintFromArtwork(img){const p=document.querySelector('.player');if(!p)return;if(!img){p.classList.remove('tinted');fluidStop();return}
  try{const c=document.createElement('canvas');c.width=c.height=24;const x=c.getContext('2d');x.drawImage(img,0,0,24,24);
   const d=x.getImageData(0,0,24,24).data,B=Array.from({length:12},()=>({w:0,x:0,y:0,s:0}));let g=0,t=0;
   for(let i=0;i<d.length;i+=4){const[h,s,l]=hsl(d[i],d[i+1],d[i+2]);if(l<.06||l>.96)continue;if(s<.12){g++;continue}
@@ -347,7 +349,32 @@ function tintFromArtwork(img){const p=document.querySelector('.player');if(!p)re
   let a=R[0];if(!a||t<g*.08)a={h:200,s:.08};
   const b=R.find(o=>Math.min(Math.abs(o.h-a.h),360-Math.abs(o.h-a.h))>=40&&o.w>t*.12)||{h:(a.h+25)%360,s:a.s*.8},S=v=>Math.min(v,.5);
   p.style.setProperty('--art-a',rgb(a.h,S(a.s),.66));p.style.setProperty('--art-b',rgb(b.h,S(b.s),.7));p.style.setProperty('--art-ink',rgb(a.h,Math.min(a.s,.42),.3));
-  p.classList.add('tinted')}catch(e){}}
+  fluid.cols=[rgb(a.h,S(a.s),.6),rgb(b.h,S(b.s),.66),rgb(a.h,S(a.s)*.7,.82),rgb(b.h,S(b.s),.5)];p.classList.add('tinted');fluidStart()}catch(e){p.classList.remove('tinted');fluidStop()}}
+// Fluid: a few soft blobs in the cover's colours drift on a smooth flow field,
+// push off each other and the walls, and get stirred by the pointer. Drawn at
+// low resolution and blurred, ~30 fps, paused when hidden or untinted.
+const fluid={cols:[],b:[],m:null,raf:0,t:0,last:0};
+function fluidStop(){cancelAnimationFrame(fluid.raf);fluid.raf=0}
+function fluidStart(){const c=el('fluid');if(!c||fluid.raf)return;
+ if(!fluid.b.length)for(let i=0;i<6;i++)fluid.b.push({x:Math.random(),y:Math.random(),vx:0,vy:0,r:.28+Math.random()*.16,p:Math.random()*9});
+ const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const step=now=>{fluid.raf=still?0:requestAnimationFrame(step);if(document.hidden||now-fluid.last<33)return;
+  const dt=Math.min(.05,(now-fluid.last)/1000||.033);fluid.last=now;fluid.t+=dt;
+  const w=c.clientWidth>>2,h=c.clientHeight>>2;if(!w||!h)return;if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+  const x=c.getContext('2d'),k=w/h,B=fluid.b;
+  for(const o of B){
+   o.vx+=Math.sin(fluid.t*.31+o.p+o.y*3)*.02*dt;o.vy+=Math.cos(fluid.t*.27+o.p*1.7+o.x*3)*.05*dt;
+   for(const q of B)if(q!==o){const dx=(o.x-q.x)*k,dy=o.y-q.y,d=Math.hypot(dx,dy)+.01;if(d<.5){const f=(.5-d)*.04*dt/d;o.vx+=dx*f/k;o.vy+=dy*f}}
+   if(fluid.m){const dx=(o.x-fluid.m.x)*k,dy=o.y-fluid.m.y,d=Math.hypot(dx,dy)+.02;if(d<.45){const f=(.45-d)*.5*dt/d;o.vx+=dx*f/k+fluid.m.vx*.02;o.vy+=dy*f+fluid.m.vy*.02}}
+   o.vx*=.985;o.vy*=.985;o.x+=o.vx*dt*6;o.y+=o.vy*dt*6;
+   if(o.x<-.1||o.x>1.1)o.vx=-o.vx*.8,o.x=Math.max(-.1,Math.min(1.1,o.x));if(o.y<-.2||o.y>1.2)o.vy=-o.vy*.8,o.y=Math.max(-.2,Math.min(1.2,o.y))}
+  x.clearRect(0,0,w,h);
+  B.forEach((o,i)=>{const R=o.r*w*(1+.08*Math.sin(fluid.t*.6+o.p)),g=x.createRadialGradient(o.x*w,o.y*h,0,o.x*w,o.y*h,R),col=fluid.cols[i%fluid.cols.length]||'255 255 255';
+   g.addColorStop(0,`rgb(${col} / .85)`);g.addColorStop(.55,`rgb(${col} / .35)`);g.addColorStop(1,`rgb(${col} / 0)`);x.fillStyle=g;x.fillRect(0,0,w,h)})};
+ fluid.last=0;step(performance.now())}
+{const p=document.querySelector('.player');let pv=null;
+ p?.addEventListener('pointermove',e=>{const r=p.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;fluid.m={x,y,vx:pv?(x-pv.x)*40:0,vy:pv?(y-pv.y)*40:0};pv={x,y}});
+ p?.addEventListener('pointerleave',()=>{fluid.m=null;pv=null})}
 function showPlayback(d) {
   const out = d.output || {}, ap = d.airplay || {}, pc = d.pc || {}, np = d.now_playing || {};
   const source = out.source;
@@ -412,7 +439,7 @@ async function refreshStatus() {
   if (statusBusy || document.hidden) return;
   statusBusy = true;
   try {
-    const d = await read('/api/status');
+    const d = await read('/api/status', {signal:AbortSignal.timeout(8000)}); // a hung poll would freeze the card
     const box=el('verify');
     el('pairing-lab').hidden=!(d.homekit?.count && typeof d.homekit.prefer_verify==='boolean');
     if(!box.disabled){

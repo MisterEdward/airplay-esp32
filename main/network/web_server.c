@@ -1657,8 +1657,11 @@ static esp_err_t fs_upload_handler(httpd_req_t *req) {
     return ESP_FAIL;
   }
 
-  if (req->content_len == 0 || req->content_len > (size_t)(64 * 1024)) {
-    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Body required (max 64KB)");
+  // Streamed to SPIFFS in SPIFFS_CHUNK_SIZE pieces, so the cap only bounds
+  // the file size, not RAM.
+  if (req->content_len == 0 || req->content_len > (size_t)(256 * 1024)) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                        "Body required (max 256KB)");
     return ESP_FAIL;
   }
 
