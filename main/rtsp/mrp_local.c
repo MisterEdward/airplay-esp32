@@ -153,8 +153,9 @@ static void process(rtsp_conn_t *conn, local_stream_t *slot,
   struct mrp_local *l = conn->rc_local;
   if (!snapshot(l))
     return;
-  ESP_LOGD(TAG, "Controller %u -> local type %u", (unsigned)slot->stream,
-           (unsigned)r->type);
+  ESP_LOGD(TAG, "sid=%u controller %u -> local type %u command=%u",
+           (unsigned)conn->sid, (unsigned)slot->stream, (unsigned)r->type,
+           (unsigned)r->command);
   switch (r->type) {
   case MRP_DEVICE:
     send_frame(conn, slot, MRP_DEVICE, r, true);
@@ -200,7 +201,10 @@ bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
   struct mrp_local *l = conn->rc_local;
   if (!l) {
     rtsp_session_info_t session;
-    if (!rtsp_server_get_session_info(&session) ||
+    // Keep this experiment on the sending Mac. Other devices (in
+    // particular Home and Control Center on iOS) get only native replies.
+    if (!rtsp_server_get_session_info(&session) || !conn->client_ip ||
+        session.source_ip != conn->client_ip ||
         strncmp(session.source_model, "Mac", 3) != 0)
       return false;
     l = heap_caps_calloc(1, sizeof(*l), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
