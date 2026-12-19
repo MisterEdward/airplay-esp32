@@ -5,6 +5,7 @@
 
 #include "cJSON.h"
 #include "rtsp_events.h"
+#include "mrp_progress.h"
 #include "esp_err.h"
 
 /**
@@ -16,7 +17,8 @@
 esp_err_t device_status_init(void);
 
 // Read the same merged metadata as the web card, without JSON or art bytes.
-bool device_status_metadata(rtsp_metadata_t *out, uint32_t *art_seq);
+bool device_status_metadata(rtsp_metadata_t *out, uint32_t *art_seq,
+                            mrp_progress_t *progress);
 
 /** Build the /api/status document.  Caller owns the returned object. */
 cJSON *device_status_build_json(void);

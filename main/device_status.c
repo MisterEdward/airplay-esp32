@@ -37,6 +37,7 @@ static const char *TAG = "status";
 
 static rtsp_metadata_t s_meta;
 static int64_t s_meta_us;
+static mrp_progress_t s_progress;
 static bool s_meta_valid;
 static SemaphoreHandle_t s_lock;
 static uint8_t *s_artwork;
@@ -83,6 +84,7 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
       if (data->metadata.duration_secs) {
         s_meta.duration_secs = data->metadata.duration_secs;
         s_meta.position_secs = data->metadata.position_secs;
+        mrp_progress_set(&s_progress, esp_timer_get_time());
         updated_meta = true;
       }
       if (data->metadata.clear_artwork) {
@@ -117,7 +119,13 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
       }
     }
     break;
+  case RTSP_EVENT_PAUSED:
+  case RTSP_EVENT_PLAYING:
+    mrp_progress_pause(&s_progress, esp_timer_get_time(),
+                       event == RTSP_EVENT_PAUSED);
+    break;
   case RTSP_EVENT_DISCONNECTED:
+    s_progress = (mrp_progress_t){0};
     memset(&s_meta, 0, sizeof(s_meta));
     s_meta_valid = false;
     clear_artwork_locked();
@@ -128,12 +136,14 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
   xSemaphoreGive(s_lock);
 }
 
-bool device_status_metadata(rtsp_metadata_t *out, uint32_t *art_seq) {
-  if (!out || !art_seq || !s_lock)
+bool device_status_metadata(rtsp_metadata_t *out, uint32_t *art_seq,
+                            mrp_progress_t *progress) {
+  if (!out || !art_seq || !progress || !s_lock)
     return false;
   xSemaphoreTake(s_lock, portMAX_DELAY);
   *out = s_meta;
   *art_seq = s_artwork_seq;
+  *progress = s_progress;
   bool valid = s_meta_valid;
   xSemaphoreGive(s_lock);
   return valid;

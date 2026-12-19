@@ -10,6 +10,7 @@
 #include "esp_timer.h"
 #include "mdns_airplay.h"
 #include "mrp_codec.h"
+#include "mrp_progress.h"
 #if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_FABLE_HIFI)
 #include "mrp_artwork.h"
 #define PREVIEW_CAP (48 * 1024)
@@ -50,6 +51,7 @@ struct mrp_local {
   uint32_t pending_seq;
   int64_t pending_until;
   rtsp_metadata_t meta;
+  mrp_progress_t progress;
   mrp_state_t state;
   local_stream_t streams[LOCAL_STREAMS];
 #ifdef PREVIEW_CAP
@@ -98,7 +100,8 @@ static bool snapshot(struct mrp_local *l) {
     return false;
   rtsp_metadata_t meta = {0};
   uint32_t seq = 0;
-  device_status_metadata(&meta, &seq);
+  mrp_progress_t progress = {0};
+  device_status_metadata(&meta, &seq, &progress);
   mrp_state_t *s = &l->state;
   float volume = (session.volume_db + 30.f) / 30.f;
   bool item = !l->revision || strcmp(meta.title, l->meta.title) ||
@@ -134,26 +137,30 @@ static bool snapshot(struct mrp_local *l) {
   // still resolve to the same song even if the image arrived separately.
   if (item || seq != l->art_seq || session.stream_paused != s->paused ||
       meta.has_artwork != s->has_art || meta.duration_secs != s->duration ||
-      meta.position_secs != s->position)
+      meta.position_secs != l->meta.position_secs ||
+      progress.anchor_us != l->progress.anchor_us)
     ++l->revision;
   l->art_seq = seq;
   l->meta = meta;
-  *s = (mrp_state_t){.name = l->name,
-                     .model = mdns_airplay_model(),
-                     .group = l->group,
-                     .sender_group = l->sender_group,
-                     .output = l->output,
-                     .endpoint = l->endpoint,
-                     .item = l->item,
-                     .art_id = l->art_id,
-                     .title = l->meta.title,
-                     .artist = l->meta.artist,
-                     .album = l->meta.album,
-                     .duration = meta.duration_secs,
-                     .position = meta.position_secs,
-                     .paused = session.stream_paused,
-                     .has_art = meta.has_artwork,
-                     .volume = volume};
+  l->progress = progress;
+  *s = (mrp_state_t){
+      .name = l->name,
+      .model = mdns_airplay_model(),
+      .group = l->group,
+      .sender_group = l->sender_group,
+      .output = l->output,
+      .endpoint = l->endpoint,
+      .item = l->item,
+      .art_id = l->art_id,
+      .title = l->meta.title,
+      .artist = l->meta.artist,
+      .album = l->meta.album,
+      .duration = meta.duration_secs,
+      .position = mrp_progress_position(progress, esp_timer_get_time(),
+                                        meta.position_secs, meta.duration_secs),
+      .paused = session.stream_paused,
+      .has_art = meta.has_artwork,
+      .volume = volume};
   return true;
 }
 

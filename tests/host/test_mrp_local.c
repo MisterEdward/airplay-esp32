@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Run the firmware controller task with a fake clock, sender and event channel.
 #include "mrp_codec.h"
+#include "mrp_progress.h"
 #include <assert.h>
 #include <string.h>
 #include <stdlib.h>
@@ -37,7 +38,9 @@ static bool rtsp_remote_seek(double seconds) {
 #define esp_timer_get_time()  fake_now
 static rtsp_metadata_t metadata = {.title = "Song", .has_artwork = true};
 static uint32_t fake_art_seq = 1;
-#define device_status_metadata(m, s) ((*(m) = metadata), (*(s) = fake_art_seq))
+static mrp_progress_t progress_clock;
+#define device_status_metadata(m, s, p) \
+  ((*(m) = metadata), (*(s) = fake_art_seq), (*(p) = progress_clock))
 #define strlcpy(d, s, n)             snprintf(d, n, "%s", s)
 #define mdns_airplay_model()         "Fable1,1"
 #define mdns_airplay_relay_offered() true
@@ -175,6 +178,29 @@ int main(void) {
   assert(c.rc_local->state.position == 0);
   metadata.duration_secs = 60;
   assert(handle(seek) && seeks == 2);
+  mrp_progress_set(&progress_clock, fake_now);
+  metadata.position_secs = 12;
+  mrp_local_poll(&c);
+  unsigned before = events;
+  fake_now += 5250000;
+  mrp_local_poll(&c);
+  assert(events == before && c.rc_local->state.position == 17.25);
+  mrp_progress_pause(&progress_clock, fake_now, true);
+  fake_now += 3000000;
+  mrp_progress_pause(&progress_clock, fake_now, true);
+  mrp_local_poll(&c);
+  assert(c.rc_local->state.position == 17.25);
+  mrp_progress_set(&progress_clock, fake_now); // same seek second while paused
+  fake_now += 1000000;
+  mrp_local_poll(&c);
+  assert(events == before + 1 && c.rc_local->state.position == 12);
+  mrp_progress_pause(&progress_clock, fake_now, false);
+  fake_now += 1000000;
+  mrp_local_poll(&c);
+  assert(c.rc_local->state.position == 13);
+  fake_now += 60000000;
+  mrp_local_poll(&c);
+  assert(c.rc_local->state.position == 60);
   mrp_local_set_enabled(false);
   assert(mrp_local_should_close(&c));
   assert(handle(cmd) && commands == 1);

@@ -47,7 +47,8 @@ typedef struct {
   const char *name, *model, *group, *output, *title, *artist, *album;
   const char *item, *art_id, *endpoint, *sender_group;
   float volume;
-  uint32_t duration, position;
+  uint32_t duration;
+  double position;
   bool paused, has_art;
   const uint8_t *art;
   size_t art_len;
