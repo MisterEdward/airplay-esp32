@@ -1,218 +1,327 @@
-<!DOCTYPE html><html lang="en"><head>
-<meta charset='UTF-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'>
-<title>Speaker EQ - AirPlay Receiver</title>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#c5d7d4"><title>Fable · Speaker tuning</title>
 <style>
-*{box-sizing:border-box}
-:root{color-scheme:dark;--bg:#10101c;--ink:#f4f2ff;--muted:#a9aac2;--line:#c8c2ff28;--accent:#b5a4ff;--good:#76e2bb}
-html{min-height:100%;background:var(--bg)}
-body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;background:radial-gradient(ellipse at 87% 14%,#39305b,transparent 37%),radial-gradient(ellipse at 0% 64%,#202c4a,transparent 40%),#10101c;background-attachment:fixed}
-[hidden]{display:none!important}
-a{color:var(--accent);text-decoration:none}
-button,input,select{font:inherit}
-:focus-visible{outline:2px solid #b5a4ff;outline-offset:3px}
-.wrap{width:min(1120px,calc(100% - 72px));margin:0 auto 60px}
-.subnav{display:flex;align-items:center;justify-content:space-between;padding:27px 0 0;gap:14px}
-.wordmark{display:flex;align-items:center;gap:10px;font-size:25px;line-height:1;font-weight:700;letter-spacing:-.055em;color:var(--ink)}
-.wordmark b{display:grid;place-items:center;width:39px;height:39px;border-radius:13px;background:linear-gradient(145deg,#7860c6,#3d3976);border:1px solid #c9b9ff6b;box-shadow:inset 0 1px #ffffff38}
-.wordmark svg{width:24px;height:24px;stroke:#eeeaff;stroke-width:3;stroke-linecap:round;fill:none}
-.back{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;border:1px solid var(--line);border-radius:100px;background:#28263b98;color:#d9d3f0;font-weight:600;font-size:14px}
-.back:hover{background:#ffffff15;color:#fff}
-.page-title{padding:42px 0 23px}
-.kicker{display:flex;align-items:center;gap:9px;color:#c3b9eb;font-weight:650;font-size:11px;letter-spacing:.17em;text-transform:uppercase}
-.kicker:before{content:'';height:2px;width:23px;background:linear-gradient(90deg,#d9bcff,#8874f4);border-radius:2px}
-h1{font-size:clamp(38px,5.5vw,68px);font-weight:650;letter-spacing:-.055em;line-height:1.04;margin:12px 0 8px}
-.page-title p,.hint,.sub,.header p,.legend,.unit,.stat{color:var(--muted);font-size:15px;line-height:1.5;margin:6px 0}
-.card{min-width:0;background:linear-gradient(135deg,#29283ee8,#1c1d30e8);border:1px solid var(--line);border-top-color:#c8c2ff42;border-radius:28px;padding:clamp(20px,3vw,30px);box-shadow:inset 0 1px #ffffff0e,0 12px 30px #08081729;margin-bottom:16px}
-.card h2{font-size:21px;letter-spacing:-.035em;margin:0 0 16px;font-weight:650}
-.btn,.tab,.preset,select,input[type=number]{border:1px solid var(--line);border-radius:14px;background:#17182b;color:var(--ink);padding:10px 14px;min-height:40px}
-.btn,.tab,.preset{cursor:pointer;font-weight:600;font-size:14px;border-radius:100px;background:#ffffff0e;color:#ded6ff}
-.btn-primary,.tab.on,.preset.on{background:linear-gradient(145deg,#8975e4,#6452ba);color:white;border-color:#c9b8ff5c;box-shadow:inset 0 1px #ffffff33}
-.btn:hover:not(:disabled),.tab:hover,.preset:hover{filter:brightness(1.15)}
-:disabled{opacity:.5;cursor:default}
-input[type=range],input[type=checkbox]{accent-color:var(--accent)}
-.row,.tabs,.slider-row,.legend,.eq-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.msg{padding:10px 12px;border-radius:12px;margin-top:10px;font-size:14px;background:#ffffff0d}
-.msg.ok{color:#8eebc8;background:#2c6e5844}.msg.err{color:#ffabb5;background:#87394644}
-@media(max-width:700px){.wrap{width:calc(100% - 32px)}.subnav{padding-top:17px}.page-title{padding:24px 0 16px}.card{border-radius:23px}}
+:root {
+  color-scheme: light;
+  --ink:#233944; --muted:#526874; --quiet:#607680; --paper:#f4f3ef;
+  --line:#263f4a24; --accent:#275c69; --accent-dark:#194653;
+  --glass:#f4f7f3b8; --radius:22px;
+  font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  font-size:16px; line-height:1.45; color:var(--ink); background:var(--paper);
+  -webkit-font-smoothing:antialiased;
+}
+* { box-sizing:border-box }
+body { margin:0; min-height:100vh }
+[hidden] { display:none!important }
+a { color:inherit; text-decoration:none }
+button,input,select,textarea { font:inherit; color:inherit }
+button,a,input,select,summary { -webkit-tap-highlight-color:transparent }
+button,select,summary { cursor:pointer }
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible { outline:3px solid #33778c; outline-offset:3px }
+button:disabled { opacity:.48; cursor:default }
+.mast {
+  min-height:76px; display:flex; align-items:center; justify-content:space-between;
+  padding:12px clamp(20px,5vw,80px); gap:18px; position:relative; z-index:2;
+}
+.brand { display:inline-flex; align-items:center; gap:10px; font-size:24px; font-weight:680; letter-spacing:-.065em; white-space:nowrap }
+.brand svg { width:36px; height:36px; flex:none }
+nav { display:flex; align-items:center; gap:3px; padding:4px; background:#e9efec8c;
+  border:1px solid #ffffffa6; box-shadow:inset 0 1px #ffffffbb,0 3px 14px #3454600c; border-radius:100px }
+nav a { font-size:14px; font-weight:600; padding:8px 15px; border-radius:100px; color:#405760; white-space:nowrap }
+nav a[aria-current="page"] { color:#203e49; background:#ffffffaf; box-shadow:0 1px 5px #25465120 }
+nav a:hover { background:#ffffff75 }
+.eyebrow { font-size:11px; font-weight:700; letter-spacing:.15em; text-transform:uppercase; color:var(--muted) }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(38px,6vw,78px); font-weight:620; line-height:1.04; letter-spacing:-.045em }
+h2 { font-size:clamp(24px,3vw,34px); font-weight:600; line-height:1.14; letter-spacing:-.03em }
+h3 { font-size:19px; font-weight:650; letter-spacing:-.025em }
+small,.muted { color:var(--muted) }
+button,.action {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid #49657237;
+  border-radius:100px; background:#fff9; padding:9px 16px; min-height:40px; font-size:14px; font-weight:600;
+}
+button:hover:not(:disabled),.action:hover { background:#fff; border-color:#49657270 }
+.primary { background:var(--accent-dark); color:#fff; border-color:var(--accent-dark) }
+.primary:hover:not(:disabled) { background:var(--accent); color:#fff }
+.danger { color:#9b3530; border-color:#a34a4145 }
+input:not([type=checkbox]):not([type=range]):not([type=file]),select,textarea {
+  min-width:0; max-width:100%; background:#fff9; border:1px solid #49657242; border-radius:12px; padding:9px 12px; min-height:40px;
+}
+input[type=range],input[type=checkbox] { accent-color:var(--accent) }
+label { font-size:14px; font-weight:600 }
+.sheet { width:min(1120px,calc(100% - 64px)); margin:clamp(18px,4vw,55px) auto 80px }
+.intro { margin-bottom:32px; display:grid; gap:10px }
+.intro p { font-size:17px; color:var(--muted); max-width:65ch }
+.section { border-top:1px solid var(--line); padding:25px 0 }
+.section > h2,.section > h3 { margin-bottom:14px }
+.line { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap }
+.stack { display:grid; gap:12px }
+.fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); gap:15px 24px }
+.field { display:grid; gap:5px; align-content:start; min-width:0 }
+.field > input,.field > select { width:100% }
+.readout { font-size:18px; font-weight:600; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.note { font-size:13px; color:var(--muted); overflow-wrap:anywhere }
+.message { min-height:1.4em; font-size:14px; color:var(--accent-dark); overflow-wrap:anywhere }
+.message[data-error=true] { color:#9b3530 }
+.rule { height:1px; border:0; background:var(--line); margin:16px 0 }
+.pill { display:inline-flex; align-items:center; gap:8px; border-radius:100px; background:#e5ebe8; padding:6px 12px; font-size:13px; font-weight:600 }
+.dot { height:8px; width:8px; border-radius:50%; background:#8b9b9d; flex:none }
+.dot.on { background:#30816c; box-shadow:0 0 0 3px #30816c22 }
+details > summary { font-weight:650; padding:8px 0 }
+table { width:100%; border-collapse:collapse; text-align:left; font-size:14px }
+th { color:var(--muted); font-weight:600 }
+th,td { padding:9px 7px; border-bottom:1px solid var(--line) }
+.scroll { overflow:auto }
+@media(max-width:680px) {
+  .mast { min-height:62px; padding:9px 16px; gap:8px; flex-wrap:wrap }
+  .brand { font-size:22px; gap:7px } .brand svg { width:30px; height:30px }
+  nav a { padding:7px 10px; font-size:13px }
+  .sheet { width:calc(100% - 32px); margin:22px auto 55px }
+  .intro { margin-bottom:22px } .section { padding:19px 0 }
+}
+@media(max-width:350px) {
+  .mast { align-content:center; gap:6px }
+  .mast nav { width:100%; justify-content:space-between }
+  .mast nav a { flex:1; text-align:center }
+}
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important } }
 
-.eq-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
-.eq-layout .card{margin:0}.span{grid-column:1/-1}
-.presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px}
-.preset,.tab{border-radius:14px}
-canvas{width:100%;height:265px;display:block;background:linear-gradient(145deg,#14172b,#1c1c35);border:1px solid var(--line);border-radius:17px}
-.legend{font-size:13px;color:var(--muted);margin-top:10px}
-.legend i{display:inline-block;width:12px;height:3px;margin-right:6px;vertical-align:middle;border-radius:5px}
-.slider-row{margin-top:12px}.slider-row input[type=range]{flex:1;min-width:80px}
-.slider-row span{min-width:60px;text-align:right;font-size:14px;color:var(--muted)}
-.hint{font-size:14px}.tabs{margin-bottom:12px}
-table{width:100%;border-collapse:collapse;font-size:13px;margin:12px 0}
-th{color:var(--muted);text-align:left;font-weight:500}td,th{padding:4px}
-td input[type=number],td select{width:100%;min-width:0;padding:7px;min-height:36px;font-size:14px}
-input[type=number]{max-width:100px}
-.x{border:0;background:transparent;color:var(--muted);font-size:23px;cursor:pointer}
-details>summary{cursor:pointer;font-size:21px;letter-spacing:-.03em;font-weight:650}
-.advanced{margin-top:16px}.advanced .card{margin-top:12px}
-@media(max-width:700px){.eq-layout{grid-template-columns:1fr;gap:12px}.card{padding:17px}td,th{padding:2px}td input[type=number],td select{padding:6px 3px;font-size:13px}canvas{height:210px}}
+@media(min-width:351px) and (max-width:680px) {
+  .mast { flex-wrap:nowrap }
+  .mast nav { gap:0; padding:3px }
+  .mast nav a { padding:7px 8px; font-size:12px }
+}
 
-</style></head><body>
-<div class='wrap'>
-<div class="subnav"><a class="wordmark" href="/"><b><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 13v6M9 8v16M15 3v26M21 7v18M27 12v8"/></svg></b>Fable</a><a class="back" href="/#settings">← Settings</a></div>
-<div class="page-title"><div class="kicker">Sound calibration</div><h1>Speaker EQ</h1><p>Shape the response for your listening position.</p></div>
-<div class="eq-layout">
-<div class="span"><div class='card'><h2>Response</h2>
-<canvas id='plot'></canvas>
-<div class='legend'><span><i style='background:#ad9aff'></i>Left</span><span><i style='background:#65d8ed'></i>Right</span><span>includes the preamp</span></div>
-</div>
+.plot { margin:16px 0 8px; border:1px solid var(--line); border-radius:20px; background:#e9efeb; padding:10px; overflow:hidden }
+#response { display:block; width:100%; height:240px }
+.legend-left,.legend-right { display:inline-block; width:13px; height:3px; vertical-align:middle; border-radius:3px; background:#286979 }
+.legend-right { background:#b46a4b }
+.profile-list,.switches { display:flex; flex-wrap:wrap; gap:8px; margin:9px 0 }
+.switches button[aria-pressed=true],.profile-list button[aria-pressed=true] { color:white; background:var(--accent-dark) }
+#bands input,#bands select { width:100%; min-width:72px }
+#bands table { min-width:450px }
+#preamp { max-width:180px }
+.band-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:9px 18px; margin:15px 0 }
+.band-item { display:grid; gap:4px; padding:7px 0; min-width:0 }
+.band-item input { width:100%; min-width:0 }
+.log-controls { margin:20px 0 12px }
+#terminal { margin-top:12px; height:min(58vh,660px); min-height:230px; overflow:auto; background:#20343e; color:#d5e1df;
+ border:1px solid #38515b; border-radius:17px; padding:14px; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace }
+#terminal .err { color:#ffa49a } #terminal .warn { color:#f6cb83 } #terminal .info { color:#a0d4bc } #terminal .debug { color:#adbac4 }
+.meter { height:4px; background:#dbe4df; border-radius:4px; overflow:hidden; margin:15px 0 }
+.meter i { display:block; height:100%; width:0; background:#397d80; transition:width .12s }
+#down-size,#up-size { max-width:180px }
 
-</div><div><div class='card'><h2>Presets</h2>
-<div class='presets' id='presets'></div>
-<div id='preset-msg' role='status'></div><p class='hint' id='preset-desc'>Measured at the listening position.  Switching is crossfaded: flip between them while music plays.</p>
-</div>
-
-</div><div><div class='card'><h2>A / B</h2>
-<div class='row'>
-<button class='btn btn-primary btn-big' id='ab' onclick='toggleAB()'>…</button>
-<span class='hint' id='pre'></span></div><div id='ab-msg' role='status'></div>
-<p class='hint'>Switching is crossfaded on the speaker, so you can flip it while music plays and compare.</p>
-</div>
-
-</div><div class="span"><div class='card'><h2>Treble (by ear)</h2>
-<p class='hint'>A high shelf on both channels, on top of the measured correction.  The MacBook's microphone is not reliable up here, so this one is for your ears.</p>
-<div class='slider-row'><label style='font-size:13px;color:#a9aac2;min-width:70px'>Corner</label>
-<select id='tr-fc' onchange='trebleChanged()'><option>3000</option><option>5000</option><option selected>8000</option><option>10000</option></select><span></span></div>
-<div class='slider-row'><label style='font-size:13px;color:#a9aac2;min-width:70px'>Gain</label>
-<input type='range' id='tr-gain' min='-6' max='9' step='0.5' value='0' oninput='trebleShow()' onchange='trebleChanged()'><span id='tr-val'>0.0 dB</span></div>
-<div id='treble-msg' role='status'></div></div>
-
-</div></div>
-<details class="card advanced"><summary>Advanced filter tools</summary>
-<div class='card'><h2>Import from Room EQ Wizard</h2>
-<div class='row'>
-<input type='file' id='rew-file' accept='.txt' style='display:none' onchange='importREW()'>
-<select id='rew-ch'><option value='LR'>Both channels</option><option value='L'>Left</option><option value='R'>Right</option></select>
-<button class='btn btn-primary' onclick='document.getElementById("rew-file").click()'>Choose filter file…</button>
-<button class='btn btn-secondary' onclick='exportREW()'>Export</button>
-</div>
-<p class='hint'>In REW: EQ &rarr; Equaliser <b>Generic</b> &rarr; Match response to target &rarr; Save filter settings to file.  Up to 16 filters.</p>
-<div id='rew-msg'></div>
-</div>
-
-<div class='card'><h2>Filters</h2>
-<div class='tabs'><button class='tab on' id='tab0' onclick='pick(0)'>Left</button><button class='tab' id='tab1' onclick='pick(1)'>Right</button>
-<label class='hint' style='margin:0 0 0 auto;display:flex;align-items:center;gap:6px'><input type='checkbox' id='link'> edit both</label></div>
-<div class='row'><label class='hint' style='margin:0'>Preamp (dB)</label><input type='number' id='preamp' step='0.1' max='0' min='-24'></div>
-<table><thead><tr><th>Type</th><th>Fc (Hz)</th><th>Gain (dB)</th><th>Q</th><th></th></tr></thead><tbody id='bands'></tbody></table>
-<div class='row' style='margin-top:12px'>
-<button class='btn btn-secondary' onclick='addBand()'>+ Band</button>
-<button class='btn btn-primary' onclick='applyBands()'>Apply</button>
-<button class='btn btn-secondary' onclick='clearAll()'>Flat</button></div>
-<div id='band-msg'></div>
-</div>
-</details></div>
-<script>
-const TYPES=['PK','LS','HS','LP','HP'];
-const PRESETS=[{"name": "Original", "desc": "No EQ: the speakers as they are", "cfg": {"enabled": false}}, {"name": "Boom fix", "desc": "Only the 1-2 worst bass resonances per side", "cfg": {"enabled": true, "channels": [{"preamp_db": 0, "bands": [{"type": "PK", "fc": 189.1, "gain": -6.95, "q": 5.32}, {"type": "PK", "fc": 247.4, "gain": -7.35, "q": 4.11}]}, {"preamp_db": 0, "bands": [{"type": "PK", "fc": 103.7, "gain": -8.0, "q": 3.23}, {"type": "PK", "fc": 191.3, "gain": -5.58, "q": 2.57}]}]}}, {"name": "Warm", "desc": "Full bass, the boomy notes tamed", "cfg": {"enabled": true, "channels": [{"preamp_db": 0, "bands": [{"type": "PK", "fc": 102.4, "gain": -1.63, "q": 6.0}, {"type": "PK", "fc": 188.7, "gain": -7.22, "q": 5.75}, {"type": "PK", "fc": 233.4, "gain": -5.47, "q": 6.0}, {"type": "PK", "fc": 266.3, "gain": -5.19, "q": 6.0}]}, {"preamp_db": 0, "bands": [{"type": "PK", "fc": 96.3, "gain": -5.83, "q": 6.0}, {"type": "PK", "fc": 111.0, "gain": -6.6, "q": 4.74}, {"type": "PK", "fc": 182.1, "gain": -6.54, "q": 6.0}, {"type": "PK", "fc": 240.1, "gain": -5.52, "q": 6.0}]}]}}, {"name": "Balanced", "desc": "Less bass, cleaner low-mids", "cfg": {"enabled": true, "channels": [{"preamp_db": 0, "bands": [{"type": "PK", "fc": 102.1, "gain": -6.06, "q": 6.0}, {"type": "PK", "fc": 154.3, "gain": -3.99, "q": 6.0}, {"type": "PK", "fc": 188.4, "gain": -7.49, "q": 5.19}, {"type": "PK", "fc": 230.4, "gain": -6.0, "q": 4.35}, {"type": "PK", "fc": 268.2, "gain": -6.9, "q": 4.56}]}, {"preamp_db": 0, "bands": [{"type": "PK", "fc": 94.8, "gain": -6.08, "q": 6.0}, {"type": "PK", "fc": 111.3, "gain": -8.44, "q": 3.36}, {"type": "PK", "fc": 180.7, "gain": -8.54, "q": 3.98}, {"type": "PK", "fc": 242.8, "gain": -7.97, "q": 6.0}, {"type": "PK", "fc": 947.1, "gain": -2.61, "q": 2.5}]}]}}, {"name": "Warm + air", "desc": "Warm, +3 dB above 6 kHz (about 3 dB quieter overall)", "cfg": {"enabled": true, "channels": [{"preamp_db": 0, "bands": [{"type": "PK", "fc": 102.4, "gain": -1.63, "q": 6.0}, {"type": "PK", "fc": 188.7, "gain": -7.22, "q": 5.75}, {"type": "PK", "fc": 233.4, "gain": -5.47, "q": 6.0}, {"type": "PK", "fc": 266.3, "gain": -5.19, "q": 6.0}, {"type": "HS", "fc": 6000, "gain": 3, "q": 0.71}]}, {"preamp_db": 0, "bands": [{"type": "PK", "fc": 96.3, "gain": -5.83, "q": 6.0}, {"type": "PK", "fc": 111.0, "gain": -6.6, "q": 4.74}, {"type": "PK", "fc": 182.1, "gain": -6.54, "q": 6.0}, {"type": "PK", "fc": 240.1, "gain": -5.52, "q": 6.0}, {"type": "HS", "fc": 6000, "gain": 3, "q": 0.71}]}]}}];
-function bandKey(bs){return bs.map(b=>b.type+Number(b.fc).toFixed(1)+'/'+Number(b.gain).toFixed(1)+'/'+Number(b.q).toFixed(2)).join(',')}
-function presetIndex(){
-  if(!st.enabled)return 0;
-  const cur=st.channels.map(c=>c.preamp_db+':'+bandKey(c.bands)).join('|');
-  return PRESETS.findIndex(p=>p.cfg.channels&&p.cfg.channels.map(c=>c.preamp_db+':'+bandKey(c.bands)).join('|')==cur);
+</style></head>
+<body><header class="mast"><a class="brand" href="/" aria-label="Fable home"><svg viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="mark" x2=".8" y2="1"><stop stop-color="#527e87"/><stop offset="1" stop-color="#254b5b"/></linearGradient></defs><rect x="1" y="1" width="38" height="38" rx="13" fill="url(#mark)"/><path d="M8 23c5 0 6-9 12-9s7 9 12 9M8 27c5 0 6-9 12-9s7 9 12 9" fill="none" stroke="#edf4e9" stroke-width="2.1" stroke-linecap="round"/></svg>Fable</a>
+<nav aria-label="Main navigation">
+<a href="/#listen">Listen</a><a href="/peq" aria-current="page">Sound</a>
+<a href="/#device">Device</a><a href="/#activity">Activity</a>
+</nav></header>
+<main class="sheet">
+<div class="intro"><span class="eyebrow">Fable / Sound</span><h1>Speaker tuning</h1><p>Shape the response of each channel, audition the result and import measured filters.</p></div>
+<section class="section"><div class="line"><h2>Frequency response</h2><button id="bypass" disabled>Loading…</button></div>
+<div class="plot"><canvas id="response" aria-label="Applied left and right frequency response"></canvas></div>
+<div class="line"><span class="note"><i class="legend-left"></i> Left &nbsp; <i class="legend-right"></i> Right</span><span id="response-info" class="note"></span></div>
+<p id="peq-msg" class="message" role="status"></p></section>
+<section class="section"><h2>Listening profiles</h2><p class="note">Apply a starting profile to both channels.</p><div id="profiles" class="profile-list"></div></section>
+<section class="section"><h2>Treble adjustment</h2><form id="treble-form" class="stack">
+<div class="fields"><div class="field"><label for="treble-freq">Shelf frequency</label><select id="treble-freq"><option>3000</option><option>5000</option><option selected>8000</option><option>10000</option></select></div>
+<div class="field"><label for="treble-gain">Shelf gain <span id="treble-value"></span></label><input id="treble-gain" type="range" min="-6" max="9" step=".5" value="0"></div></div>
+<div><button class="primary">Apply treble</button></div><p id="treble-msg" class="message"></p></form></section>
+<section class="section"><h2>Filter editor</h2><div class="stack">
+<div class="line"><div class="switches"><button id="left" aria-pressed="true">Left</button><button id="right" aria-pressed="false">Right</button></div>
+<label><input id="linked" type="checkbox"> Edit both channels</label></div>
+<form id="filters" class="stack">
+<div class="field"><label for="preamp">Preamp (dB)</label><input id="preamp" type="number" step=".1" min="-24" max="0" required></div>
+<div id="bands" class="scroll"></div>
+<div class="line"><button type="button" id="add">Add filter</button><button class="primary">Apply filters</button><button type="button" id="flat">Clear filters</button></div>
+</form><p id="filter-msg" class="message" role="status"></p></div></section>
+<section class="section"><h2>Room EQ Wizard</h2><div class="stack">
+<p class="note">Import a Generic equalizer filter settings file or an Equalizer APO configuration, up to 16 filters and 16 KB.</p>
+<div class="fields"><div class="field"><label for="import-ch">Import channel</label><select id="import-ch"><option value="LR">Both</option><option value="L">Left</option><option value="R">Right</option></select></div>
+<div class="field"><label for="rew">Filter settings file</label><input id="rew" type="file" accept=".txt"></div></div>
+<div class="line"><button id="import" disabled>Import file</button><button id="export-rew">Export selected channel</button></div><p id="rew-msg" class="message" role="status"></p></div></section>
+</main>
+<script>const el = id => document.getElementById(id);
+const put = (id, value) => { if (el(id)) el(id).textContent = value ?? '—'; };
+function make(tag, text, cls) {
+  const item = document.createElement(tag);
+  if (text != null) item.textContent = text;
+  if (cls) item.className = cls;
+  return item;
 }
-function renderPresets(){
-  const on=presetIndex();
-  $('presets').innerHTML=PRESETS.map((p,i)=>"<button class='preset"+(i==on?' on':'')+"' title='"+p.desc+"' onclick='applyPreset("+i+")'>"+p.name+"</button>").join('');
-  $('preset-desc').textContent=on>=0?PRESETS[on].name+': '+PRESETS[on].desc+'.  Switching is crossfaded: flip between them while music plays.':'Custom settings.  Switching is crossfaded: flip between them while music plays.';
+async function request(path, options = {}) {
+  const response = await fetch(path, {cache:'no-store', ...options});
+  if (!response.ok) throw Error('HTTP ' + response.status);
+  return response;
 }
-async function applyPreset(i){
-  const j=await post(PRESETS[i].cfg);
-  msg('preset-msg',j.success,j.success?'Preset applied'+(j.saved?'':' · not saved'):j.error);
-  if(j.success)await load();
+async function read(path) { return (await request(path)).json(); }
+async function write(path, data) {
+  const response = await request(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  const result = await response.json();
+  if (result.success === false) throw Error(result.error || 'Device rejected the request');
+  return result;
 }
-let st=null,draft=null,cur=0,trTimer=null;
-function $(i){return document.getElementById(i)}
-function msg(id,ok,t){const box=document.createElement('div');box.className='msg '+(ok?'ok':'err');box.textContent=t;$(id).replaceChildren(box)}
-async function load(){
-  try{
-    const r=await fetch('/api/peq',{cache:'no-store'});
-    if(!r.ok)throw Error('HTTP '+r.status);
-    const data=await r.json();
-    if(!data.channels||data.channels.length!==2||!data.grid)throw Error('Invalid response');
-    st=data;draft=JSON.parse(JSON.stringify(st.channels));
-  }catch(e){msg('preset-msg',false,'Unable to read EQ settings. Reload to retry.');document.querySelectorAll('button,input,select').forEach(e=>e.disabled=true);return;}
-  $('ab').textContent=st.enabled?'Bypass EQ':'Enable EQ';$('ab').className='btn btn-big '+(st.enabled?'btn-primary':'off');
-  $('pre').textContent=st.active?'Preamp applied: L '+st.channels[0].applied_preamp_db+' dB, R '+st.channels[1].applied_preamp_db+' dB':(st.enabled?'Flat':'Bypassed: bit-exact');
-  readTreble();draw();table();renderPresets();
+function notice(id, text, bad = false) {
+  const target = el(id);
+  target.textContent = text;
+  target.dataset.error = String(bad);
 }
-function draw(){
-  const c=$('plot'),dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
-  c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);
-  const lo=Math.log10(20),hi=Math.log10(20000),ymin=-18,ymax=12;
-  const X=f=>36+(w-44)*(Math.log10(f)-lo)/(hi-lo),Y=d=>8+(h-28)*(ymax-d)/(ymax-ymin);
-  g.font='10px system-ui';g.fillStyle='#a9aac2';g.strokeStyle='rgba(255,255,255,0.08)';
-  [20,50,100,200,500,1000,2000,5000,10000,20000].forEach(f=>{g.beginPath();g.moveTo(X(f),8);g.lineTo(X(f),h-20);g.stroke();g.fillText(f>=1000?f/1000+'k':f,X(f)-8,h-6)});
-  for(let d=ymin;d<=ymax;d+=6){g.beginPath();g.moveTo(36,Y(d));g.lineTo(w-8,Y(d));g.strokeStyle=d==0?'rgba(255,255,255,0.25)':'rgba(255,255,255,0.08)';g.stroke();g.fillText((d>0?'+':'')+d,6,Y(d)+3)}
-  ['#ad9aff','#65d8ed'].forEach((col,ch)=>{g.strokeStyle=col;g.lineWidth=2;g.beginPath();
-    st.grid.forEach((f,i)=>{const y=Y(Math.max(ymin,Math.min(ymax,st.channels[ch].response[i])));i?g.lineTo(X(f),y):g.moveTo(X(f),y)});g.stroke()});
-}
-function table(){
-  const ch=draft[cur];$('preamp').value=ch.preamp_db;
-  $('bands').innerHTML=ch.bands.map((b,i)=>"<tr><td><select data-i='"+i+"' data-k='type'>"+TYPES.map(t=>"<option"+(t==b.type?' selected':'')+">"+t+"</option>").join('')+"</select></td>"+
-   ['fc','gain','q'].map(k=>"<td><input type='number' required step='any' data-i='"+i+"' data-k='"+k+"' value='"+b[k]+"'></td>").join('')+
-   "<td><button class='x' onclick='delBand("+i+")'>&times;</button></td></tr>").join('');
-  document.querySelectorAll('#bands [data-k]').forEach(e=>e.onchange=()=>{const b=draft[cur].bands[e.dataset.i];b[e.dataset.k]=e.dataset.k=='type'?e.value:parseFloat(e.value)});
-}
-function pick(c){if(!$('preamp').reportValidity())return;draft[cur].preamp_db=Number($('preamp').value);cur=c;$('tab0').className='tab'+(c?'':' on');$('tab1').className='tab'+(c?' on':'');table()}
-function addBand(){if(draft[cur].bands.length>=st.max_bands)return;draft[cur].bands.push({type:'PK',fc:1000,gain:0,q:1});table()}
-function delBand(i){draft[cur].bands.splice(i,1);table()}
-function channelsPayload(){
-  draft[cur].preamp_db=Number($('preamp').value);
-  if($('link').checked)draft[1-cur]=JSON.parse(JSON.stringify(draft[cur]));
-  return draft.map(c=>({preamp_db:c.preamp_db,bands:c.bands}));
-}
-async function post(body){
-  try{
-    const r=await fetch('/api/peq',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!r.ok)throw Error('HTTP '+r.status);
-    return await r.json();
-  }catch(e){return {success:false,error:'Could not apply settings. Check the connection.'};}
-}
-async function applyBands(){if(![...document.querySelectorAll('#preamp,#bands input')].every(e=>e.reportValidity()&&e.value!==''))return;const j=await post({channels:channelsPayload()});j.success?msg('band-msg',1,'Applied'+(j.saved?' (saved once the music stops)':' (not saved!)')):msg('band-msg',0,j.error);load()}
-async function clearAll(){if(!confirm('Remove every filter on both channels?'))return;const j=await post({channels:[{preamp_db:0,bands:[]}]});msg('band-msg',j.success,j.success?'Filters cleared':j.error);if(j.success)await load()}
-async function toggleAB(){const j=await post({enabled:!st.enabled});msg('ab-msg',j.success,j.success?'Listening mode updated':j.error);if(j.success)await load()}
-function trebleBand(ch){const b=st.channels[ch].bands;for(let i=b.length-1;i>=0;i--)if(b[i].type=='HS'&&b[i].fc>=2000)return b[i];return null}
-function readTreble(){const b=trebleBand(0);if(!b){$('tr-gain').value=0;$('tr-fc').value=8000;}if(b){$('tr-gain').value=b.gain;$('tr-fc').value=[3000,5000,8000,10000].reduce((a,f)=>Math.abs(f-b.fc)<Math.abs(a-b.fc)?f:a)}trebleShow()}
-function trebleShow(){const v=parseFloat($('tr-gain').value);$('tr-val').textContent=(v>0?'+':'')+v.toFixed(1)+' dB'}
-function trebleChanged(){clearTimeout(trTimer);trTimer=setTimeout(async()=>{
-  const g=parseFloat($('tr-gain').value),fc=parseFloat($('tr-fc').value);
-  const channels=JSON.parse(JSON.stringify(st.channels));
-  if(g!==0&&channels.some(c=>c.bands.length>=st.max_bands&&!c.bands.some(b=>b.type==='HS'&&b.fc>=2000))){
-    msg('treble-msg',false,'No free filter slot for treble on one channel.');return;
+function displayFields(id, values) {
+  const box = el(id);
+  box.replaceChildren();
+  for (const [label, value] of values) {
+    const field = make('div', null, 'field');
+    field.append(make('span', label, 'note'), make('span', value == null || value === '' ? '—' : String(value), 'readout'));
+    box.append(field);
   }
-  for(let ch=0;ch<2;ch++){let b=[...channels[ch].bands].reverse().find(x=>x.type==='HS'&&x.fc>=2000);const bands=channels[ch].bands;
-    if(!b){if(g==0||bands.length>=st.max_bands)continue;b={type:'HS',fc:fc,gain:g,q:0.7071};bands.push(b)}
-    b.fc=fc;b.gain=g;if(g==0)bands.splice(bands.indexOf(b),1)}
-  const j=await post({channels:channels.map(c=>({preamp_db:c.preamp_db,bands:c.bands}))});
-  if(!j.success)msg('treble-msg',false,j.error);else msg('treble-msg',true,'Treble updated'+(j.saved?'':' · not saved'));
-  if(j.success)await load()},350)}
-async function importREW(){
-  const f=$('rew-file').files[0];if(!f)return;
-  try{
-    const text=await f.text();
-    const r=await fetch('/api/peq/import?ch='+$('rew-ch').value,{method:'POST',body:text});
-    if(!r.ok)throw Error('HTTP '+r.status);
-    const j=await r.json();
-    j.success?msg('rew-msg',1,'Imported '+j.bands+' filters'+(j.skipped?' ('+j.skipped+' not supported, skipped)':'')):msg('rew-msg',0,j.error||'Import failed');
-    if(j.success)await load();
-  }catch(e){msg('rew-msg',0,'Import failed. Check the connection and file.');}
-  finally{$('rew-file').value='';}
 }
-function exportREW(){
-  const ch=st.channels[cur],lines=['Filter Settings file','','Equaliser: Generic',(cur?'Right':'Left')+' channel','Preamp: '+ch.preamp_db+' dB'];
-  ch.bands.forEach((b,i)=>lines.push('Filter '+(i+1)+': ON '+b.type+' Fc '+b.fc+' Hz'+(['PK','LS','HS'].includes(b.type)?' Gain '+b.gain+' dB':'')+' Q '+b.q));
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\r\n')+'\r\n'],{type:'text/plain'}));a.download='speaker-eq-'+(cur?'R':'L')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+function clockText(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '—';
+  const n = Math.floor(seconds);
+  return Math.floor(n / 60) + ':' + String(n % 60).padStart(2,'0');
 }
-window.onresize=()=>st&&draw();
-load();
+function spanText(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  return ms < 1000 ? Math.round(ms) + ' ms' : (ms/1000).toFixed(3) + ' s';
+}
+function saveFile(name, data, mime) {
+  const url = URL.createObjectURL(new Blob([data], {type:mime}));
+  const link = make('a');
+  link.href = url; link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
+const copyConfig = value => JSON.parse(JSON.stringify(value));
+let applied = null, draft = [], side = 0;
+const filterTypes = ['PK','LS','HS','LP','HP'];
+// Stored acoustic calibration values from the original measurement.
+const profiles = {"Original":{"enabled":false},"Boom fix":{"enabled":true,"channels":[{"preamp_db":0,"bands":[{"type":"PK","fc":189.1,"gain":-6.95,"q":5.32},{"type":"PK","fc":247.4,"gain":-7.35,"q":4.11}]},{"preamp_db":0,"bands":[{"type":"PK","fc":103.7,"gain":-8.0,"q":3.23},{"type":"PK","fc":191.3,"gain":-5.58,"q":2.57}]}]},"Warm":{"enabled":true,"channels":[{"preamp_db":0,"bands":[{"type":"PK","fc":102.4,"gain":-1.63,"q":6.0},{"type":"PK","fc":188.7,"gain":-7.22,"q":5.75},{"type":"PK","fc":233.4,"gain":-5.47,"q":6.0},{"type":"PK","fc":266.3,"gain":-5.19,"q":6.0}]},{"preamp_db":0,"bands":[{"type":"PK","fc":96.3,"gain":-5.83,"q":6.0},{"type":"PK","fc":111.0,"gain":-6.6,"q":4.74},{"type":"PK","fc":182.1,"gain":-6.54,"q":6.0},{"type":"PK","fc":240.1,"gain":-5.52,"q":6.0}]}]},"Balanced":{"enabled":true,"channels":[{"preamp_db":0,"bands":[{"type":"PK","fc":102.1,"gain":-6.06,"q":6.0},{"type":"PK","fc":154.3,"gain":-3.99,"q":6.0},{"type":"PK","fc":188.4,"gain":-7.49,"q":5.19},{"type":"PK","fc":230.4,"gain":-6.0,"q":4.35},{"type":"PK","fc":268.2,"gain":-6.9,"q":4.56}]},{"preamp_db":0,"bands":[{"type":"PK","fc":94.8,"gain":-6.08,"q":6.0},{"type":"PK","fc":111.3,"gain":-8.44,"q":3.36},{"type":"PK","fc":180.7,"gain":-8.54,"q":3.98},{"type":"PK","fc":242.8,"gain":-7.97,"q":6.0},{"type":"PK","fc":947.1,"gain":-2.61,"q":2.5}]}]},"Warm + air":{"enabled":true,"channels":[{"preamp_db":0,"bands":[{"type":"PK","fc":102.4,"gain":-1.63,"q":6.0},{"type":"PK","fc":188.7,"gain":-7.22,"q":5.75},{"type":"PK","fc":233.4,"gain":-5.47,"q":6.0},{"type":"PK","fc":266.3,"gain":-5.19,"q":6.0},{"type":"HS","fc":6000,"gain":3,"q":0.71}]},{"preamp_db":0,"bands":[{"type":"PK","fc":96.3,"gain":-5.83,"q":6.0},{"type":"PK","fc":111.0,"gain":-6.6,"q":4.74},{"type":"PK","fc":182.1,"gain":-6.54,"q":6.0},{"type":"PK","fc":240.1,"gain":-5.52,"q":6.0},{"type":"HS","fc":6000,"gain":3,"q":0.71}]}]}};
+async function applySound(payload, message) {
+  try {
+    const j = await write('/api/peq',payload);
+    notice(message,j.saved ? 'Applied and saved.' : 'Applied, but saving was not confirmed.',!j.saved);
+    await loadSound();
+    return true;
+  } catch(e) { notice(message,e.message,true); return false; }
+}
+async function loadSound() {
+  try {
+    const j = await read('/api/peq');
+    if (!Array.isArray(j.channels) || j.channels.length !== 2) throw Error('Invalid response');
+    applied = j;
+    draft = j.channels.map(c=>({preamp_db:c.preamp_db,bands:copyConfig(c.bands)}));
+    el('bypass').disabled = false; put('bypass',j.enabled ? 'Bypass EQ' : 'Enable EQ');
+    put('response-info',(j.enabled ? 'Enabled' : 'Bypassed')+' · '+j.rate+' Hz');
+    renderFilters(); drawResponse(); showTreble();
+  } catch(e) { notice('peq-msg','Cannot read speaker tuning: '+e.message,true); }
+}
+function drawResponse() {
+  if (!applied || !applied.grid) return;
+  const canvas = el('response'), width = canvas.clientWidth, height = canvas.clientHeight;
+  const dpr = devicePixelRatio || 1;
+  canvas.width = width*dpr; canvas.height = height*dpr;
+  const ctx = canvas.getContext('2d'); ctx.scale(dpr,dpr);
+  const x = f=>35+(width-45)*Math.log10(f/20)/3;
+  const y = db=>12+(height-36)*(12-Math.min(12,Math.max(-18,db)))/30;
+  ctx.font = '11px -apple-system, sans-serif'; ctx.fillStyle = '#526874'; ctx.lineWidth = 1;
+  for (const f of [20,50,100,200,500,1000,2000,5000,10000,20000]) {
+    const xx = x(f); ctx.strokeStyle='#54717a28'; ctx.beginPath(); ctx.moveTo(xx,8);ctx.lineTo(xx,height-22);ctx.stroke();
+    if (width > 550 || [20,100,1000,10000].includes(f)) ctx.fillText(f>=1000?f/1000+'k':f,Math.min(width-27,xx-7),height-6);
+  }
+  for (let db=-18;db<=12;db+=6) {
+    ctx.strokeStyle=db===0?'#54717a80':'#54717a28';ctx.beginPath();ctx.moveTo(32,y(db));ctx.lineTo(width-8,y(db));ctx.stroke();
+    ctx.fillText(String(db),2,y(db)+3);
+  }
+  applied.channels.forEach((c,i)=>{
+    if (!Array.isArray(c.response)) return;
+    ctx.strokeStyle=i?'#b46a4b':'#286979';ctx.lineWidth=2;ctx.beginPath();
+    applied.grid.forEach((f,n)=>{ const xx=x(f),yy=y(c.response[n]); n?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy); });ctx.stroke();
+  });
+}
+function renderFilters() {
+  if (!draft[side]) return;
+  for (const [i,id] of ['left','right'].entries()) el(id).setAttribute('aria-pressed',String(i===side));
+  el('preamp').value = draft[side].preamp_db;
+  const table = make('table'), head = make('tr'), body = make('tbody');
+  ['Type','Frequency (Hz)','Gain (dB)','Q',''].forEach(s=>head.append(make('th',s)));
+  table.append(head,body);
+  draft[side].bands.forEach((b,i)=>{
+    const row = make('tr'), select = make('select');
+    select.setAttribute('aria-label','Filter '+(i+1)+' type');
+    filterTypes.forEach(t=>{const o=make('option',t);o.value=t;select.append(o);});
+    select.value=b.type; select.onchange=()=>{b.type=select.value;};
+    const first=make('td');first.append(select);row.append(first);
+    for (const [k,min,max] of [['fc',20,20000],['gain',-24,24],['q',.1,20]]) {
+      const td=make('td'), input=make('input');
+      input.type='number'; input.step='any';input.min=min;input.max=max;input.required=true;
+      input.value=b[k]; input.setAttribute('aria-label','Filter '+(i+1)+' '+k);
+      input.oninput=()=>{if(input.value!=='' && input.validity.valid) b[k]=Number(input.value);};
+      td.append(input);row.append(td);
+    }
+    const last=make('td'), remove=make('button','Remove');remove.type='button';
+    remove.onclick=()=>{draft[side].bands.splice(i,1);renderFilters();};last.append(remove);row.append(last);body.append(row);
+  });
+  el('bands').replaceChildren(table); el('add').disabled=draft[side].bands.length >= (applied.max_bands || 16);
+}
+function pickSide(n) {
+  if (!el('filters').reportValidity()) return;
+  if (draft[side]) draft[side].preamp_db=Number(el('preamp').value);
+  side=n;renderFilters();
+}
+function payload() {
+  draft[side].preamp_db=Number(el('preamp').value);
+  if (el('linked').checked) draft[1-side]=copyConfig(draft[side]);
+  return draft;
+}
+el('left').onclick=()=>pickSide(0);el('right').onclick=()=>pickSide(1);
+el('add').onclick=()=>{if(!el('filters').reportValidity())return;draft[side].preamp_db=Number(el('preamp').value);draft[side].bands.push({type:'PK',fc:1000,gain:0,q:1});renderFilters();};
+el('filters').onsubmit=async e=>{e.preventDefault();await applySound({channels:payload()},'filter-msg');};
+el('flat').onclick=async ()=>{if(confirm('Remove every filter on both channels?'))await applySound({channels:[{preamp_db:0,bands:[]}]},'filter-msg');};
+el('bypass').onclick=()=>applied && applySound({enabled:!applied.enabled},'peq-msg');
+for (const name of Object.keys(profiles)) {
+  const b=make('button',name);b.onclick=()=>applySound(profiles[name],'peq-msg');el('profiles').append(b);
+}
+function shelf(c) { return [...c.bands].reverse().find(b=>b.type==='HS' && b.fc>=2000); }
+function showTreble() {
+  const b=shelf(applied.channels[0]);
+  el('treble-gain').value=b?.gain || 0;
+  if (b) el('treble-freq').value=String([3000,5000,8000,10000].reduce((a,c)=>Math.abs(c-b.fc)<Math.abs(a-b.fc)?c:a));
+  put('treble-value',Number(el('treble-gain').value).toFixed(1)+' dB');
+}
+el('treble-gain').oninput=()=>put('treble-value',Number(el('treble-gain').value).toFixed(1)+' dB');
+el('treble-form').onsubmit=async e=>{
+  e.preventDefault();if(!applied)return;
+  const gain=Number(el('treble-gain').value),fc=Number(el('treble-freq').value);
+  const channels=applied.channels.map(c=>({preamp_db:c.preamp_db,bands:copyConfig(c.bands)}));
+  for (const c of channels) {
+    const b=shelf(c);
+    if (!b && gain && c.bands.length >= applied.max_bands) return notice('treble-msg','No free filter slot on a channel.',true);
+    if (b && !gain) c.bands.splice(c.bands.indexOf(b),1);
+    else if (b) Object.assign(b,{fc,gain});
+    else if (gain) c.bands.push({type:'HS',fc,gain,q:.7071});
+  }
+  await applySound({channels},'treble-msg');
+};
+el('rew').onchange=()=>{el('import').disabled=!el('rew').files.length;};
+el('import').onclick=async ()=>{
+  const f=el('rew').files[0];if(!f)return;
+  try {
+    if(f.size>16384) throw Error('File exceeds 16 KB');
+    const r=await request('/api/peq/import?ch='+el('import-ch').value,{method:'POST',body:await f.text()});
+    const j=await r.json();if(!j.success)throw Error(j.error || 'Import failed');
+    notice('rew-msg','Imported '+j.bands+' filters'+(j.skipped?' · '+j.skipped+' skipped.':'.'));await loadSound();
+  } catch(e){notice('rew-msg',e.message,true);}
+  finally {el('rew').value='';el('import').disabled=true;}
+};
+el('export-rew').onclick=()=>{
+  if (!applied) return;
+  const c=applied.channels[side], lines=['Filter Settings file','','Equaliser: Generic',(side?'Right':'Left')+' channel','Preamp: '+c.preamp_db+' dB'];
+  c.bands.forEach((b,i)=>lines.push('Filter '+(i+1)+': ON '+b.type+' Fc '+b.fc+' Hz'+(['PK','LS','HS'].includes(b.type)?' Gain '+b.gain+' dB':'')+' Q '+b.q));
+  saveFile('speaker-eq-'+(side?'R':'L')+'.txt',lines.join('\r\n')+'\r\n','text/plain');
+};
+window.addEventListener('resize',drawResponse);loadSound();
 </script>
+
 </body></html>

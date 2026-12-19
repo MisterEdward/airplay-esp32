@@ -1,1300 +1,661 @@
 <!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Fable</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#c5d7d4"><title>Fable · Listening room</title>
 <style>
-:root{color-scheme:dark;--bg:#10101c;--ink:#f4f2ff;--muted:#a9aac2;--faint:#767b99;--line:#c8c2ff24;--glass:#242439c9;--accent:#b5a4ff;--blue:#8eaeff;--good:#76e2bb;--radius:30px}
-*{box-sizing:border-box}
-html{min-height:100%;background:var(--bg)}
-body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;background:radial-gradient(ellipse at 87% 14%,#39305b 0,transparent 37%),radial-gradient(ellipse at 0% 64%,#202c4a 0,transparent 40%),radial-gradient(ellipse at 57% 100%,#24213f 0,transparent 42%),#10101c;background-attachment:fixed}
-[hidden]{display:none!important}
-a{color:var(--accent);text-decoration:none}
-button,input,select{font:inherit}
-button,a,input,select,summary{ -webkit-tap-highlight-color:transparent}
-:focus-visible{outline:2px solid #b5a4ff;outline-offset:3px}
-header,#listen,.panel{width:min(1120px,calc(100% - 72px));margin-inline:auto}
-header{display:flex;align-items:center;justify-content:space-between;padding:27px 0 0;gap:20px}
-.brand{display:flex;align-items:center;gap:11px;font-size:25px;line-height:1;font-weight:700;letter-spacing:-.055em}
-.brand svg{height:39px;width:39px;padding:8px;color:#eeeaff;background:linear-gradient(145deg,#7860c6,#3d3976);border:1px solid #c9b9ff6b;border-radius:13px;box-shadow:inset 0 1px 2px #ffffff38,0 5px 16px #08071866}
-header nav{display:flex;gap:3px;padding:5px;border:1px solid var(--line);border-radius:100px;background:#28263b98;box-shadow:inset 0 1px #ffffff10,0 10px 24px #07071333;backdrop-filter:blur(20px)}
-header nav a,#tune{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);font-size:14px;font-weight:600;white-space:nowrap;border-radius:100px;padding:10px 17px}
-header nav a[aria-current=page]{color:#fff;background:linear-gradient(160deg,#514773,#3b365b);box-shadow:inset 0 1px #d2c2ff42,0 2px 6px #08061655}
-header nav a:hover,#tune:hover{color:white;background:#ffffff13}
-header nav svg,#tune svg,.gain svg{height:19px;width:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-#listen{padding:42px 0 64px}
-.hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns: .93fr 1.07fr;align-items:center;min-height:clamp(370px,45vw,470px);padding:clamp(28px,5vw,60px);border:1px solid #cbbcff38;border-radius:36px;background:radial-gradient(ellipse at 79% 49%,#5646887d,transparent 48%),linear-gradient(125deg,#2c2b43e8,#222236e8 58%,#30284be8);box-shadow:inset 0 1px #dfd4ff38,0 24px 70px #0808174a}
-.hero:before{content:'';position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 0 0,#b4a1f524,transparent 40%);pointer-events:none}
-.intro{min-width:0;z-index:1}
-.eyebrow{display:flex;align-items:center;gap:9px;color:#c3b9eb;font-weight:650;font-size:11px;letter-spacing:.17em;text-transform:uppercase}
-.eyebrow:before{content:'';height:2px;width:23px;background:linear-gradient(90deg,#d9bcff,#8874f4);border-radius:2px}
-#speaker-name{font-size:clamp(46px,6.2vw,84px);font-weight:650;letter-spacing:-.055em;line-height:1.02;margin:17px 0 13px;overflow-wrap:anywhere;text-wrap:balance}
-#listen-note{font-size:clamp(17px,1.7vw,21px);line-height:1.45;color:#c1c1d9;max-width:360px;margin:0 0 26px;letter-spacing:-.02em}
-#listen-state{display:inline-flex;align-items:center;gap:9px;padding:8px 13px;border:1px solid #b9b4e23b;background:#14152872;border-radius:100px;font-size:13px;font-weight:600;color:#e3defb;box-shadow:inset 0 1px #ffffff0f}
-#listen-state:before{content:'';height:8px;width:8px;border-radius:100%;background:var(--good);box-shadow:0 0 11px #76e2bb80}
-#listen[data-state=Offline] #listen-state:before,#listen[data-state=Buffering] #listen-state:before{background:#ffb86f;box-shadow:0 0 10px #ffb86f65}
-#listen[data-state=Paused] #listen-state:before{background:var(--faint);box-shadow:none}
-#speaker-art{position:relative;min-width:0;align-self:stretch;display:flex;align-items:center;justify-content:center}
-#sound-field,#glass-field{display:block;width:calc(100% + 45px);max-width:580px;aspect-ratio:1.3;height:auto;pointer-events:none}
-.field-caption{position:absolute;bottom:0;right:4px;color:#aca2d0;font-size:10px;letter-spacing:.16em;text-transform:uppercase;font-weight:600}
-.deck{margin-top:20px;display:flex;align-items:center;gap:20px;padding:21px 24px;border:1px solid var(--line);border-top-color:#c8c2ff4a;border-radius:var(--radius);background:linear-gradient(125deg,#2a293fdf,#202137dd);box-shadow:inset 0 1px #ffffff12,0 16px 38px #08081733;backdrop-filter:blur(20px)}
-.cover{position:relative;display:grid;place-items:center;width:78px;height:78px;border:1px solid #dacaff57;border-radius:21px;overflow:hidden;background:radial-gradient(ellipse at 70% 20%,#ffb8bf,transparent 48%),linear-gradient(145deg,#6359cc,#9d77df 52%,#454b9e);box-shadow:inset 0 1px #ffffff66,0 6px 16px #0e0a2b55;flex-shrink:0}
-.cover svg{width:42px;color:#fff;filter:drop-shadow(0 2px 4px #4c388877)}
-.song{flex:1;min-width:0}
-#np-src{font-size:11px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:#b9aaf1;margin-bottom:3px}
-#np-title{font-size:24px;line-height:1.2;font-weight:650;letter-spacing:-.04em}
-#np-title,#np-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#np-sub{font-size:15px;color:var(--muted)}
-#progress-box,.gain{display:flex;align-items:center;gap:10px}
-#progress-box{margin-top:8px}
-#track{height:5px;width:min(220px,55%);accent-color:#b5a4ff}
-#np-meta{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
-.gain{color:var(--muted);font-size:15px;font-variant-numeric:tabular-nums}
-#tune{border:1px solid var(--line);background:#ffffff0b}
-.panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;margin-top:45px;margin-bottom:70px}
-.panel h1{grid-column:1/-1;font-size:clamp(36px,5vw,58px);letter-spacing:-.045em;line-height:1.1;margin:0 0 8px;font-weight:650}
-.wide,.section-title{grid-column:1/-1}.section-title{margin-bottom:8px}.section-title h1{margin-top:10px}
-.card{min-width:0;padding:clamp(20px,3vw,30px);border:1px solid var(--line);border-top-color:#c8c2ff42;border-radius:var(--radius);background:linear-gradient(135deg,#29283ee8,#1c1d30e8);box-shadow:inset 0 1px #ffffff0e,0 12px 30px #08081729;overflow-wrap:anywhere}
-.panel h2{font-size:21px;letter-spacing:-.025em;margin:0 0 15px}
-.panel p,.tools>span,.incident small,.info-item label{display:block;color:var(--muted);font-size:14px;line-height:1.5;margin:6px 0 12px}
-.panel p:empty{display:none}
-.panel input,.panel select,.panel button,.panel a{max-width:100%;accent-color:var(--accent)}
-.panel select,.panel input:not([type=range]){display:block;min-width:0;color:var(--ink);border:1px solid #aeb0d32d;border-radius:14px;background:#151628;padding:11px 13px;font-size:16px}
-.form-group{margin-bottom:14px}
-.form-group label{display:block;margin-bottom:6px;font-size:14px;font-weight:550;color:#d4d0e7}
-.form-group input,.form-group select{width:100%}
-.panel .btn{display:inline-block;cursor:pointer;background:#ffffff10;border:1px solid #c8c2ff2e;border-radius:100px;color:#ded6ff;padding:10px 17px;font-size:14px;font-weight:600;text-decoration:none}
-.panel .btn-primary{background:linear-gradient(145deg,#9c87f8,#7461ce);color:#fff;border-color:#c9b8ff5c;box-shadow:inset 0 1px #ffffff33}
-.panel .btn-danger,.panel .err{color:#ff9da7}
-.panel .btn:disabled{opacity:.5;cursor:default}
-.panel .btn:hover:not(:disabled){filter:brightness(1.15)}
-.tools,.slider-row,.file-row,.wifi-item{display:flex;align-items:center;gap:12px;justify-content:space-between}
-.tools,.file-row{flex-wrap:wrap;margin-bottom:12px}
-.tools h2,.tools>span{margin:0}
-.tools select{padding:9px 13px;font-size:14px}
-.slider-row input[type=range]{flex:1;min-width:0}
-.info-grid,.stats{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));margin:15px 0;font-variant-numeric:tabular-nums}
-.info-item label{font-size:12px;margin:0 0 3px}
-.info-item span{font-weight:600;font-size:15px}
-.stats{grid-template-columns:repeat(4,1fr);margin:24px 0}
-.stats span{font-size:clamp(21px,3.8vw,33px);letter-spacing:-.04em}
-.stats label{font-size:14px}
-.panel summary{cursor:pointer;list-style-position:inside;font-weight:600;padding:16px 0}
-.panel details{border-top:1px solid var(--line)}
-.panel details[open]{padding-bottom:10px}
-.panel details[open] summary{padding-bottom:6px}
-.incident{display:flex;align-items:center;gap:12px;list-style:none}
-.incident::-webkit-details-marker{display:none}
-.incident small{font-weight:400;font-size:13px;margin:2px 0 0}
-.incident b{white-space:nowrap;margin-left:auto;font-variant-numeric:tabular-nums}
-.incident:after{content:'';width:7px;height:7px;border:solid var(--muted);border-width:2px 2px 0 0;transform:rotate(45deg);margin-right:5px;flex-shrink:0}
-details[open] .incident:after{transform:rotate(135deg)}
-#cpu>div{display:grid;gap:7px;grid-template-columns:2fr 1fr 1fr;font-size:13px;font-variant-numeric:tabular-nums;padding:7px}
-#cpu>div:nth-child(odd),.wifi-item.sel{background:#ffffff0e;border-radius:8px}
-.wifi-item{cursor:pointer;padding:12px;width:100%;background:transparent;border:none;text-align:left;color:inherit}
-.rssi{white-space:nowrap}
-.wifi-list{max-height:250px;overflow:auto;margin:12px 0}
-.msg{padding:10px 0;font-size:14px}
-.ok{color:var(--good)}
-#status-bar{margin-bottom:14px}
-@media(max-width:780px){
-header,#listen,.panel{width:calc(100% - 32px)}
-header{padding-top:17px;gap:12px;flex-wrap:wrap}
-.brand{font-size:22px}.brand svg{width:35px;height:35px}
-header nav{padding:4px}header nav a{padding:9px 11px;font-size:13px;gap:5px}
-#listen{padding-top:20px}
-.hero{grid-template-columns:1fr;padding:25px 24px 19px;min-height:0;border-radius:28px}
-#speaker-name{font-size:clamp(40px,11vw,65px);margin:12px 0 8px}
-#listen-note{margin-bottom:14px;font-size:17px;max-width:360px}
-#speaker-art{min-height:0;margin:3px -12px 0}
-#sound-field,#glass-field{width:min(100%,390px);max-height:32vh}
-.field-caption{bottom:0;right:0;font-size:9px}
-.deck{margin-top:12px;padding:16px;gap:12px;border-radius:25px;flex-wrap:wrap}
-.cover{width:57px;height:57px;border-radius:16px}.cover svg{width:32px}
-.song{min-width:calc(100% - 70px)}
-#np-title{font-size:20px}.gain{padding:0 4px}#tune{margin-left:auto}
-.panel{grid-template-columns:1fr;margin-top:25px}.stats{grid-template-columns:1fr 1fr}
-.info-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.incident b{white-space:normal;min-width:54px;text-align:right}
+:root {
+  color-scheme: light;
+  --ink:#233944; --muted:#526874; --quiet:#607680; --paper:#f4f3ef;
+  --line:#263f4a24; --accent:#275c69; --accent-dark:#194653;
+  --glass:#f4f7f3b8; --radius:22px;
+  font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  font-size:16px; line-height:1.45; color:var(--ink); background:var(--paper);
+  -webkit-font-smoothing:antialiased;
 }
-@media(max-width:470px){header{justify-content:center}header nav{width:100%;justify-content:space-between}header nav a{flex:1;padding:9px 5px}header nav a svg{width:16px;height:16px}}
-#listen[data-playing=yes] #glass-field{animation:field-drift 7s ease-in-out infinite alternate}
-@keyframes field-drift{from{transform:rotate(-.6deg) scale(1)}to{transform:rotate(.6deg) scale(1.015)}}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}#listen[data-playing=yes] #glass-field{animation:none}}
-</style></head><body>
-<header><div class="brand"><svg viewBox="0 0 32 32"><path d="M3 13v6M9 8v16M15 3v26M21 7v18M27 12v8" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>Fable</div>
-<nav aria-label="Speaker">
-<a href="#listen" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/></svg>Listen</a>
-<a href="#settings"><svg viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Settings</a>
-<a href="#diagnostics"><svg viewBox="0 0 24 24"><path d="M2 12h5l3-9 4.5 18 2.5-9h5"/></svg>Diagnostics</a></nav></header>
-<main id="listen">
-<div class="hero"><div class="intro">
-<div class="eyebrow">Speaker control</div>
-<h1 id="speaker-name">Fable</h1>
-<p id="listen-note">Looking for your speaker…</p>
-<span aria-live="polite" id="listen-state">Connecting</span>
-</div>
-<div id="speaker-art" aria-hidden="true"><canvas id="sound-field"></canvas><span class="field-caption">Sound field</span></div>
-</div>
-<div class="deck"><div class="cover"><svg viewBox="0 0 42 42"><path d="M5 18v6M11 12v18M17 7v28M23 15v12M29 9v24M35 17v8" stroke="currentColor" stroke-linecap="round" stroke-width="3.5"/></svg></div>
-<div class="song"><div id="np-src">AirPlay</div><div id="np-title">Nothing playing</div><div id="np-sub"></div>
-<div id="progress-box" hidden><progress aria-label="Track progress" id="track"></progress><span id="np-meta"></span></div></div>
-<div class="gain" title="Volume is controlled on the source device"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q6 7 0 14"/></svg><span aria-label="Volume" id="listen-volume">—</span></div>
-<a id="tune" hidden href="/peq"><svg viewBox="0 0 24 24"><path d="M5 3v9m0 5v4M12 3v4m0 5v9M19 3v10m0 5v3"/><circle cx="5" cy="14.5" r="2.5"/><circle cx="12" cy="9.5" r="2.5"/><circle cx="19" cy="15.5" r="2.5"/></svg>Sound EQ</a>
-</div></main>
-<main id="settings" hidden class="panel"><div class="section-title"><div class="eyebrow">Speaker control</div><h1>Settings</h1></div>
-<div class='card'><h2>Device Settings</h2>
-<div class='form-group'><label for="dev-name">AirPlay Device Name</label><input type='text' id='dev-name' placeholder='My Speaker'></div>
-<button class='btn btn-primary' onclick='saveName()'>Save Name</button>
-<div id='name-msg'></div>
-<div class='form-group' style='margin-top:18px'><label for='led-brightness'>LED Brightness</label>
-<div class='slider-row'><input type='range' id='led-brightness' min='0' max='255' value='128' oninput='document.getElementById("led-pct").textContent=Math.round(this.value/255*100)+"%"'>
-<span id='led-pct'>50%</span></div></div>
-<button class='btn btn-secondary' onclick='saveBrightness()'>Save Brightness</button>
-<div id='brightness-msg'></div>
-<div id='chan-group'>
-<div class='form-group' style='margin-top:18px'><label for='chan-mode' id='chan-label'>Output Channel</label>
-<select id='chan-mode' onchange='saveChannel()'>
-<option value='0'>Stereo</option>
-<option value='1'>Left only</option>
-<option value='2'>Right only</option>
-<option value='3'>Mono (L+R)</option>
-</select></div>
-<div id='chan-msg'></div></div>
-<div id='dual-group' style='display:none;margin-top:18px'>
-<div class='form-group'><label for='dual-mode'>DAC Configuration</label>
-<select id='dual-mode' onchange='saveDual()'>
-<option value='0'>2.1 (Satellites / Sub)</option>
-<option value='1'>Bi-Amp</option>
-</select></div>
-<div id='dual-msg'></div></div>
-<div id='eq-link' style='display:none;margin-top:18px'>
-<a href='/eq' class='btn btn-secondary'>EQ Settings</a></div>
-</div>
-<div class='card'><h2>WiFi Network</h2><div id='status-bar' class='status-bar'>Loading...</div>
+* { box-sizing:border-box }
+body { margin:0; min-height:100vh }
+[hidden] { display:none!important }
+a { color:inherit; text-decoration:none }
+button,input,select,textarea { font:inherit; color:inherit }
+button,a,input,select,summary { -webkit-tap-highlight-color:transparent }
+button,select,summary { cursor:pointer }
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible { outline:3px solid #33778c; outline-offset:3px }
+button:disabled { opacity:.48; cursor:default }
+.mast {
+  min-height:76px; display:flex; align-items:center; justify-content:space-between;
+  padding:12px clamp(20px,5vw,80px); gap:18px; position:relative; z-index:2;
+}
+.brand { display:inline-flex; align-items:center; gap:10px; font-size:24px; font-weight:680; letter-spacing:-.065em; white-space:nowrap }
+.brand svg { width:36px; height:36px; flex:none }
+nav { display:flex; align-items:center; gap:3px; padding:4px; background:#e9efec8c;
+  border:1px solid #ffffffa6; box-shadow:inset 0 1px #ffffffbb,0 3px 14px #3454600c; border-radius:100px }
+nav a { font-size:14px; font-weight:600; padding:8px 15px; border-radius:100px; color:#405760; white-space:nowrap }
+nav a[aria-current="page"] { color:#203e49; background:#ffffffaf; box-shadow:0 1px 5px #25465120 }
+nav a:hover { background:#ffffff75 }
+.eyebrow { font-size:11px; font-weight:700; letter-spacing:.15em; text-transform:uppercase; color:var(--muted) }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(38px,6vw,78px); font-weight:620; line-height:1.04; letter-spacing:-.045em }
+h2 { font-size:clamp(24px,3vw,34px); font-weight:600; line-height:1.14; letter-spacing:-.03em }
+h3 { font-size:19px; font-weight:650; letter-spacing:-.025em }
+small,.muted { color:var(--muted) }
+button,.action {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid #49657237;
+  border-radius:100px; background:#fff9; padding:9px 16px; min-height:40px; font-size:14px; font-weight:600;
+}
+button:hover:not(:disabled),.action:hover { background:#fff; border-color:#49657270 }
+.primary { background:var(--accent-dark); color:#fff; border-color:var(--accent-dark) }
+.primary:hover:not(:disabled) { background:var(--accent); color:#fff }
+.danger { color:#9b3530; border-color:#a34a4145 }
+input:not([type=checkbox]):not([type=range]):not([type=file]),select,textarea {
+  min-width:0; max-width:100%; background:#fff9; border:1px solid #49657242; border-radius:12px; padding:9px 12px; min-height:40px;
+}
+input[type=range],input[type=checkbox] { accent-color:var(--accent) }
+label { font-size:14px; font-weight:600 }
+.sheet { width:min(1120px,calc(100% - 64px)); margin:clamp(18px,4vw,55px) auto 80px }
+.intro { margin-bottom:32px; display:grid; gap:10px }
+.intro p { font-size:17px; color:var(--muted); max-width:65ch }
+.section { border-top:1px solid var(--line); padding:25px 0 }
+.section > h2,.section > h3 { margin-bottom:14px }
+.line { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap }
+.stack { display:grid; gap:12px }
+.fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); gap:15px 24px }
+.field { display:grid; gap:5px; align-content:start; min-width:0 }
+.field > input,.field > select { width:100% }
+.readout { font-size:18px; font-weight:600; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.note { font-size:13px; color:var(--muted); overflow-wrap:anywhere }
+.message { min-height:1.4em; font-size:14px; color:var(--accent-dark); overflow-wrap:anywhere }
+.message[data-error=true] { color:#9b3530 }
+.rule { height:1px; border:0; background:var(--line); margin:16px 0 }
+.pill { display:inline-flex; align-items:center; gap:8px; border-radius:100px; background:#e5ebe8; padding:6px 12px; font-size:13px; font-weight:600 }
+.dot { height:8px; width:8px; border-radius:50%; background:#8b9b9d; flex:none }
+.dot.on { background:#30816c; box-shadow:0 0 0 3px #30816c22 }
+details > summary { font-weight:650; padding:8px 0 }
+table { width:100%; border-collapse:collapse; text-align:left; font-size:14px }
+th { color:var(--muted); font-weight:600 }
+th,td { padding:9px 7px; border-bottom:1px solid var(--line) }
+.scroll { overflow:auto }
+@media(max-width:680px) {
+  .mast { min-height:62px; padding:9px 16px; gap:8px; flex-wrap:wrap }
+  .brand { font-size:22px; gap:7px } .brand svg { width:30px; height:30px }
+  nav a { padding:7px 10px; font-size:13px }
+  .sheet { width:calc(100% - 32px); margin:22px auto 55px }
+  .intro { margin-bottom:22px } .section { padding:19px 0 }
+}
+@media(max-width:350px) {
+  .mast { align-content:center; gap:6px }
+  .mast nav { width:100%; justify-content:space-between }
+  .mast nav a { flex:1; text-align:center }
+}
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important } }
 
-<button class='btn btn-secondary' onclick='scanWiFi()'>Scan Networks</button>
-<div id='wifi-list' class='wifi-list'></div>
-<div class='form-group'><label for="wifi-ssid">Network Name (SSID)</label><input type='text' id='wifi-ssid' placeholder='Enter or select network'></div>
-<div class='form-group'><label for="wifi-pass">Password</label><input type='password' id='wifi-pass' placeholder='Enter password'></div>
-<button class='btn btn-primary btn-block' onclick='saveWiFi()'>Connect to WiFi</button>
-<div id='wifi-msg'></div></div>
-<div class='card' id='pc-card' hidden><h2>PC (USB)</h2>
-<div class='info-grid'>
-<div class='info-item'><label>PC state</label><span id='pc-state'>-</span></div>
-<div class='info-item'><label>USB audio</label><span id='pc-usb'>-</span></div>
+@media(min-width:351px) and (max-width:680px) {
+  .mast { flex-wrap:nowrap }
+  .mast nav { gap:0; padding:3px }
+  .mast nav a { padding:7px 8px; font-size:12px }
+}
+
+body.listening { background:#789ca6; min-height:100dvh }
+body.listening .mast { position:absolute; inset:0 0 auto; color:#273f49 }
+#scene { position:relative; min-height:100vh; min-height:100dvh; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; padding:clamp(124px,19vh,200px) clamp(20px,5vw,80px) clamp(26px,5vh,60px) }
+.landscape { position:absolute; inset:0; width:100%; height:100%; z-index:0 }
+.scene-title,.player,.scene-foot { position:relative; z-index:1 }
+.scene-title { display:grid; gap:9px; align-self:flex-start; color:#29424a }
+.scene-title h1 { font-size:clamp(42px,6.1vw,90px); font-weight:560; letter-spacing:-.042em; text-shadow:0 1px 14px #e6e9d54a }
+.scene-title .eyebrow { color:#405c62; letter-spacing:.19em }
+.player { width:min(820px,100%); align-self:center; padding:17px 22px 15px; border-radius:30px;
+ background:linear-gradient(115deg,#e9f4edb8 0%,#d1e4df96 33%,#f4dfc3a6 61%,#b5d5d6a8 100%);
+ border:1px solid #ffffffc4; box-shadow:inset 0 1px 2px #fff,inset 0 -2px 6px #f4ffff60,0 16px 42px #203b4d38,0 2px 6px #243e4d24;
+ backdrop-filter:blur(24px) saturate(135%); -webkit-backdrop-filter:blur(24px) saturate(135%); color:#203944 }
+.player-main { display:flex; align-items:center; gap:17px; min-width:0 }
+.disc { width:68px; height:68px; flex:none; border-radius:21px; overflow:hidden; border:1px solid #ffffff88; box-shadow:0 3px 7px #28485330;
+ background:linear-gradient(145deg,#7197a0,#426675 50%,#284b5b) }
+.disc svg { width:100%; height:100%; display:block }
+.player-copy { min-width:0; flex:1 }
+.player-copy .eyebrow { color:#405d64; font-size:10px; letter-spacing:.14em }
+#track { font-size:clamp(22px,3vw,34px); font-weight:600; letter-spacing:-.032em; line-height:1.15; overflow-wrap:anywhere; margin:2px 0 }
+#artist { font-size:14px; color:#405c65; overflow-wrap:anywhere }
+.player-state { display:grid; text-align:right; justify-items:end; gap:4px; min-width:80px }
+.player-state strong { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:650 }
+.player-state small { font-size:13px; color:#405b63 }
+.progress { height:3px; border-radius:5px; background:#345a652b; overflow:hidden; margin-top:15px }
+.progress i { display:block; height:100%; background:#345c64; border-radius:5px; width:0 }
+.time-row { display:flex; justify-content:space-between; font-size:11px; color:#405b63; font-variant-numeric:tabular-nums; margin-top:4px }
+.scene-foot { color:#e7f0ec; display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:12px; letter-spacing:.02em; margin-top:14px }
+.scene-foot .pill { background:#263e4a50; color:#f0f5ef; border:1px solid #ffffff38; backdrop-filter:blur(8px) }
+.scene-foot .dot.on { background:#a7dfbd; box-shadow:0 0 0 3px #a7dfbd2b }
+body:not(.listening) .mast { border-bottom:1px solid var(--line); background:#faf9f4 }
+#scene .bottom { width:min(820px,100%); align-self:center; position:relative; z-index:1 }
+#scene .bottom .player { width:100% }
+@media(max-width:680px) {
+ body.listening .mast { padding-top:14px }
+ #scene { padding-top:148px; padding-bottom:22px; background:#73959e }
+ .scene-title h1 { font-size:clamp(39px,10vw,62px) }
+ .landscape { width:100%; height:100% }
+ .player { padding:14px 14px 12px; border-radius:24px }
+ .disc { width:49px; height:49px; border-radius:15px }
+ .player-main { gap:10px }
+ .player-state { min-width:0 } .player-state strong { font-size:13px } .player-state small { font-size:11px }
+ #track { font-size:23px } #artist { font-size:12px }
+ .scene-foot { margin-top:10px; font-size:10px }
+}
+@media(max-width:380px) {
+ .player-state small { display:none }
+ .scene-foot span:last-child { display:none }
+}
+.event { border-bottom:1px solid var(--line); padding:10px 0 }
+.event summary { display:flex; align-items:center; justify-content:space-between; gap:12px; list-style:none }
+.event summary::after { content:'+'; color:var(--muted); font-size:20px }
+.event[open] summary::after { content:'−' }
+.event summary span { display:grid; flex:1; min-width:0 }
+.event summary small { font-weight:400; overflow-wrap:anywhere }
+.event summary b { font-size:14px; white-space:nowrap; font-variant-numeric:tabular-nums }
+.event > p,.event > .fields { margin:10px 0 }
+
+</style></head>
+<body class="listening">
+<header class="mast">
+<a class="brand" href="/" aria-label="Fable home"><svg viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="mark" x2=".8" y2="1"><stop stop-color="#527e87"/><stop offset="1" stop-color="#254b5b"/></linearGradient></defs><rect x="1" y="1" width="38" height="38" rx="13" fill="url(#mark)"/><path d="M8 23c5 0 6-9 12-9s7 9 12 9M8 27c5 0 6-9 12-9s7 9 12 9" fill="none" stroke="#edf4e9" stroke-width="2.1" stroke-linecap="round"/></svg>Fable</a>
+
+<nav aria-label="Main navigation">
+<a href="#listen" data-page="listen">Listen</a>
+<a id="sound-link" href="/peq" hidden>Sound</a>
+<a href="#device" data-page="device">Device</a>
+<a href="#activity" data-page="activity">Activity</a>
+</nav>
+</header>
+<main id="scene">
+<svg class="landscape" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#a9c8d6"/><stop offset=".37" stop-color="#c9d8d6"/><stop offset=".72" stop-color="#f2c29f"/><stop offset="1" stop-color="#e4ab8d"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#fff5c9" stop-opacity=".85"/><stop offset=".23" stop-color="#ffe2aa" stop-opacity=".49"/><stop offset="1" stop-color="#f4b588" stop-opacity="0"/></radialGradient>
+ <linearGradient id="lake" x2=".05" y2="1"><stop stop-color="#acbebc"/><stop offset=".19" stop-color="#779ca8"/><stop offset=".64" stop-color="#507889"/><stop offset="1" stop-color="#294d60"/></linearGradient>
+ <radialGradient id="reflection" cx=".59" cy="0" r=".55" gradientTransform="translate(0 0) scale(1 .65)"><stop stop-color="#f7c399" stop-opacity=".86"/><stop offset=".55" stop-color="#e2b299" stop-opacity=".2"/><stop offset="1" stop-color="#c5a79a" stop-opacity="0"/></radialGradient>
+ <linearGradient id="farRock" x2=".1" y2="1"><stop stop-color="#a0b6bd"/><stop offset="1" stop-color="#c3c6b8"/></linearGradient>
+ <linearGradient id="midRock" x2=".1" y2="1"><stop stop-color="#7896a3"/><stop offset="1" stop-color="#a0adb0"/></linearGradient>
+ <linearGradient id="lowRock" x2=".1" y2="1"><stop stop-color="#537989"/><stop offset="1" stop-color="#718c98"/></linearGradient>
+ <linearGradient id="shoreRock" x2=".2" y2="1"><stop stop-color="#365e72"/><stop offset="1" stop-color="#4a6878"/></linearGradient>
+ <linearGradient id="shade" x2=".8" y2="1"><stop stop-color="#345d72" stop-opacity=".36"/><stop offset="1" stop-color="#345d72" stop-opacity="0"/></linearGradient>
+ <pattern id="grain" width="79" height="73" patternUnits="userSpaceOnUse"><path d="M3 9h1m17 10h1m40-15h1m-28 42h1m33 14h1m-57-4h1m39-30h1m-27 40h1" stroke="#fff" stroke-opacity=".22" stroke-width="1"/></pattern>
+</defs>
+<path fill="url(#sky)" d="M0 0h1440v640H0z"/>
+<ellipse cx="850" cy="390" rx="490" ry="255" fill="url(#glow)"/>
+<circle cx="850" cy="389" r="31" fill="#fff1c4" opacity=".96"/>
+<g fill="none" stroke="#f8e6d0" stroke-linecap="round" opacity=".46">
+ <path d="M74 277Q210 270 344 278M101 283q147-7 265 0M955 232q148-8 303-1M1001 238q135-7 264-3" stroke-width="2"/>
+ <path d="M442 330q87-5 163 1M1055 324q100-6 202-2" stroke-width="1.5"/>
+</g>
+<defs><path id="profile0" d="M0 449Q62 431 91 428Q120 426 142 414Q164 402 182 394Q201 385 216 388Q230 392 248 384Q265 377 286 368Q307 360 320 367Q333 374 346 377Q359 380 381 388Q403 397 426 390Q448 384 464 393Q479 402 501 408Q523 414 540 414Q558 414 586 426Q615 438 644 443Q672 448 700 446Q729 443 760 452Q792 462 818 460Q844 457 868 450Q892 443 914 444Q936 445 964 435Q993 425 1014 424Q1036 424 1063 414Q1090 404 1110 408Q1130 411 1153 398Q1176 386 1194 383Q1213 380 1230 372Q1247 364 1263 372Q1279 379 1297 382Q1315 385 1334 398Q1354 411 1376 404Q1399 397 1420 394L1440 390L1440 565H0Z"/><clipPath id="range0"><use href="#profile0"/></clipPath></defs><use href="#profile0" fill="url(#farRock)"/><g clip-path="url(#range0)"><path d="M307 360Q317.0 431.8 352.5 565L286.5 565Q310 433.8 307 360Z" fill="url(#shade)" opacity="0.28"/><path d="M287 373Q298 367 307 361Q317 367 329 375L315 371L309 375L302 369Z" fill="#e1dfce" opacity=".26"/><path d="M1247 364Q1259.9 434.4 1305.9 565L1220.5 565Q1250 436.4 1247 364Z" fill="url(#shade)" opacity="0.28"/><path d="M1227 377Q1238 371 1247 365Q1257 371 1269 379L1255 375L1249 379L1242 373Z" fill="#e1dfce" opacity=".26"/><path d="M892.0 503.2q12.2 -4.8 24.5 -2.9" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1130.0 474.6q7.9 -1.3 15.8 -0.8" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M333.0 391.6q8.9 -2.8 17.8 -1.7" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M993.0 445.4q12.3 -1.1 24.6 -0.7" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1354.0 513.8q13.8 -3.9 27.7 -2.4" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M672.0 469.7q14.7 -1.4 29.4 -0.8" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1036.0 480.2q10.1 -1.7 20.2 -1.0" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M479.0 458.8q4.7 -3.4 9.4 -2.0" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/></g><defs><path id="profile1" d="M0 470Q53 449 74 450Q96 452 120 440Q145 428 162 426Q180 423 197 414Q214 406 229 412Q244 419 264 409Q284 399 297 396Q310 394 325 402Q340 410 356 413Q372 416 388 426Q404 437 428 430Q453 423 470 428Q486 433 508 442Q529 451 550 448Q570 446 599 454Q628 463 650 470Q672 477 694 474Q715 470 738 477Q762 484 790 479Q819 474 844 478Q869 481 890 474Q910 467 937 470Q964 472 992 462Q1020 452 1046 452Q1072 452 1095 441Q1118 430 1139 431Q1160 432 1184 422Q1207 413 1224 418Q1241 422 1264 414Q1287 406 1301 412Q1315 418 1338 424Q1360 430 1382 424Q1404 418 1422 422L1440 425L1440 592H0Z"/><clipPath id="range1"><use href="#profile1"/></clipPath></defs><use href="#profile1" fill="url(#midRock)"/><g clip-path="url(#range1)"><path d="M214 406Q229.7 471.1 285.2 592L181.9 592Q217 473.0 214 406Z" fill="url(#shade)" opacity="0.36"/><path d="M310 394Q317.9 463.3 345.7 592L293.9 592Q313 465.3 310 394Z" fill="url(#shade)" opacity="0.36"/><path d="M1287 406Q1295.0 471.1 1323.3 592L1270.7 592Q1290 473.0 1287 406Z" fill="url(#shade)" opacity="0.36"/><path d="M715.0 536.1q9.3 -4.2 18.7 -2.5" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M715.0 518.5q6.0 -4.4 12.1 -2.6" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M715.0 498.2q7.8 -2.5 15.7 -1.5" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1287.0 515.5q8.9 -4.5 17.9 -2.7" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1020.0 486.0q11.4 -5.9 22.8 -3.6" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1315.0 528.5q8.6 -2.0 17.2 -1.2" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1315.0 550.8q5.4 -2.2 10.7 -1.3" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M762.0 564.2q6.3 -2.2 12.7 -1.3" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/></g><defs><path id="profile2" d="M0 492Q43 480 66 482Q89 485 113 476Q137 468 152 469Q168 470 188 461Q208 452 228 458Q247 464 266 460Q286 457 305 462Q324 468 347 470Q370 471 390 479Q410 487 430 486Q450 484 474 492Q497 499 518 497Q539 495 562 502Q584 508 606 506Q627 504 647 510Q667 517 692 512Q717 508 739 513Q761 518 784 515Q808 512 833 520Q858 527 881 522Q904 517 928 521Q951 525 979 516Q1007 506 1026 507Q1046 508 1071 500Q1096 491 1120 492Q1143 494 1170 486Q1196 478 1214 480Q1232 483 1251 473Q1270 463 1290 468Q1309 474 1331 474Q1353 475 1380 470Q1408 465 1424 468L1440 472L1440 611H0Z"/><clipPath id="range2"><use href="#profile2"/></clipPath></defs><use href="#profile2" fill="url(#lowRock)"/><g clip-path="url(#range2)"><path d="M208 452Q221.3 507.6 268.3 611L180.9 611Q211 509.2 208 452Z" fill="url(#shade)" opacity="0.36"/><path d="M286 457Q299.8 510.9 348.7 611L257.8 611Q289 512.4 286 457Z" fill="url(#shade)" opacity="0.36"/><path d="M1270 463Q1282.0 514.8 1324.6 611L1245.5 611Q1273 516.3 1270 463Z" fill="url(#shade)" opacity="0.36"/><path d="M1408 465Q1420.6 516.1 1465.4 611L1382.2 611Q1411 517.6 1408 465Z" fill="url(#shade)" opacity="0.36"/><path d="M1270.0 488.5q11.7 -2.9 23.4 -1.8" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M43.0 550.7q6.1 -1.8 12.2 -1.1" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1232.0 559.2q11.8 -1.6 23.5 -1.0" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M324.0 498.0q6.8 -4.7 13.7 -2.8" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M43.0 564.3q15.9 -2.6 31.9 -1.6" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1353.0 571.3q8.9 -4.4 17.8 -2.6" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M450.0 558.1q9.7 -1.5 19.4 -0.9" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1309.0 506.3q7.7 -1.2 15.4 -0.7" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/></g><defs><path id="profile3" d="M0 518Q57 505 78 508Q98 512 120 507Q141 502 161 507Q181 512 200 514Q218 515 241 524Q264 533 284 534Q305 536 328 544Q352 552 374 552Q395 551 418 560Q441 568 466 570Q492 571 520 577Q548 583 574 585Q599 587 622 593Q646 599 671 600Q696 601 721 604Q746 606 774 606Q803 607 832 605Q860 603 885 602Q910 601 936 598Q963 594 985 588Q1007 583 1034 581Q1060 579 1083 571Q1106 563 1129 559Q1152 555 1173 548Q1194 541 1212 540Q1231 539 1252 530Q1274 521 1298 522Q1321 522 1340 516Q1358 510 1377 512Q1396 513 1418 507L1440 501L1440 621H0Z"/><clipPath id="range3"><use href="#profile3"/></clipPath></defs><use href="#profile3" fill="url(#shoreRock)"/><g clip-path="url(#range3)"><path d="M57 505Q67.2 545.6 103.4 621L36.1 621Q60 546.8 57 505Z" fill="url(#shade)" opacity="0.36"/><path d="M141 502Q155.0 543.6 204.7 621L112.3 621Q144 544.8 141 502Z" fill="url(#shade)" opacity="0.36"/><path d="M98.0 571.2q12.9 -1.8 25.8 -1.1" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M910.0 616.0q10.8 -1.7 21.5 -1.0" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M141.0 579.7q9.3 -2.4 18.7 -1.5" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M218.0 550.3q11.0 -3.2 22.0 -1.9" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1106.0 602.8q6.0 -1.8 11.9 -1.1" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M492.0 592.3q6.7 -4.0 13.5 -2.4" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1358.0 543.5q15.0 -3.4 29.9 -2.0" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/><path d="M1106.0 576.8q8.3 -2.2 16.6 -1.3" fill="none" stroke="#d4d5c6" stroke-width="1" opacity=".18"/></g><path d="M0 612Q160 604 315 615T620 619Q770 610 930 617T1220 612Q1340 604 1440 611V900H0Z" fill="url(#lake)"/>
+<path d="M0 618H1440V900H0Z" fill="url(#reflection)"/><path d="M856.3 896.0q13.4 -1.0 26.8 0" fill="none" stroke="#f4c29d" stroke-width="1.3" stroke-linecap="round" opacity="0.43"/><path d="M389.1 696.7q6.5 -0.3 13.0 0" fill="none" stroke="#335a6b" stroke-width="0.9" stroke-linecap="round" opacity="0.11"/><path d="M692.0 865.9q27.4 -0.9 54.9 0" fill="none" stroke="#335a6b" stroke-width="1.2" stroke-linecap="round" opacity="0.20"/><path d="M941.1 693.3q2.6 -0.3 5.3 0" fill="none" stroke="#8eafb5" stroke-width="0.9" stroke-linecap="round" opacity="0.19"/><path d="M1074.1 704.6q6.0 -0.3 12.1 0" fill="none" stroke="#335a6b" stroke-width="0.9" stroke-linecap="round" opacity="0.14"/><path d="M59.5 839.7q21.5 -0.8 42.9 0" fill="none" stroke="#8eafb5" stroke-width="1.2" stroke-linecap="round" opacity="0.16"/><path d="M315.5 647.9q1.8 -0.1 3.6 0" fill="none" stroke="#335a6b" stroke-width="0.8" stroke-linecap="round" opacity="0.16"/><path d="M465.4 860.2q29.4 -0.9 58.9 0" fill="none" stroke="#b9d0ce" stroke-width="1.2" stroke-linecap="round" opacity="0.19"/><path d="M55.7 892.6q32.7 -1.0 65.3 0" fill="none" stroke="#8eafb5" stroke-width="1.3" stroke-linecap="round" opacity="0.10"/><path d="M585.9 783.3q21.0 -0.6 42.0 0" fill="none" stroke="#b9d0ce" stroke-width="1.0" stroke-linecap="round" opacity="0.13"/><path d="M766.5 826.8q6.8 -0.7 13.6 0" fill="none" stroke="#f4c29d" stroke-width="1.1" stroke-linecap="round" opacity="0.26"/><path d="M1317.3 759.4q16.1 -0.5 32.2 0" fill="none" stroke="#335a6b" stroke-width="1.0" stroke-linecap="round" opacity="0.21"/><path d="M367.4 684.7q5.6 -0.2 11.3 0" fill="none" stroke="#335a6b" stroke-width="0.8" stroke-linecap="round" opacity="0.22"/><path d="M13.0 653.0q7.9 -0.1 15.7 0" fill="none" stroke="#335a6b" stroke-width="0.8" stroke-linecap="round" opacity="0.15"/><path d="M1353.8 847.1q27.0 -0.8 54.0 0" fill="none" stroke="#b9d0ce" stroke-width="1.2" stroke-linecap="round" opacity="0.13"/><path d="M1124.4 711.2q8.1 -0.3 16.1 0" fill="none" stroke="#b9d0ce" stroke-width="0.9" stroke-linecap="round" opacity="0.27"/><path d="M354.0 899.2q18.6 -1.0 37.2 0" fill="none" stroke="#8eafb5" stroke-width="1.3" stroke-linecap="round" opacity="0.21"/><path d="M1320.2 647.5q6.6 -0.1 13.1 0" fill="none" stroke="#b9d0ce" stroke-width="0.8" stroke-linecap="round" opacity="0.13"/><path d="M561.7 627.6q5.6 -0.0 11.2 0" fill="none" stroke="#b9d0ce" stroke-width="0.7" stroke-linecap="round" opacity="0.10"/><path d="M1050.1 644.5q2.6 -0.1 5.3 0" fill="none" stroke="#b9d0ce" stroke-width="0.8" stroke-linecap="round" opacity="0.25"/><path d="M1181.3 733.1q4.6 -0.4 9.2 0" fill="none" stroke="#8eafb5" stroke-width="0.9" stroke-linecap="round" opacity="0.12"/><path d="M1031.9 698.3q7.4 -0.3 14.8 0" fill="none" stroke="#8eafb5" stroke-width="0.9" stroke-linecap="round" opacity="0.17"/><path d="M1366.6 688.7q5.2 -0.2 10.3 0" fill="none" stroke="#335a6b" stroke-width="0.8" stroke-linecap="round" opacity="0.15"/><path d="M1108.1 882.2q12.3 -0.9 24.6 0" fill="none" stroke="#335a6b" stroke-width="1.3" stroke-linecap="round" opacity="0.28"/><path d="M270.5 681.4q3.4 -0.2 6.9 0" fill="none" stroke="#8eafb5" stroke-width="0.8" stroke-linecap="round" opacity="0.19"/><path d="M1122.7 627.2q5.3 -0.0 10.6 0" fill="none" stroke="#b9d0ce" stroke-width="0.7" stroke-linecap="round" opacity="0.13"/><path d="M1214.5 746.0q13.5 -0.5 27.0 0" fill="none" stroke="#335a6b" stroke-width="1.0" stroke-linecap="round" opacity="0.20"/><path d="M848.1 791.4q18.5 -0.6 36.9 0" fill="none" stroke="#f4c29d" stroke-width="1.1" stroke-linecap="round" opacity="0.30"/><path d="M520.8 753.6q15.5 -0.5 30.9 0" fill="none" stroke="#b9d0ce" stroke-width="1.0" stroke-linecap="round" opacity="0.26"/><path d="M1316.7 797.2q12.5 -0.6 25.0 0" fill="none" stroke="#8eafb5" stroke-width="1.1" stroke-linecap="round" opacity="0.14"/><path d="M1446.6 778.6q12.5 -0.6 25.0 0" fill="none" stroke="#8eafb5" stroke-width="1.0" stroke-linecap="round" opacity="0.10"/><path d="M82.1 699.7q4.7 -0.3 9.3 0" fill="none" stroke="#335a6b" stroke-width="0.9" stroke-linecap="round" opacity="0.14"/><path d="M965.4 766.4q9.6 -0.5 19.2 0" fill="none" stroke="#8eafb5" stroke-width="1.0" stroke-linecap="round" opacity="0.26"/><path d="M865.3 875.8q26.2 -0.9 52.4 0" fill="none" stroke="#f4c29d" stroke-width="1.2" stroke-linecap="round" opacity="0.43"/><path d="M410.6 699.4q7.6 -0.3 15.2 0" fill="none" stroke="#335a6b" stroke-width="0.9" stroke-linecap="round" opacity="0.23"/><path d="M339.9 792.8q14.2 -0.6 28.5 0" fill="none" stroke="#8eafb5" stroke-width="1.1" stroke-linecap="round" opacity="0.22"/><path d="M608.4 713.9q13.3 -0.3 26.6 0" fill="none" stroke="#8eafb5" stroke-width="0.9" stroke-linecap="round" opacity="0.29"/><path d="M1042.7 809.4q19.4 -0.7 38.9 0" fill="none" stroke="#b9d0ce" stroke-width="1.1" stroke-linecap="round" opacity="0.21"/><path d="M976.3 866.8q11.8 -0.9 23.7 0" fill="none" stroke="#f4c29d" stroke-width="1.2" stroke-linecap="round" opacity="0.31"/><path d="M766.1 711.3q11.1 -0.3 22.2 0" fill="none" stroke="#335a6b" stroke-width="0.9" stroke-linecap="round" opacity="0.29"/><path d="M774.2 822.6q19.1 -0.7 38.3 0" fill="none" stroke="#f4c29d" stroke-width="1.1" stroke-linecap="round" opacity="0.23"/><path d="M577.8 644.5q5.9 -0.1 11.9 0" fill="none" stroke="#8eafb5" stroke-width="0.8" stroke-linecap="round" opacity="0.11"/><path d="M966.1 629.6q2.4 -0.0 4.7 0" fill="none" stroke="#b9d0ce" stroke-width="0.7" stroke-linecap="round" opacity="0.11"/><path d="M602.6 886.6q32.5 -1.0 65.0 0" fill="none" stroke="#335a6b" stroke-width="1.3" stroke-linecap="round" opacity="0.19"/><path d="M1416.7 689.0q11.6 -0.2 23.3 0" fill="none" stroke="#b9d0ce" stroke-width="0.8" stroke-linecap="round" opacity="0.13"/><path d="M1439.9 670.5q2.4 -0.2 4.8 0" fill="none" stroke="#8eafb5" stroke-width="0.8" stroke-linecap="round" opacity="0.12"/><path d="M43.0 691.1q12.3 -0.3 24.7 0" fill="none" stroke="#8eafb5" stroke-width="0.9" stroke-linecap="round" opacity="0.27"/><path d="M1299.9 622.2q5.6 -0.0 11.3 0" fill="none" stroke="#8eafb5" stroke-width="0.7" stroke-linecap="round" opacity="0.12"/><path d="M354.4 826.5q17.2 -0.7 34.4 0" fill="none" stroke="#b9d0ce" stroke-width="1.1" stroke-linecap="round" opacity="0.16"/><path d="M144.8 878.1q22.7 -0.9 45.4 0" fill="none" stroke="#b9d0ce" stroke-width="1.3" stroke-linecap="round" opacity="0.13"/><path d="M1360.0 750.1q10.8 -0.5 21.6 0" fill="none" stroke="#8eafb5" stroke-width="1.0" stroke-linecap="round" opacity="0.23"/><path d="M629.0 775.2q13.9 -0.6 27.8 0" fill="none" stroke="#8eafb5" stroke-width="1.0" stroke-linecap="round" opacity="0.24"/><path d="M876.6 776.9q11.1 -0.6 22.1 0" fill="none" stroke="#f4c29d" stroke-width="1.0" stroke-linecap="round" opacity="0.35"/><path d="M627.6 804.4q10.9 -0.7 21.9 0" fill="none" stroke="#b9d0ce" stroke-width="1.1" stroke-linecap="round" opacity="0.16"/><path d="M638.0 626.5q1.2 -0.0 2.4 0" fill="none" stroke="#b9d0ce" stroke-width="0.7" stroke-linecap="round" opacity="0.13"/><path d="M348.7 749.9q8.0 -0.5 16.1 0" fill="none" stroke="#b9d0ce" stroke-width="1.0" stroke-linecap="round" opacity="0.11"/><path d="M811.5 870.8q24.5 -0.9 49.0 0" fill="none" stroke="#f4c29d" stroke-width="1.2" stroke-linecap="round" opacity="0.28"/><path d="M358.2 730.4q16.2 -0.4 32.4 0" fill="none" stroke="#b9d0ce" stroke-width="0.9" stroke-linecap="round" opacity="0.14"/><path d="M117.4 745.2q4.7 -0.4 9.3 0" fill="none" stroke="#335a6b" stroke-width="1.0" stroke-linecap="round" opacity="0.19"/><path d="M1055.7 839.4q14.2 -0.8 28.4 0" fill="none" stroke="#8eafb5" stroke-width="1.2" stroke-linecap="round" opacity="0.15"/><path d="M691.5 845.0q18.9 -0.8 37.8 0" fill="none" stroke="#335a6b" stroke-width="1.2" stroke-linecap="round" opacity="0.33"/><path d="M489.8 760.2q6.3 -0.5 12.5 0" fill="none" stroke="#8eafb5" stroke-width="1.0" stroke-linecap="round" opacity="0.12"/><path d="M1389.3 691.8q6.0 -0.3 12.1 0" fill="none" stroke="#8eafb5" stroke-width="0.9" stroke-linecap="round" opacity="0.20"/><path d="M64.7 667.4q4.4 -0.2 8.9 0" fill="none" stroke="#335a6b" stroke-width="0.8" stroke-linecap="round" opacity="0.11"/><path d="M1326.3 729.8q11.8 -0.4 23.6 0" fill="none" stroke="#335a6b" stroke-width="0.9" stroke-linecap="round" opacity="0.27"/><path d="M589.4 699.0q10.0 -0.3 20.0 0" fill="none" stroke="#335a6b" stroke-width="0.9" stroke-linecap="round" opacity="0.27"/><path d="M1428.8 889.4q17.0 -1.0 33.9 0" fill="none" stroke="#b9d0ce" stroke-width="1.3" stroke-linecap="round" opacity="0.21"/><path d="M429.8 693.5q3.1 -0.3 6.3 0" fill="none" stroke="#b9d0ce" stroke-width="0.9" stroke-linecap="round" opacity="0.27"/><path d="M1430.6 840.2q19.2 -0.8 38.4 0" fill="none" stroke="#8eafb5" stroke-width="1.2" stroke-linecap="round" opacity="0.20"/><path d="M1253.5 870.1q29.0 -0.9 58.0 0" fill="none" stroke="#b9d0ce" stroke-width="1.2" stroke-linecap="round" opacity="0.15"/><path d="M0 553Q47 535 92 550Q145 574 220 584Q272 603 335 608Q410 620 477 622Q215 621 0 626Z" fill="url(#shoreRock)"/>
+<path d="M0 571Q57 550 105 566Q166 594 235 599Q291 616 360 620L0 622Z" fill="#395d6d" opacity=".8"/>
+<path d="M1440 549Q1390 552 1357 569Q1320 585 1276 589Q1237 605 1160 617Q1280 613 1440 620Z" fill="url(#shoreRock)"/>
+<path d="M1440 570Q1394 563 1351 586Q1311 601 1241 612L1440 617Z" fill="#395d6d" opacity=".75"/>
+<path d="M0 0h1440v900H0z" fill="url(#grain)" opacity=".55"/>
+</svg>
+
+<div class="scene-title"><span class="eyebrow">Fable audio system</span><h1>Listening room</h1></div>
+<div class="bottom">
+<section class="player" aria-label="Now playing">
+<div class="player-main">
+<div class="disc" aria-hidden="true">
+<svg viewBox="0 0 70 70"><defs><linearGradient id="discLight" x2="1" y2="1"><stop stop-color="#f6c39b"/><stop offset="1" stop-color="#a1c9c4"/></linearGradient></defs>
+<g fill="none" stroke="url(#discLight)" stroke-width="1.25" opacity=".8">
+<circle cx="35" cy="35" r="26"/><circle cx="35" cy="35" r="22"/><circle cx="35" cy="35" r="18"/><circle cx="35" cy="35" r="14"/><circle cx="35" cy="35" r="10"/>
+</g><circle cx="35" cy="35" r="4" fill="#e1c4a4"/></svg></div>
+<div class="player-copy"><div class="eyebrow">Now playing</div><h2 id="track">Connecting…</h2><p id="artist">Reading speaker status</p></div>
+<div class="player-state"><strong><i class="dot" id="play-dot"></i><span id="play-state">Connecting</span></strong><small id="volume">—</small></div>
 </div>
-<div class='actions'><button class='btn btn-primary' id='wake-btn' onclick='wakePC()'>Wake PC</button></div>
-<div id='wake-msg'></div>
-<div class='form-group' style='margin-top:14px'><label for="wol-mac">Wake-on-LAN MAC (PC Ethernet)</label><input type='text' id='wol-mac' placeholder='aa:bb:cc:dd:ee:ff'></div>
-<button class='btn btn-secondary' onclick='saveWol()'>Save MAC</button>
-<div id='wol-msg'></div>
-<div class='form-group' style='margin-top:14px'><label for="usb-fb">USB feedback format (host OS)</label>
-<select id='usb-fb' onchange='saveUsbFb()'><option value='auto'>Auto (Windows detected, else spec/macOS)</option><option value='windows'>Windows (16.16)</option><option value='mac'>macOS / Linux (10.14)</option></select></div>
-<div id='usb-fb-msg'></div></div>
-<div class='card' id='peq-card' style='display:none'><h2>Speaker EQ</h2>
-<p  id='peq-state'>Parametric correction from a Room EQ Wizard measurement</p>
-<a href='/peq' class='btn btn-primary'>Open Speaker EQ</a></div>
-<script>
-fetch('/api/peq')
-  .then((r) => (r.ok ? r.json() : null))
-  .then((j) => {
-    if (!j) return;
-    document.getElementById('tune').hidden = false;
-    document.getElementById('peq-card').style.display = '';
-    document.getElementById('peq-state').textContent =
-      'Status: ' +
-      (!j.enabled
-        ? 'bypassed'
-        : j.active
-          ? 'on (' + j.channels.map((c) => c.bands.length).join(' / ') + ' bands)'
-          : 'flat');
-  })
-  .catch(() => {});
-</script>
-<div class='card'><h2>Firmware Update</h2>
-<div class='file-row'><input type='file' id='fw-file' accept='.bin' style='display:none'>
-<button class='btn btn-secondary' onclick='document.getElementById("fw-file").click()'>Choose File</button>
-<span class='file-name' id='fw-name'>No file selected</span></div>
-<button class='btn btn-primary btn-block' id='ota-btn' onclick='startOTA()' disabled>Upload Firmware</button>
-<div id='ota-msg'></div></div>
+<div id="timeline" hidden><div class="progress"><i id="progress"></i></div><div class="time-row"><span id="elapsed"></span><span id="duration"></span></div></div>
+</section>
+<div class="scene-foot"><span class="pill"><i class="dot" id="network-dot"></i><span id="room-name">Fable speaker</span></span><span id="source-name">Checking source</span></div>
+</div>
 </main>
-<main id="diagnostics" hidden class="panel"><div class="section-title"><div class="eyebrow">Device insights</div><h1>Diagnostics</h1></div>
-<div class="card wide" id="diagnostic-history">
- <div class="tools"><h2>Interruptions</h2><button class="btn" id="export" disabled>Export JSON</button></div>
- <div class="stats" id="totals"></div>
- <div class="tools"><select id="filter" aria-label="Filter interruptions">
- <option value="all">All interruptions</option><option value="now">This boot</option>
- <option value="retry">Recovery requested</option><option value="long">At least 1 second</option></select>
- <span id="event-count"></span></div>
- <div id="events">Reading history…</div>
- <button class="btn" hidden id="more">Show more</button>
- <p id="retention"></p><p id="stale" role="status"></p>
-</div>
-<div class="card wide">
- <h2>Playback details</h2>
- <div class="info-grid" id="metrics"></div>
- <details id="tasks"><summary>Processor &amp; stack use</summary>
- <p>CPU use between samples and minimum free stack per task.</p>
- <div id="cpu"></div></details>
-</div>
+<main id="device" class="sheet" hidden>
+<div class="intro"><span class="eyebrow">Fable / Device</span><h1>Device settings</h1><p>Configure this speaker and its connected sources.</p></div>
+<section class="section"><h2>Identity</h2><form id="name-form" class="stack"><div class="field"><label for="device-name">AirPlay name</label><input id="device-name" maxlength="64" required></div><div><button class="primary">Save name</button></div><p class="message" id="name-msg" role="status"></p></form></section>
+<section class="section"><div class="line"><h2>Network</h2><span class="pill" id="net-state">Checking connection</span></div>
+<form id="wifi-form" class="stack"><div><button type="button" id="scan">Scan WiFi networks</button></div><div id="networks" class="stack"></div>
+<div class="fields"><div class="field"><label for="ssid">Network name</label><input id="ssid" maxlength="32" required autocomplete="off"></div><div class="field"><label for="wifi-pass">Password</label><input id="wifi-pass" type="password" maxlength="64" autocomplete="new-password"></div></div>
+<small>Connecting saves the network and restarts the speaker.</small><div><button class="primary">Connect to WiFi</button></div><p class="message" id="wifi-msg" role="status"></p></form></section>
+<section class="section"><h2>Hardware</h2><div class="stack">
+<form id="light-form" class="stack" hidden><div class="line"><label for="light">LED brightness</label><span id="light-value" class="readout"></span></div><input id="light" type="range" min="0" max="255"><div><button>Save brightness</button></div><p id="light-msg" class="message"></p></form>
+<form id="channel-form" class="stack" hidden><div class="field"><label for="channel">Audio channel</label><select id="channel"><option value="0">Stereo</option><option value="1">Left only</option><option value="2">Right only</option><option value="3">Mono (L + R)</option></select></div><div><button>Save channel</button></div><p id="channel-msg" class="message"></p></form>
+<form id="dual-form" class="stack" hidden><div class="field"><label for="dual">Amplifier wiring</label><select id="dual"><option value="0">2.1 · satellites and sub</option><option value="1">Bi-amp · woofer and tweeter</option></select></div><div><button>Save wiring mode</button></div><p id="dual-msg" class="message"></p></form>
+<div><a id="amp-link" class="action" href="/eq" hidden>Amplifier EQ</a></div>
+<p id="hardware-note" class="note">Reading hardware capabilities…</p>
+</div></section>
+<section class="section" id="pc-section" hidden><h2>PC audio</h2><div class="stack"><p id="pc-state" class="muted"></p><div><button id="wake">Wake PC</button></div><p id="wake-msg" class="message" role="status"></p>
+<form id="pc-form" class="stack"><div class="fields"><div class="field"><label for="wol">Wake-on-LAN MAC</label><input id="wol" placeholder="aa:bb:cc:dd:ee:ff"></div><div class="field"><label for="feedback">USB feedback</label><select id="feedback"><option value="auto">Automatic</option><option value="windows">Windows (16.16)</option><option value="mac">macOS / Linux (10.14)</option></select></div></div>
+<small>Feedback changes take effect when the PC next starts audio.</small><div><button>Save PC settings</button></div><p class="message" id="pc-msg"></p></form></div></section>
+<section class="section"><h2>Maintenance</h2><div class="stack">
+<form id="ota-form" class="stack"><div class="field"><label for="firmware">Firmware image (.bin)</label><input type="file" id="firmware" accept=".bin,application/octet-stream" required></div>
+<small>Updating interrupts AirPlay and restarts the speaker. Use a firmware image built for this board.</small>
+<div><button id="ota" class="primary" disabled>Upload firmware</button></div><p class="message" id="ota-msg" role="status"></p></form><hr class="rule">
+<div><button id="restart" class="danger">Restart speaker</button></div><p class="message" id="restart-msg" role="status"></p></div></section>
+</main>
+<main id="activity" class="sheet" hidden>
+<div class="intro"><span class="eyebrow">Fable / Activity</span><h1>Speaker activity</h1><p>Playback interruptions, system measurements and diagnostic tools.</p></div>
+<section class="section"><div class="line"><h2>Interruptions</h2><button id="export" disabled>Export JSON</button></div>
+<div class="stack"><div id="totals" class="fields"></div><div class="fields"><div class="field"><label for="query">Search history</label><input id="query" type="search" placeholder="Cause, outcome or session"></div><div class="field"><label for="filter">Filter</label><select id="filter"><option value="all">All events</option><option value="now">This boot</option><option value="retry">Recovery requested</option><option value="long">At least 1 second</option></select></div></div>
+<div id="events">Reading history…</div><div><button id="more" hidden>Show more</button></div><p id="event-count" class="note"></p><p id="retention" class="note"></p><p id="history-msg" class="message" role="status"></p></div></section>
+<section class="section"><h2>Playback measurements</h2><div id="metrics" class="fields"></div></section>
+<section class="section"><h2>System</h2><div id="system-fields" class="fields"></div><details id="tasks"><summary>Processor and task stacks</summary><p class="note">CPU usage is measured between samples. Stack values are minimum free space.</p><div id="cpu"></div></details><div class="line"><a class="action" href="/logs">Open system logs</a><a class="action" href="/speedtest">Connection test</a></div></section>
+</main>
 <script>
-const byId = (id) => document.getElementById(id);
-const reasons = {
-  ptp_wait: [
-    'AirPlay clock unavailable',
-    'Playback waited for a shared clock. Fable can request a fresh multicast connection.',
-  ],
-  ntp_wait: [
-    'Timing reply missing',
-    'The sender’s timing replies were missing. Fable can send another set of probes.',
-  ],
-  start_stall: [
-    'Slow start',
-    'A start time arrived, but the speaker waited at least 3 seconds for playable audio.',
-  ],
-  ptp_jump: ['Clock changed', 'A recent clock correction may have moved the playback position.'],
-  ptp: ['Late clock update', 'The last AirPlay clock sample was missing or at least a second old.'],
-  tcp: [
-    'Buffered stream stalled',
-    'No new data arrived for at least half a second, or the first packet was still missing.',
-  ],
-  udp: [
-    'Real-time packets missing',
-    'No recent audio packet reached the receiver. Check the sender and Wi-Fi signal.',
-  ],
-  decoder: [
-    'Decoding delay',
-    'Packets arrived but no decoded audio was ready in the last quarter second.',
-  ],
-  underrun: ['Buffer ran dry', 'The next block was missing at its playback deadline.'],
-  track_phase: [
-    'Track transition',
-    'The new track overlapped the previous block at a different sample position.',
-  ],
-};
-const duration = (n) =>
-  n == null || n < 0
-    ? '—'
-    : n < 1000
-      ? n + ' ms'
-      : n < 60000
-        ? +(n / 1000).toFixed(3) + ' s'
-        : Math.floor(n / 60000) + ' min ' + Math.floor((n / 1000) % 60) + ' s';
-const age = (n) => (n === 32767 ? '≥32.767 s' : duration(n));
-function node(parent, tag, text, cls) {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text != null) el.textContent = text;
-  parent.append(el);
-  return el;
+const el = id => document.getElementById(id);
+const put = (id, value) => { if (el(id)) el(id).textContent = value ?? '—'; };
+function make(tag, text, cls) {
+  const item = document.createElement(tag);
+  if (text != null) item.textContent = text;
+  if (cls) item.className = cls;
+  return item;
 }
-function fields(parent, pairs) {
-  parent.replaceChildren();
-  for (const [name, value] of pairs) {
-    const cell = node(parent, 'div', null, 'info-item');
-    node(cell, 'label', name);
-    node(cell, 'span', value ?? '—');
-  }
+async function request(path, options = {}) {
+  const response = await fetch(path, {cache:'no-store', ...options});
+  if (!response.ok) throw Error('HTTP ' + response.status);
+  return response;
 }
-let historyRows = [],
-  boot,
-  liveRows = [],
-  report = {},
-  limit = 10,
-  querying = false,
-  lastRead = '';
-function selected() {
-  const f = byId('filter').value;
-  return historyRows.filter(
-    (e) =>
-      f === 'all' ||
-      (f === 'now' && e.boot === boot) ||
-      (f === 'retry' && e.attempts) ||
-      (f === 'long' && e.duration_ms >= 1000),
-  );
+async function read(path) { return (await request(path)).json(); }
+async function write(path, data) {
+  const response = await request(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  const result = await response.json();
+  if (result.success === false) throw Error(result.error || 'Device rejected the request');
+  return result;
 }
-function drawEvents() {
-  const rows = selected(),
-    box = byId('events');
-  byId('event-count').textContent = rows.length + ' ' + (rows.length === 1 ? 'event' : 'events');
-  byId('more').hidden = rows.length <= limit;
-  const expanded = new Set([...box.querySelectorAll('details[open]')].map((e) => e.dataset.key));
-  const focused = box.contains(document.activeElement)
-    ? document.activeElement?.parentElement?.dataset.key
-    : null;
+function notice(id, text, bad = false) {
+  const target = el(id);
+  target.textContent = text;
+  target.dataset.error = String(bad);
+}
+function displayFields(id, values) {
+  const box = el(id);
   box.replaceChildren();
-  if (!rows.length)
-    node(box, 'p', historyRows.length ? 'No matching interruptions.' : 'No interruptions recorded.');
-  for (const e of rows.slice(0, limit)) {
-    const [title, why] = reasons[e.cause] || [
-      'Missing audio',
-      'Audio was unavailable at the scheduled time.',
-    ];
-    const item = node(box, 'details');
-    item.dataset.key = e.boot + '-' + e.id;
-    item.open = expanded.has(item.dataset.key);
-    const summary = node(item, 'summary', null, 'incident');
-    const label = node(summary, 'div');
-    node(label, 'strong', title);
-    const archived = !liveRows.includes(e);
-    const result = e.ongoing
-      ? archived
-        ? 'Outcome unknown'
-        : 'In progress'
-      : e.resumed
-        ? 'Audio resumed'
-        : e.resumed === false
-          ? 'Playback stopped or reset'
-          : 'Ended';
-    node(
-      label,
-      'small',
-      new Date(e.when).toLocaleString() + ' · ' + result + (archived ? ' · Saved' : ''),
-    );
-    node(summary, 'b', (e.ongoing && archived ? '≥ ' : '') + duration(e.duration_ms));
-    node(item, 'p', why);
-    if (e.attempts)
-      node(
-        item,
-        'p',
-        'Recovery requests · ' +
-          e.attempts +
-          ' × ' +
-          (e.retry === 'ptp' ? 'PTP multicast rejoin' : 'NTP timing probes'),
-      );
-    if (e.sid != null)
-      fields(node(item, 'div', null, 'info-grid'), [
-        ['Session / epoch', e.sid + ' / ' + e.epoch],
-        ['Transport', e.transport],
-        ['Buffered blocks', e.blocks],
-        ['Last packet', age(e.packet_ms)],
-        ['Last decoded audio', age(e.decode_ms)],
-        ['Last PTP sample', age(e.ptp_ms)],
-      ]);
-    if (focused === item.dataset.key) summary.focus({ preventScroll: true });
+  for (const [label, value] of values) {
+    const field = make('div', null, 'field');
+    field.append(make('span', label, 'note'), make('span', value == null || value === '' ? '—' : String(value), 'readout'));
+    box.append(field);
   }
 }
-byId('filter').onchange = () => {
-  limit = 10;
-  drawEvents();
-};
-byId('more').onclick = () => {
-  limit += 20;
-  drawEvents();
-};
-byId('export').onclick = () => {
-  const link = document.createElement('a');
-  const data = {
-    exported: new Date(),
-    boot,
-    ...report,
-    events: selected().map((e) => ({
-      ...e,
-      observed_start: new Date(e.when),
-      archived: !liveRows.includes(e),
-      explanation: reasons[e.cause]?.[1],
-    })),
-  };
-  link.href = URL.createObjectURL(
-    new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
-  );
-  link.download = 'fable-diagnostics.json';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 3000);
-};
-async function getJSON(path) {
-  const r = await fetch(path, { cache: 'no-store' });
-  if (!r.ok) throw Error(r.status);
-  return r.json();
+function clockText(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '—';
+  const n = Math.floor(seconds);
+  return Math.floor(n / 60) + ':' + String(n % 60).padStart(2,'0');
 }
-async function readEvents(key) {
-  try {
-    const j = await getJSON('/api/dropouts');
-    boot = j.boot;
-    const now = Date.now(),
-      store = 'fable-events-v1';
-    liveRows = j.events.map((e) => ({ ...e, boot, when: now - j.uptime_ms + e.start_ms }));
-    historyRows = liveRows;
-    let stored = false;
-    if (boot)
-      try {
-        const saved = JSON.parse(localStorage.getItem(store) || '[]');
-        const prior = saved.filter(
-          (e) =>
-            e.when > now - 604800000 &&
-            e.when <= now &&
-            !liveRows.some((x) => x.boot === e.boot && x.id === e.id),
-        );
-        historyRows = liveRows.concat(prior).slice(0, 600);
-        localStorage.setItem(store, JSON.stringify(historyRows));
-        stored = true;
-      } catch {}
-    byId('retention').textContent =
-      'Likely causes based on conditions at detection. The speaker keeps ' +
-      j.capacity +
-      ' events until reboot.' +
-      (stored
-        ? ' This browser saves up to 600 events seen here for 7 days.'
-        : ' Browser history unavailable.');
-    byId('export').disabled = false;
-    drawEvents();
-    lastRead = key;
-    byId('stale').textContent = '';
-  } catch {
-    byId('stale').textContent = 'History unavailable. Retrying…';
-  }
+function spanText(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  return ms < 1000 ? Math.round(ms) + ' ms' : (ms/1000).toFixed(3) + ' s';
 }
-async function diagnostics(d) {
-  if (byId('diagnostics').hidden || document.hidden || querying) return;
-  querying = true;
-  try {
-    const t = d.timing,
-      p = d.ptp || {},
-      fw = d.firmware;
-    report = {
-      firmware: fw.commit,
-      uptime_s: fw.uptime_s,
-      timing: t,
-      ptp: {
-        locked: p.locked,
-        rejoins: p.rejoins,
-        outliers: p.outliers,
-        last_sync_age_ms: p.last_sync_age_ms,
-      },
-      dma_underruns: d.output.dma_underruns,
-    };
-    fields(byId('totals'), [
-      ['Since boot', t.dropout_count],
-      ['Time lost', duration(t.dropout_ms)],
-      ['Audio resumed', t.resumed],
-      ['Retry requests', t.recovery_requests],
-    ]);
-    fields(byId('metrics'), [
-      ['Scheduler', t.state],
-      ['Waiting for', t.wait],
-      ['Audio queued', t.buffered_blocks + ' blocks'],
-      ['Start to audio', duration(t.startup_ms || -1)],
-      ['Last seek', duration(t.seek_ms || -1)],
-      ['Clock error', t.scheduled ? t.err_us + ' µs' : '—'],
-      ['PTP clock', p.locked ? 'Locked' : 'Unlocked'],
-      ['Last sync', duration(p.last_sync_age_ms)],
-      ['PTP rejoins', p.rejoins],
-      ['Last packet', duration(t.last_packet_age_ms)],
-      ['Last decoded audio', duration(t.last_pcm_age_ms)],
-      ['Packet drops', t.packets_dropped],
-      ['Concealed', duration(t.concealed_ms)],
-      ['DMA underruns', d.output.dma_underruns],
-      ['Missed log entries', t.trace_lost],
-    ]);
-    const key = [t.dropout_count, t.dropout_ms, t.dropout_cause, t.recovery_requests].join('/');
-    if (key !== lastRead || t.dropout_cause || fw.uptime_s < previousUptime) await readEvents(key);
-    previousUptime = fw.uptime_s;
-    if (byId('tasks').open) await readTasks();
-  } finally {
-    querying = false;
-  }
+function saveFile(name, data, mime) {
+  const url = URL.createObjectURL(new Blob([data], {type:mime}));
+  const link = make('a');
+  link.href = url; link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
-let previousUptime = 0;
-async function readTasks() {
-  const box = byId('cpu');
-  try {
-    const { tasks } = await getJSON('/api/tasks');
-    box.replaceChildren();
-    for (const t of tasks.sort((a, b) => b.cpu_percent - a.cpu_percent)) {
-      const row = node(box, 'div');
-      node(row, 'span', t.name);
-      node(row, 'span', t.cpu_percent == null ? 'Sampling…' : t.cpu_percent.toFixed(1) + '%');
-      node(row, 'span', t.stack_free + ' B');
-    }
-  } catch {
-    box.textContent = 'Task data unavailable.';
-  }
-}
-byId('tasks').ontoggle = () => {
-  if (byId('tasks').open) readTasks();
-};
-</script>
-<div class="card wide"><h2>Audio output</h2><div class='info-grid' style='margin-top:12px'>
-<div class='info-item'><label>Source</label><span id='st-source'>-</span></div>
-<div class='info-item'><label>Sync</label><span id='st-sync'>-</span></div>
-<div class='info-item'><label>Volume</label><span id='st-vol'>-</span></div>
-<div class='info-item'><label>Output</label><span id='st-out'>-</span></div>
-</div></div>
-<div class='card'><h2>System Logs</h2>
-<p >Live ESP log output via WebSocket</p>
-<a href='/logs' class='btn btn-primary'>Open Log Viewer</a></div>
-<div class='card'><h2>WiFi Speedtest</h2>
-<p >Measure latency and throughput to this device</p>
-<a href='/speedtest' class='btn btn-primary'>Open Speedtest</a></div>
-<div class='card wide'><h2>System</h2>
-<div class='info-grid'>
-<div class='info-item'><label>IP Address</label><span id='info-ip'>-</span></div>
-<div class='info-item'><label>MAC Address</label><span id='info-mac'>-</span></div>
-<div class='info-item'><label>Device Name</label><span id='info-name'>-</span></div>
-<div class='info-item'><label>Free Memory</label><span id='info-heap'>-</span></div>
-<div class='info-item'><label>Firmware</label><span id='info-fw'>-</span></div>
-<div class='info-item'><label>Git commit</label><span id='info-commit'>-</span></div>
-<div class='info-item' style='grid-column:1/-1'><label>Built (UTC)</label><span id='info-built'>-</span></div>
-<div class='info-item'><label>Uptime</label><span id='info-uptime'>-</span></div>
-<div class='info-item'><label>Last reset</label><span id='info-reset'>-</span></div>
-<div class='info-item'><label>WiFi SSID</label><span id='info-ssid'>-</span></div>
-<div class='info-item'><label>WiFi RSSI</label><span id='info-rssi'>-</span></div>
-<div class='info-item'><label>WiFi Channel</label><span id='info-chan'>-</span></div>
-<div class='info-item'><label>WiFi PHY</label><span id='info-phy'>-</span></div>
-<div class='info-item' style='grid-column:1/-1'><label>WiFi BSSID</label><span id='info-bssid'>-</span></div>
-</div>
-<div class='actions'><button class='btn btn-danger' onclick='restart()'>Restart Device</button></div><div id='restart-msg' role='status'></div>
-</div>
-</main>
-<script>
-function msg(id, txt, type) {
-  var e = document.getElementById(id);
-  if (e) {
-    e.replaceChildren();
-    node(e, 'div', txt, 'msg ' + type);
-    setTimeout(function () {
-      e.innerHTML = '';
-    }, 4000);
-  }
-}
-async function scanWiFi() {
-  var l = document.getElementById('wifi-list');
-  l.innerHTML = '<div class="msg info">Scanning...</div>';
-  try {
-    var r = await fetch('/api/wifi/scan');
-    var d = await r.json();
-    if (d.success && d.networks.length > 0) {
-      l.innerHTML = '';
-      d.networks.forEach(function (n) {
-        var i = document.createElement('button');
-        i.className = 'wifi-item';
-        node(i, 'span', n.ssid, 'ssid');
-        node(i, 'span', n.rssi + ' dBm', 'rssi');
-        i.onclick = function () {
-          document.querySelectorAll('.wifi-item').forEach(function (x) {
-            x.classList.remove('sel');
-          });
-          i.classList.add('sel');
-          document.getElementById('wifi-ssid').value = n.ssid;
-        };
-        l.appendChild(i);
-      });
-    } else {
-      l.innerHTML = '<div class="msg info">No networks found</div>';
-    }
-  } catch (e) {
-    l.innerHTML = '<div class="msg err">Scan failed</div>';
-  }
-}
-async function saveWiFi() {
-  var s = document.getElementById('wifi-ssid').value.trim();
-  var p = document.getElementById('wifi-pass').value;
-  if (!s) {
-    msg('wifi-msg', 'Enter network name', 'err');
-    return;
-  }
-  if (!confirm('Save this network and restart the speaker?')) return;
-  try {
-    var r = await fetch('/api/wifi/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ssid: s, password: p }),
-    });
-    var d = await r.json();
-    if (d.success) {
-      msg('wifi-msg', 'Saved! Restarting...', 'ok');
-    } else {
-      msg('wifi-msg', d.error, 'err');
-    }
-  } catch (e) {
-    msg('wifi-msg', 'Error', 'err');
-  }
-}
-async function loadBrightness() {
-  try {
-    var r = await fetch('/api/led/brightness');
-    var d = await r.json();
-    if (d.success) {
-      var s = document.getElementById('led-brightness');
-      s.value = d.brightness;
-      document.getElementById('led-pct').textContent = Math.round((d.brightness / 255) * 100) + '%';
-    }
-  } catch (e) {
-    console.warn('Could not load LED brightness', e);
-  }
-}
-async function saveBrightness() {
-  var v = Number.parseInt(document.getElementById('led-brightness').value, 10);
-  try {
-    var r = await fetch('/api/led/brightness', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ brightness: v }),
-    });
-    var d = await r.json();
-    if (d.success) {
-      msg('brightness-msg', 'Saved!', 'ok');
-    } else {
-      msg('brightness-msg', d.error, 'err');
-    }
-  } catch (e) {
-    msg('brightness-msg', 'Error', 'err');
-    console.error('saveBrightness failed', e);
-  }
-}
-async function loadChannel() {
-  try {
-    var r = await fetch('/api/audio/channel');
-    var d = await r.json();
-    if (d.success) {
-      document.getElementById('chan-mode').value = String(d.mode);
-      chanLocked = !!d.locked;
-      chanDsp = !!d.dsp;
-    }
-  } catch (e) {
-    console.warn('Could not load channel mode', e);
-  }
-  applyChanLabels();
-  applyAmpLayout();
-}
-var dualDevices = 1;
-var dualMode = 0;
-var dualLoaded = false;
-var chanLocked = false;
-var chanDsp = false;
-/* A bi-amp flow crosses the two outputs over into one speaker, so the choice
-   is which input channel to feed it — there is no stereo to pass through. */
-function applyChanLabels() {
-  document.getElementById('chan-label').textContent = chanDsp ? 'Input Channel' : 'Output Channel';
-  var o = document.getElementById('chan-mode').options;
-  o[0].text = chanDsp ? 'Both (L+R)/2' : 'Stereo';
-  o[3].text = chanDsp ? 'Both (L+R)/2' : 'Mono (L+R)';
-}
-var DUAL_WARN = {
-  0: 'Switch to 2.1 (Satellites / Sub)?\n\nThe second amplifier is reconfigured as PBTL mono: its OUT_A and OUT_B terminals must be bridged together and wired to a single subwoofer.\n\nRewire before restarting.',
-  1: 'Switch to Bi-Amp?\n\nBoth amplifiers run as stereo BTL, with OUT_A driving the woofer and OUT_B the tweeter of one speaker.\n\nIf OUT_A and OUT_B are still bridged for a PBTL subwoofer you MUST unbridge them first — leaving them shorted drives the two outputs against each other and can damage the amplifier and its output filters.',
-};
-/* With two amps the DAC configuration already fixes the routing, so per-output
-   channel selection has no meaning. */
-function applyAmpLayout() {
-  document.getElementById('chan-group').style.display = chanLocked || dualDevices > 1 ? 'none' : '';
-}
-async function saveChannel() {
-  var v = Number.parseInt(document.getElementById('chan-mode').value, 10);
-  try {
-    var r = await fetch('/api/audio/channel', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: v }),
-    });
-    var d = await r.json();
-    if (d.success) {
-      msg('chan-msg', 'Saved!', 'ok');
-      /* The firmware may keep stereo regardless of what was asked for. */
-      if (typeof d.mode === 'number') {
-        document.getElementById('chan-mode').value = String(d.mode);
-      }
-      chanLocked = !!d.locked;
-      applyAmpLayout();
-    } else {
-      msg('chan-msg', d.error, 'err');
-    }
-  } catch (e) {
-    msg('chan-msg', 'Error', 'err');
-    console.error('saveChannel failed', e);
-  }
-}
-async function loadDual() {
-  try {
-    var r = await fetch('/api/audio/dual');
-    if (!r.ok) return;
-    var d = await r.json();
-    if (d.success && d.devices > 1) {
-      dualDevices = d.devices;
-      dualMode = d.mode;
-      var sel = document.getElementById('dual-mode');
-      sel.value = String(d.mode);
-      if (!d.biamp) {
-        sel.querySelector('option[value="1"]').disabled = true;
-        sel.querySelector('option[value="1"]').textContent = 'Bi-Amp (unavailable)';
-      }
-      document.getElementById('dual-group').style.display = '';
-      if (d.restart_required) {
-        msg('dual-msg', 'Restart to apply the new wiring.', 'err');
-      }
-    }
-  } catch (e) {
-    console.warn('Could not load dual DAC mode', e);
-  }
-  applyAmpLayout();
-}
-async function saveDual() {
-  var sel = document.getElementById('dual-mode');
-  var v = Number.parseInt(sel.value, 10);
-  if (v !== dualMode && !confirm(DUAL_WARN[v])) {
-    sel.value = String(dualMode);
-    return;
-  }
-  try {
-    var r = await fetch('/api/audio/dual', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: v }),
-    });
-    var d = await r.json();
-    if (d.success) {
-      dualMode = v;
-      msg('dual-msg', 'Saved! Rewire the speakers, then restart to apply.', 'ok');
-    } else {
-      sel.value = String(dualMode);
-      msg('dual-msg', d.error, 'err');
-    }
-  } catch (e) {
-    sel.value = String(dualMode);
-    msg('dual-msg', 'Error', 'err');
-    console.error('saveDual failed', e);
-  }
-}
-async function saveName() {
-  var n = document.getElementById('dev-name').value.trim();
-  if (!n) {
-    msg('name-msg', 'Enter a name', 'err');
-    return;
-  }
-  try {
-    var r = await fetch('/api/device/name', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: n }),
-    });
-    var d = await r.json();
-    if (d.success) {
-      msg('name-msg', 'Saved! Restart to apply.', 'ok');
-      loadInfo();
-    } else {
-      msg('name-msg', d.error, 'err');
-    }
-  } catch (e) {
-    msg('name-msg', 'Error', 'err');
-  }
-}
-async function startOTA() {
-  var f = document.getElementById('fw-file').files[0];
-  if (!f) {
-    msg('ota-msg', 'Select a file', 'err');
-    return;
-  }
-  if (!confirm('Install this firmware and restart the speaker? AirPlay will stop during the update.')) return;
-  document.getElementById('ota-btn').disabled = true;
-  msg('ota-msg', 'Uploading...', 'info');
-  try {
-    const r = await fetch('/api/ota/update', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: f,
-    });
-    if (!r.ok) throw Error('HTTP ' + r.status);
-    msg('ota-msg', 'Update complete. Restarting…', 'ok');
-  } catch (e) {
-    msg('ota-msg', 'Update could not be confirmed. Check the speaker before retrying.', 'err');
-    document.getElementById('ota-btn').disabled = false;
-  }
-}
-async function restart() {
-  if (!confirm('Restart the device?')) return;
-  try {
-    const r = await fetch('/api/system/restart', { method: 'POST' });
-    if (!r.ok) throw Error('Restart rejected');
-    msg('restart-msg', 'Restarting…', 'ok');
-  } catch (e) { msg('restart-msg', 'Restart could not be confirmed.', 'err'); }
-}
-async function loadInfo() {
-  if (document.hidden) return;
-  try {
-    var r = await fetch('/api/system/info');
-    var d = await r.json();
-    if (d.success) {
-      var i = d.info;
-      byId('speaker-name').textContent = i.device_name || 'Fable';
-      if (!i.eth_connected && !i.wifi_connected && !location.hash) location.hash = 'settings';
-      var b = document.getElementById('status-bar');
-      if (i.eth_connected) {
-        b.className = 'status-bar ok';
-        b.textContent = 'Ethernet: ' + i.ip;
-      } else if (i.wifi_connected) {
-        b.className = 'status-bar ok';
-        b.textContent = 'WiFi: ' + i.ip;
-      } else {
-        b.className = 'status-bar err';
-        b.textContent = 'Not connected - Configure WiFi below';
-      }
-      document.getElementById('info-ip').textContent = i.ip || '-';
-      document.getElementById('info-mac').textContent = i.mac || '-';
-      document.getElementById('info-name').textContent = i.device_name || '-';
-      document.getElementById('info-heap').textContent = Math.round(i.free_heap / 1024) + ' KB';
-      document.getElementById('info-fw').textContent = i.firmware_version || '-';
-      function fmtUptime(s) {
-        if (s == null) return '-';
-        var d = Math.floor(s / 86400),
-          h = Math.floor((s % 86400) / 3600),
-          m = Math.floor((s % 3600) / 60);
-        return (d ? d + 'd ' : '') + (d || h ? h + 'h ' : '') + m + 'm ' + (s % 60) + 's';
-      }
-      document.getElementById('info-uptime').textContent = fmtUptime(i.uptime_s);
-      document.getElementById('info-reset').textContent = i.reset_reason || '-';
-      function rssiLabel(r) {
-        if (r == null) return '-';
-        var q = '';
-        if (r >= -55) q = ' (excellent)';
-        else if (r >= -65) q = ' (good)';
-        else if (r >= -75) q = ' (fair)';
-        else q = ' (poor)';
-        return r + ' dBm' + q;
-      }
-      document.getElementById('info-ssid').textContent = i.wifi_ssid || '-';
-      document.getElementById('info-rssi').textContent = rssiLabel(i.wifi_rssi);
-      document.getElementById('info-chan').textContent = i.wifi_channel || '-';
-      document.getElementById('info-phy').textContent = i.wifi_phy || '-';
-      document.getElementById('info-bssid').textContent = i.wifi_bssid || '-';
-      if (i.eq_supported || i.sub_supported) {
-        document.getElementById('eq-link').style.display = '';
-      }
-      /* Only a TAS58xx build registers /api/audio/dual; asking anyway logs a
-         warning on the device for every page load. */
-      if (i.dual_supported && !dualLoaded) {
-        dualLoaded = true;
-        loadDual();
-      }
-      document.getElementById('dev-name').placeholder = i.device_name || '';
-    }
-  } catch (e) {}
-}
-function fmtT(s) {
-  if (s == null) return '';
-  s = Math.max(0, Math.floor(s));
-  return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
-}
-let busy = false;
-function route() {
-  const page = ['settings', 'diagnostics'].includes(location.hash.slice(1))
-    ? location.hash.slice(1)
-    : 'listen';
-  for (const key of ['listen', 'settings', 'diagnostics']) {
-    byId(key).hidden = key !== page;
-    const a = document.querySelector('header a[href="#' + key + '"]');
-    if (key === page) a.setAttribute('aria-current', 'page');
+
+let pageName = 'listen', statusBusy = false, deviceInfo = null, hardwareLoaded = false, hardwareLoading = false;
+let snapshot = null, statusOkay = false;
+function navigate() {
+  const name = ['device','activity'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'listen';
+  pageName = name;
+  document.body.classList.toggle('listening', name === 'listen');
+  el('scene').hidden = name !== 'listen';
+  el('device').hidden = name !== 'device';
+  el('activity').hidden = name !== 'activity';
+  document.querySelectorAll('[data-page]').forEach(a => {
+    if (a.dataset.page === name) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
-  }
-  window.scrollTo(0, 0);
-  if (page === 'diagnostics') {
-    lastRead = '';
-    loadStatus();
-  }
-}
-window.addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) {
-    lastRead = '';
-    loadStatus();
-    loadInfo();
-  }
-});
-function updatePlayer(d) {
-  const { airplay: ap, pc, output, now_playing: np, timing: t } = d;
-  // The arbiter parks on USB even with the computer switched off.
-  const usb = output.source === 'usb' && pc.streaming,
-    connected = !usb && ap.connected;
-  const waiting = connected && !ap.paused && !!t.dropout_cause;
-  const playing = usb || (connected && !ap.paused && d.arbiter.airplay_playing);
-  let state = 'Ready';
-  if (connected) state = ap.paused ? 'Paused' : 'Connected';
-  if (playing) state = 'Playing';
-  if (waiting) state = 'Buffering';
-  const source = usb
-    ? 'USB'
-    : connected
-      ? 'AirPlay' + (ap.sender_name ? ' · ' + ap.sender_name : '')
-      : 'AirPlay';
-  const track = connected && np.valid && np.title;
-  byId('listen-state').textContent = state;
-  byId('listen').dataset.state = state;
-  byId('listen').dataset.playing = playing && !waiting ? 'yes' : 'no';
-  byId('listen-note').textContent = usb
-    ? 'Audio from your computer over USB.'
-    : connected
-      ? ap.sender_name
-        ? 'Connected to ' + ap.sender_name + ' via AirPlay.'
-        : 'Connected via AirPlay.'
-      : 'Select this speaker in AirPlay to start listening.';
-  byId('np-src').textContent = usb
-    ? 'USB audio'
-    : connected
-      ? ap.paused
-        ? 'Paused'
-        : playing
-          ? 'Now playing'
-          : 'AirPlay'
-      : 'AirPlay';
-  byId('np-title').textContent =
-    track ||
-    (usb
-      ? 'Computer audio'
-      : connected
-        ? playing
-          ? 'AirPlay audio'
-          : 'Waiting for audio'
-        : 'Nothing playing');
-  byId('np-sub').textContent = track ? [np.artist, np.album].filter(Boolean).join(' · ') : '';
-  byId('progress-box').hidden = !(track && np.duration_s > 0);
-  if (!byId('progress-box').hidden) {
-    const pos = Math.min(
-      np.duration_s,
-      Math.max(0, (np.position_s || 0) + (playing && !waiting ? np.age_s || 0 : 0)),
-    );
-    byId('track').max = np.duration_s;
-    byId('track').value = pos;
-    byId('np-meta').textContent = fmtT(pos) + ' / ' + fmtT(np.duration_s);
-  }
-  const level = usb
-    ? pc.muted
-      ? 0
-      : Math.round(pc.volume_q15 / 327.68)
-    : connected
-      ? Math.max(0, Math.min(100, Math.round(((ap.volume_db + 30) * 100) / 30)))
-      : null;
-  byId('listen-volume').textContent = level == null ? '—' : level + '%';
-  byId('st-source').textContent =
-    connected && ap.paused ? source + ' · Paused' : usb || connected ? source : 'Idle';
-  byId('st-vol').textContent = connected
-    ? ap.volume_db.toFixed(1) + ' dB'
-    : byId('listen-volume').textContent;
-  byId('st-sync').textContent = t.scheduled ? (t.err_us / 1000).toFixed(2) + ' ms' : t.state;
-  byId('st-out').textContent = output.envelope;
-  byId('pc-card').hidden = !pc.available;
-  diagnostics(d);
-}
-async function loadStatus() {
-  if (document.hidden || busy) return;
-  busy = true;
-  try {
-    var r = await fetch('/api/status', { cache: 'no-store' });
-    if (!r.ok) throw Error('HTTP ' + r.status);
-    var d = await r.json();
-    if (!d.success) throw Error('offline');
-    var src = d.output.source,
-      ap = d.airplay,
-      np = d.now_playing,
-      pc = d.pc;
-    var fw = d.firmware || {};
-    document.getElementById('info-commit').textContent = fw.commit || '-';
-    document.getElementById('info-built').textContent = fw.build_time
-      ? fw.build_time.replace('T', ' ').replace('Z', '')
-      : fw.built || '-';
-    updatePlayer(d);
-    if (pc.available) {
-      document.getElementById('pc-card').style.display = '';
-      var st = pc.pc_state === 'on' ? 'On' : pc.pc_state === 'asleep' ? 'Asleep' : 'Off / disconnected';
-      document.getElementById('pc-state').textContent =
-        st +
-        (pc.pc_state === 'asleep'
-          ? pc.remote_wakeup_armed
-            ? ' (USB wake armed)'
-            : ' (USB wake not allowed)'
-          : '');
-      document.getElementById('pc-usb').textContent =
-        (pc.streaming ? 'streaming · buffer ' + Math.round(pc.ring_ms) + ' ms' : 'idle') +
-        (pc.feedback_format
-          ? ' · fb ' + pc.feedback_format + (pc.host_is_windows ? ' (Windows)' : '')
-          : '');
-      if (!fbLoaded && pc.feedback_mode) {
-        fbLoaded = true;
-        document.getElementById('usb-fb').value = pc.feedback_mode;
-      }
-    }
-    if (!wolLoaded && pc.wol_mac !== undefined) {
-      wolLoaded = true;
-      document.getElementById('wol-mac').value = pc.wol_mac || '';
-    }
-  } catch (e) {
-    byId('listen-state').textContent = 'Offline';
-    byId('listen').dataset.state = 'Offline';
-    byId('listen-note').textContent = 'Waiting for the speaker to reconnect.';
-    byId('listen').dataset.playing = 'no';
-    byId('np-src').textContent = 'Speaker';
-    byId('np-title').textContent = 'Playback unavailable';
-    byId('np-sub').textContent = '';
-    byId('progress-box').hidden = true;
-    byId('listen-volume').textContent = '—';
-    byId('stale').textContent = 'Connection lost. Showing the last reading.';
-    lastRead = '';
-  } finally {
-    busy = false;
-  }
-}
-var wolLoaded = false,
-  fbLoaded = false;
-async function saveUsbFb() {
-  var v = document.getElementById('usb-fb').value;
-  try {
-    var r = await fetch('/api/pc/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ usb_feedback: v }),
-    });
-    var d = await r.json();
-    msg(
-      'usb-fb-msg',
-      d.success ? 'Saved: takes effect when the PC next starts playing' : 'Error',
-      d.success ? 'ok' : 'err',
-    );
-  } catch (e) {
-    msg('usb-fb-msg', 'Error', 'err');
-  }
-}
-async function wakePC() {
-  var b = document.getElementById('wake-btn');
-  b.disabled = true;
-  msg('wake-msg', 'Sending wake…', 'info');
-  try {
-    var r = await fetch('/api/pc/wake', { method: 'POST' });
-    var d = await r.json();
-    msg('wake-msg', (d.success ? 'Wake sent: ' : 'Nothing sent: ') + d.detail, d.success ? 'ok' : 'err');
-  } catch (e) {
-    msg('wake-msg', 'Error', 'err');
-  }
-  b.disabled = false;
-}
-async function saveWol() {
-  var v = document.getElementById('wol-mac').value.trim();
-  try {
-    var r = await fetch('/api/pc/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ wol_mac: v }),
-    });
-    var d = await r.json();
-    if (d.success) {
-      msg('wol-msg', 'Saved ' + d.wol_mac, 'ok');
-      document.getElementById('wol-mac').value = d.wol_mac;
-    } else {
-      msg('wol-msg', 'Invalid MAC', 'err');
-    }
-  } catch (e) {
-    msg('wol-msg', 'Invalid MAC (use aa:bb:cc:dd:ee:ff)', 'err');
-  }
-}
-window.onload = function () {
-  route();
-  loadStatus();
-  setInterval(loadStatus, 2000);
-  document.getElementById('fw-file').onchange = function (e) {
-    var f = e.target.files[0];
-    document.getElementById('fw-name').textContent = f ? f.name : 'No file selected';
-    document.getElementById('ota-btn').disabled = !f;
-  };
-  loadInfo();
-  loadBrightness();
-  loadChannel();
-  setInterval(loadInfo, 30000);
-};
-</script><script>
-// A lit, rotating acoustic sculpture. The illustration never represents a meter.
-(() => {
-  const canvas = document.getElementById('sound-field');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let last = 0, phase = 0, frame = 0;
-  function paint() {
-    const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h) return;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)) {
-      canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
-    }
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    ctx.clearRect(0,0,w,h);
-    const scale = Math.min(w/4.15,h/3.15), cx=w*.50, cy=h*.49;
-    const halo=ctx.createRadialGradient(cx,cy,scale*.2,cx,cy,scale*2.15);
-    halo.addColorStop(0,'#a17df43d');halo.addColorStop(.55,'#8b63ff19');halo.addColorStop(1,'#8b63ff00');
-    ctx.fillStyle=halo;ctx.fillRect(0,0,w,h);
-    ctx.save();ctx.translate(cx,cy+scale*1.04);ctx.scale(1,.17);
-    const shadow=ctx.createRadialGradient(0,0,0,0,0,scale*1.6);
-    shadow.addColorStop(0,'#070517aa');shadow.addColorStop(1,'#07051700');
-    ctx.fillStyle=shadow;ctx.beginPath();ctx.arc(0,0,scale*1.6,0,Math.PI*2);ctx.fill();ctx.restore();
-    // Fine orbit lines surround the sculpture.
-    ctx.save();ctx.translate(cx,cy);ctx.rotate(-.16);
-    for(let i=0;i<3;i++){
-      ctx.beginPath();ctx.ellipse(0,0,scale*(1.72+i*.11),scale*(1.07+i*.075),0,0,Math.PI*2);
-      ctx.strokeStyle='rgba(194,174,255,'+(.15-i*.035)+')';ctx.lineWidth=.8;ctx.stroke();
-    }
-    ctx.restore();
-    const ax=.89, ay=-.24+Math.sin(phase)*.07, az=-.27;
-    function project(u,v) {
-      // The changing cross section twists around the ring.
-      const twist=2*u+phase*.18;
-      const r=1.27+.11*Math.sin(3*u+.5);
-      const tube=.39*(1+.20*Math.cos(3*u));
-      const a=v+twist;
-      const radial=r+tube*Math.cos(a);
-      let x=radial*Math.cos(u), y=radial*Math.sin(u), z=tube*Math.sin(a);
-      let y1=y*Math.cos(ax)-z*Math.sin(ax), z1=y*Math.sin(ax)+z*Math.cos(ax);
-      let x2=x*Math.cos(ay)+z1*Math.sin(ay), z2=-x*Math.sin(ay)+z1*Math.cos(ay);
-      let x3=x2*Math.cos(az)-y1*Math.sin(az), y3=x2*Math.sin(az)+y1*Math.cos(az);
-      const persp=5.8/(5.8-z2);
-      return [cx+x3*scale*persp,cy+y3*scale*persp,z2];
-    }
-    const N=176,M=26, tau=Math.PI*2, pts=[];
-    for(let i=0;i<N;i++){
-      const row=[];for(let j=0;j<M;j++)row.push(project(i*tau/N,j*tau/M));pts.push(row);
-    }
-    const faces=[];
-    for(let i=0;i<N;i++)for(let j=0;j<M;j++){
-      const p=pts[i][j],q=pts[(i+1)%N][j],r=pts[(i+1)%N][(j+1)%M],s=pts[i][(j+1)%M];
-      const z=(p[2]+q[2]+r[2]+s[2])/4;
-      const u=i*tau/N,v=j*tau/M;
-      const shine=Math.pow(Math.max(0,Math.cos(v+2*u-1.0)),14);
-      const soft=Math.max(0,Math.sin(v+2*u+.8));
-      const hue=253+31*Math.sin(u-.8)+13*Math.cos(v+u);
-      const light=29+18*soft+25*shine+8*Math.sin(2*u+.5);
-      faces.push({p,q,r,s,z,hue,light,shine});
-    }
-    faces.sort((a,b)=>a.z-b.z);
-    for(const f of faces){
-      ctx.beginPath();ctx.moveTo(f.p[0],f.p[1]);ctx.lineTo(f.q[0],f.q[1]);ctx.lineTo(f.r[0],f.r[1]);ctx.lineTo(f.s[0],f.s[1]);ctx.closePath();
-      const col='hsl('+f.hue+' 76% '+f.light+'%)';
-      ctx.fillStyle=col;ctx.fill();ctx.strokeStyle=col;ctx.lineWidth=.65;ctx.stroke();
-      ctx.strokeStyle='rgba(230,213,255,'+(.075+f.shine*.25)+')';ctx.lineWidth=.45;ctx.stroke();
-    }
-  }
-  function tick(t) {
-    frame=0;
-    const playing=document.getElementById('listen').dataset.playing==='yes';
-    if (playing && !motion.matches && !document.hidden) {
-      if(t-last>85){phase+=.018;paint();last=t;}
-      frame=requestAnimationFrame(tick);
-    }
-  }
-  function refresh(){paint();if(!frame)frame=requestAnimationFrame(tick);}
-  new ResizeObserver(refresh).observe(canvas);
-  new MutationObserver(refresh).observe(document.getElementById('listen'),{attributes:true,attributeFilter:['data-playing']});
-  document.addEventListener('visibilitychange',refresh);
-  motion.addEventListener('change',refresh);
-  refresh();
-})();
-</script>
-<script>
-// Render a glass acoustic sculpture with a small, local WebGL shader.
-// A static canvas illustration remains available on devices without WebGL.
-(() => {
-  const fallback = document.getElementById('sound-field');
-  const canvas = document.createElement('canvas');
-  canvas.id = 'glass-field';
-  const gl = canvas.getContext('webgl', { alpha:true, antialias:false, premultipliedAlpha:false });
-  if (!gl) return;
-  const vert = `attribute vec2 pos; varying vec2 uv;
-  void main(){ uv=pos; gl_Position=vec4(pos,0.,1.); }`;
-  const frag = `precision highp float; varying vec2 uv;
-  uniform vec2 size; uniform float phase;
-  mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
-  vec3 local(vec3 p){
-    p.xy=rot(.27)*p.xy; p.xz=rot(.24)*p.xz; p.yz=rot(-.89)*p.yz; return p;
-  }
-  float sdf(vec3 p){
-    p=local(p);
-    float u=atan(p.y,p.x), r=length(p.xy);
-    vec2 q=vec2(r-(1.26+.065*sin(3.*u+.5)),p.z);
-    q=rot(2.*u+.35)*q;
-    return (length(q/vec2(.45,.32))-1.)*.32;
-  }
-  vec3 normalAt(vec3 p){
-    vec2 e=vec2(.0015,0.);
-    return normalize(vec3(sdf(p+e.xyy)-sdf(p-e.xyy),
-      sdf(p+e.yxy)-sdf(p-e.yxy),sdf(p+e.yyx)-sdf(p-e.yyx)));
-  }
-  vec3 studio(vec3 d){
-    float sky=clamp(d.y*.5+.5,0.,1.);
-    vec3 col=mix(vec3(.045,.065,.16),vec3(.29,.25,.48),sky);
-    float a=pow(max(0.,dot(d,normalize(vec3(-.6,.8,.55)))),14.);
-    float b=pow(max(0.,dot(d,normalize(vec3(.9,.2,.3)))),18.);
-    float c=pow(max(0.,dot(d,normalize(vec3(-.35,-.65,.4)))),12.);
-    col+=vec3(.48,.52,1.)*a + vec3(.75,.36,.83)*b + vec3(.13,.41,.92)*c;
-    // Reflected rectangular studio lights give the surface crisp edges.
-    vec2 z=d.xy/max(.25,abs(d.z));
-    float strip=(1.-smoothstep(.055,.105,abs(z.x+.48+z.y*.24)))
-      *(1.-smoothstep(.65,1.3,abs(z.y-.15)));
-    float panel=(1.-smoothstep(.12,.19,abs(z.y-.72)))
-      *(1.-smoothstep(.65,1.15,abs(z.x+.15)));
-    col+=vec3(.75,.85,1.)*strip*1.35+vec3(1.,.80,.94)*panel*1.15;
-    return col;
-  }
-  void main(){
-    vec2 xy=uv; xy.x*=size.x/size.y;
-    vec3 ro=vec3(xy*1.48,5.3), rd=vec3(0.,0.,-1.);
-    float t=0.; bool hit=false;
-    for(int i=0;i<100;i++){
-      float d=sdf(ro+rd*t);
-      if(d<.0018){hit=true;break;}
-      t+=max(d*.72,.001); if(t>9.)break;
-    }
-    if(!hit){gl_FragColor=vec4(0.);return;}
-    vec3 p=ro+rd*t,n=normalAt(p);
-    float facing=max(0.,dot(-rd,n));
-    float fres=.06+.94*pow(1.-facing,3.8);
-    vec3 reflected=studio(reflect(rd,n));
-    vec3 inside=refract(rd,n,1./1.48);
-    vec3 q=p+inside*.012;
-    float dist=0.;
-    for(int i=0;i<80;i++){
-      float d=-sdf(q+inside*dist);
-      if(d<.0018)break;
-      dist+=max(d*.68,.001); if(dist>3.)break;
-    }
-    vec3 exitP=q+inside*dist;
-    vec3 exitN=-normalAt(exitP);
-    vec3 outDir=refract(inside,exitN,1.48);
-    if(length(outDir)<.1)outDir=reflect(inside,exitN);
-    vec3 transmitted=studio(normalize(outDir));
-    float film=pow(1.-facing,2.);
-    vec3 tint=mix(vec3(.63,.65,1.),vec3(.91,.53,.86),
-      .5+.5*sin(p.x*2.+p.y*2.+phase));
-    vec3 col=mix(transmitted*tint,reflected,fres);
-    col+=tint*.045+vec3(.18,.10,.27)*film;
-    col=1.-exp(-col*1.75);
-    col=pow(col,vec3(.88));
-    gl_FragColor=vec4(col,1.);
-  }`;
-  function shader(type,src){
-    const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
-    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){gl.deleteShader(sh);return null;}
-    return sh;
-  }
-  const vs=shader(gl.VERTEX_SHADER,vert),fs=shader(gl.FRAGMENT_SHADER,frag);
-  if(!vs||!fs)return;
-  const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
-  if(!gl.getProgramParameter(program,gl.LINK_STATUS))return;
-  gl.useProgram(program);
-  const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
-  const pos=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
-  const size=gl.getUniformLocation(program,'size'), ph=gl.getUniformLocation(program,'phase');
-  fallback.replaceWith(canvas);
-  canvas.addEventListener('webglcontextlost', (event) => {
-    event.preventDefault();
-    if (canvas.isConnected) canvas.replaceWith(fallback);
   });
-  function paint(phase){
-    const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
-    const dpr=Math.min(devicePixelRatio||1,1.5);
-    canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
-    gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(size,canvas.width,canvas.height);gl.uniform1f(ph,phase);
-    gl.drawArrays(gl.TRIANGLES,0,6);
+  if (name === 'device' && !hardwareLoaded) loadHardware();
+  if (name === 'activity' && snapshot) updateActivity(snapshot);
+  window.scrollTo(0,0);
+}
+function showPlayback(d) {
+  const out = d.output || {}, ap = d.airplay || {}, pc = d.pc || {}, np = d.now_playing || {};
+  const source = out.source;
+  let state = 'Ready', title = 'Nothing playing', description = 'Send audio with AirPlay or connect a source.', volume = '—', sourceLabel = 'No active source';
+  let showTime = false;
+  if (source === 'airplay' && ap.connected) {
+    sourceLabel = 'AirPlay · ' + (ap.sender_name || 'Connected sender');
+    state = ap.paused ? 'Paused' : ap.stream_active ? 'Playing' : 'Connected';
+    title = np.valid && np.title ? np.title : ap.paused ? 'AirPlay paused' : 'AirPlay audio';
+    description = np.valid ? [np.artist,np.album].filter(Boolean).join(' · ') || sourceLabel : sourceLabel;
+    if (Number.isFinite(ap.volume_db)) {
+      volume = Math.max(0,Math.min(100,Math.round((ap.volume_db+30)/30*100))) + '%';
+    }
+    showTime = Boolean(np.valid && np.duration_s > 0 && Number.isFinite(np.position_s));
+    if (showTime) {
+      const pos = Math.min(np.duration_s,Math.max(0,np.position_s + (ap.paused ? 0 : (np.age_s || 0))));
+      put('elapsed',clockText(pos)); put('duration',clockText(np.duration_s));
+      el('progress').style.width = (100*pos/np.duration_s).toFixed(2) + '%';
+    }
+  } else if (source === 'usb' && pc.streaming) {
+    state = 'Playing'; title = 'PC audio'; description = 'USB audio'; sourceLabel = 'USB · PC';
+    if (Number.isFinite(pc.volume_q15)) volume = pc.muted ? 'Muted' : Math.round(pc.volume_q15/327.68) + '%';
+  } else if (source && source !== 'idle' && source !== 'usb' && source !== 'airplay') {
+    state = 'Playing'; title = source.charAt(0).toUpperCase()+source.slice(1)+' audio';
+    description = 'Connected source'; sourceLabel = title;
+  } else if (ap.connected) {
+    state = ap.paused ? 'Paused' : 'Connected'; title = ap.paused ? 'AirPlay paused' : 'Connected, idle';
+    description = ap.sender_name || 'AirPlay'; sourceLabel = 'AirPlay · '+description;
   }
-  function refresh(){paint(0);}
-  new ResizeObserver(refresh).observe(canvas);
-  document.addEventListener('visibilitychange',refresh);
-  refresh();
-})();
+  put('track',title); put('artist',description); put('play-state',state);
+  put('volume',volume === '—' ? 'Volume —' : 'Volume ' + volume);
+  put('source-name',sourceLabel);
+  el('play-dot').classList.toggle('on', state === 'Playing');
+  el('timeline').hidden = !showTime;
+  el('network-dot').classList.add('on');
+  if (pc.available) {
+    el('pc-section').hidden = false;
+    const host = pc.pc_state === 'on' ? 'On' : pc.pc_state === 'asleep' ? 'Asleep' : 'Off or disconnected';
+    put('pc-state',host + ' · ' + (pc.streaming ? 'Streaming' : 'Not streaming') +
+      (pc.pc_state === 'asleep' ? (pc.remote_wakeup_armed ? ' · USB wake armed' : ' · USB wake not armed') : '') +
+      (pc.feedback_format ? ' · Feedback ' + pc.feedback_format : ''));
+    if (!el('pc-form').dataset.loaded) {
+      el('wol').value = pc.wol_mac || '';
+      if (pc.feedback_mode) el('feedback').value = pc.feedback_mode;
+      el('pc-form').dataset.loaded = '1';
+    }
+  } else el('pc-section').hidden = true;
+}
+async function refreshStatus() {
+  if (statusBusy || document.hidden) return;
+  statusBusy = true;
+  try {
+    const d = await read('/api/status');
+    if (!d.success || !d.output) throw Error('Invalid status');
+    snapshot = d; statusOkay = true; showPlayback(d);
+    if (pageName === 'activity') updateActivity(d);
+  } catch {
+    statusOkay = false;
+    put('track','Playback unavailable'); put('artist','Check the speaker connection.');
+    put('play-state','Offline'); put('volume','Volume —'); put('source-name','Connection lost');
+    el('timeline').hidden = true; el('play-dot').classList.remove('on'); el('network-dot').classList.remove('on');
+  } finally { statusBusy = false; }
+}
+async function readInfo() {
+  try {
+    const j = await read('/api/system/info');
+    if (!j.success || !j.info) throw Error();
+    const i = deviceInfo = j.info;
+    put('room-name',i.device_name || 'Fable speaker');
+    el('device-name').value = i.device_name || '';
+    put('net-state',i.eth_connected ? 'Ethernet · ' + i.ip : i.wifi_connected ? 'WiFi · ' + i.ip : 'Setup network');
+    if (!i.eth_connected && !i.wifi_connected && !location.hash) location.hash = 'device';
+    if (i.eq_supported || i.sub_supported || i.dual_supported) {
+      el('amp-link').hidden = false;
+      el('sound-link').href = '/eq'; el('sound-link').hidden = false;
+    }
+    if (pageName === 'activity' && snapshot) updateActivity(snapshot);
+  } catch { put('net-state','Connection unavailable'); }
+  try {
+    const r = await request('/api/peq');
+    const p = await r.json();
+    if (p.channels) { el('sound-link').href = '/peq'; el('sound-link').hidden = false; }
+  } catch {}
+}
+async function loadHardware() {
+  if (hardwareLoaded || hardwareLoading) return;
+  hardwareLoading = true;
+  if (!deviceInfo) await readInfo();
+  hardwareLoaded = true;
+  const jobs = [];
+  jobs.push(read('/api/led/brightness').then(j => {
+    if (!j.success) return;
+    el('light').value = j.brightness; put('light-value',Math.round(j.brightness/255*100)+'%');
+    el('light-form').hidden = false;
+  }).catch(()=>{}));
+  let locked = false, dual = false;
+  jobs.push(read('/api/audio/channel').then(j => {
+    if (!j.success) return;
+    locked = !!j.locked; el('channel').value = String(j.mode);
+    if (j.dsp) {
+      el('channel').options[0].textContent = 'Both (L + R) / 2';
+      el('channel').options[3].textContent = 'Both (L + R)';
+    }
+  }).catch(()=>{}));
+  await Promise.all(jobs);
+  if (deviceInfo?.dual_supported) {
+    try {
+      const j = await read('/api/audio/dual');
+      if (j.success && j.devices > 1) {
+        dual = true; el('dual-form').hidden = false; el('dual').value = String(j.mode);
+        el('dual').options[1].disabled = !j.biamp;
+        if (j.restart_required) notice('dual-msg','Restart required to apply the wiring mode.');
+      }
+    } catch {}
+  }
+  el('channel-form').hidden = locked || dual;
+  put('hardware-note',locked || dual ? 'Channel routing is controlled by the amplifier configuration.' : '');
+  hardwareLoading = false;
+}
+function onForm(id, fn) {
+  el(id).addEventListener('submit',async e => {
+    e.preventDefault();
+    const button = e.submitter;
+    if (button) button.disabled = true;
+    try { await fn(); } finally { if (button) button.disabled = false; }
+  });
+}
+async function setting(path,body,msg,success='Saved') {
+  try { const r = await write(path,body); notice(msg,success); return r; }
+  catch(e) { notice(msg,e.message,true); return null; }
+}
+onForm('name-form',async () => {
+  const name = el('device-name').value.trim();
+  if (!name) return notice('name-msg','Enter a name.',true);
+  if (await setting('/api/device/name',{name},'name-msg','Name saved')) put('room-name',name);
+});
+el('scan').onclick = async () => {
+  const button = el('scan'), box = el('networks');
+  button.disabled = true; box.replaceChildren(make('p','Scanning…','note'));
+  try {
+    const j = await read('/api/wifi/scan');
+    if (!j.success) throw Error(j.error || 'Scan failed');
+    box.replaceChildren();
+    for (const n of (j.networks || []).sort((a,b)=>b.rssi-a.rssi)) {
+      if (!n.ssid) continue;
+      const b = make('button',n.ssid + ' · ' + n.rssi + ' dBm');
+      b.type = 'button'; b.onclick = () => { el('ssid').value = n.ssid; el('wifi-pass').focus(); };
+      box.append(b);
+    }
+    if (!box.childNodes.length) box.append(make('p','No networks found.','note'));
+  } catch(e) { box.replaceChildren(make('p',e.message,'note')); }
+  finally { button.disabled = false; }
+};
+onForm('wifi-form',async () => {
+  if (!confirm('Save this network and restart the speaker?')) return;
+  if (await setting('/api/wifi/config',{ssid:el('ssid').value.trim(),password:el('wifi-pass').value},'wifi-msg','Network saved. The speaker is restarting.')) el('wifi-pass').value = '';
+});
+el('light').oninput = () => put('light-value',Math.round(el('light').value/255*100)+'%');
+onForm('light-form',()=>setting('/api/led/brightness',{brightness:Number(el('light').value)},'light-msg'));
+onForm('channel-form',async () => {
+  const j = await setting('/api/audio/channel',{mode:Number(el('channel').value)},'channel-msg');
+  if (j && typeof j.mode === 'number') el('channel').value = String(j.mode);
+  if (j?.locked) el('channel-form').hidden = true;
+});
+onForm('dual-form',async () => {
+  const mode = Number(el('dual').value);
+  if (!confirm(mode ? 'Bi-amp requires separate woofer and tweeter outputs. Unbridge any bridged terminals before restarting. Incorrect wiring can damage the amplifier. Continue?' :
+    '2.1 requires the subwoofer amplifier outputs to be bridged. Check wiring before restarting. Continue?')) return;
+  await setting('/api/audio/dual',{mode},'dual-msg','Saved. Check wiring and restart to apply.');
+});
+el('wake').onclick = async () => {
+  el('wake').disabled = true;
+  try {
+    const r = await (await request('/api/pc/wake',{method:'POST'})).json();
+    if (!r.success) throw Error(r.detail || 'Wake was not sent');
+    notice('wake-msg',r.detail || 'Wake request sent.');
+  } catch(e) { notice('wake-msg','Wake could not be sent: '+e.message,true); }
+  finally { el('wake').disabled = false; }
+};
+onForm('pc-form',()=>{
+  const body={usb_feedback:el('feedback').value};
+  if(el('wol').value.trim()) body.wol_mac=el('wol').value.trim();
+  return setting('/api/pc/config',body,'pc-msg','PC settings saved.');
+});
+el('firmware').onchange = () => { el('ota').disabled = !el('firmware').files.length; };
+onForm('ota-form',async () => {
+  const file = el('firmware').files[0];
+  if (!file || !/\.bin$/i.test(file.name) || !file.size) return notice('ota-msg','Choose a nonempty .bin firmware image.',true);
+  if (!confirm('Upload this firmware? AirPlay will stop and the speaker will restart.')) return;
+  notice('ota-msg','Uploading firmware. Keep the speaker powered on…');
+  try {
+    await request('/api/ota/update',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
+    notice('ota-msg','Update accepted. The speaker is restarting.');
+  } catch { notice('ota-msg','Update could not be confirmed. Check the speaker before retrying.',true); }
+});
+el('restart').onclick = async () => {
+  if (!confirm('Restart the speaker? Playback will be interrupted.')) return;
+  el('restart').disabled = true;
+  try { await request('/api/system/restart',{method:'POST'}); notice('restart-msg','Restart requested.'); }
+  catch { notice('restart-msg','Restart could not be confirmed. Check the speaker.',true); }
+  finally { el('restart').disabled = false; }
+};
+
+const sceneNarrow=matchMedia('(max-width:680px)');
+function frameLandscape() {
+  document.querySelector('.landscape').setAttribute('viewBox',sceneNarrow.matches ? '220 0 1440 900' : '0 0 1440 900');
+}
+frameLandscape();sceneNarrow.addEventListener('change',frameLandscape);
+
+const causes = {
+  ptp_wait:['AirPlay clock unavailable','Playback waited for a shared clock. A multicast rejoin may be requested.'],
+  ntp_wait:['Timing reply missing','The sender’s timing replies were missing. New probes may be requested.'],
+  start_stall:['Slow start','A scheduled start waited at least three seconds for playable audio.'],
+  ptp_jump:['Clock changed','A recent clock correction may have moved the playback position.'],
+  ptp:['Late clock update','The last AirPlay clock sample was missing or at least one second old.'],
+  tcp:['Buffered stream stalled','No new data arrived for at least half a second, or the first packet was still missing.'],
+  udp:['Real-time packets missing','No recent audio packet reached the receiver. Check the sender and network.'],
+  decoder:['Decoding delay','Packets arrived but no decoded audio was ready in the last quarter second.'],
+  underrun:['Buffer ran dry','The next block was missing at its playback deadline.'],
+  track_phase:['Track transition','The new track overlapped the previous block at a different sample position.']
+};
+let records = [], liveKeys = new Set(), bootId = null, activityReport = {}, historyKey = '', activityBusy = false, limit = 12, lastUptime = 0;
+const identity = e => String(e.boot) + '/' + String(e.id);
+const causeTitle = e => causes[e.cause]?.[0] || e.cause || 'Missing audio';
+function outcome(e) {
+  if (e.ongoing) return liveKeys.has(identity(e)) ? 'In progress' : 'Outcome unknown';
+  return e.resumed === true ? 'Audio resumed' : e.resumed === false ? 'Playback stopped or reset' : 'Ended';
+}
+function selection() {
+  const filter = el('filter').value, q = el('query').value.trim().toLowerCase();
+  return records.filter(e => (filter === 'all' || filter === 'now' && e.boot === bootId ||
+      filter === 'retry' && e.attempts > 0 || filter === 'long' && e.duration_ms >= 1000) &&
+    (!q || [causeTitle(e),e.cause,outcome(e),e.sid,e.epoch,e.transport,e.retry].join(' ').toLowerCase().includes(q)));
+}
+function paintHistory() {
+  const box = el('events'), rows = selection();
+  const expanded = new Set([...box.querySelectorAll('details[open]')].map(x=>x.dataset.key));
+  box.replaceChildren();
+  if (!rows.length) box.append(make('p',records.length ? 'No matching interruptions.' : 'No interruptions recorded.','note'));
+  for (const e of rows.slice(0,limit)) {
+    const details = make('details',null,'event');
+    const key = identity(e), archived = !liveKeys.has(key);
+    details.dataset.key = key; details.open = expanded.has(key);
+    const summary = make('summary'), label = make('span');
+    label.append(make('strong',causeTitle(e)),make('small',new Date(e.when).toLocaleString() + ' · ' + outcome(e) + (archived ? ' · Saved' : '')));
+    summary.append(label,make('b',(e.ongoing && archived ? '≥ ' : '') + spanText(e.duration_ms)));
+    details.append(summary,make('p',causes[e.cause]?.[1] || 'Audio was unavailable at the scheduled time.','note'));
+    if (e.attempts) details.append(make('p','Recovery requests: '+e.attempts+' · '+(e.retry === 'ptp' ? 'PTP multicast rejoin' : 'NTP timing probes'),'note'));
+    const fields = make('div',null,'fields');
+    details.append(fields);
+    const pairs = [['Session / epoch',e.sid == null ? '—' : e.sid+' / '+e.epoch],['Transport',e.transport],['Buffered blocks',e.blocks],
+      ['Last packet',spanText(e.packet_ms)],['Last decoded audio',spanText(e.decode_ms)],['Last PTP sample',spanText(e.ptp_ms)]];
+    for (const [label,value] of pairs) {
+      const field = make('div',null,'field');
+      field.append(make('span',label,'note'),make('span',value ?? '—','readout')); fields.append(field);
+    }
+    box.append(details);
+  }
+  el('more').hidden = rows.length <= limit;
+  el('export').disabled = bootId == null && !records.length;
+  put('event-count',rows.length + (rows.length === 1 ? ' event' : ' events'));
+}
+async function collectHistory() {
+  try {
+    const j = await read('/api/dropouts');
+    if (!Array.isArray(j.events) || j.boot == null) throw Error('Invalid history');
+    bootId = j.boot;
+    const now = Date.now(), store = 'fable-events-v1';
+    let saved = [], persisted = false;
+    try { saved = JSON.parse(localStorage.getItem(store) || '[]'); if (!Array.isArray(saved)) saved = []; } catch {}
+    const known = new Map(saved.filter(e=>e && e.boot != null && e.id != null).map(e=>[identity(e),e]));
+    const live = j.events.map(e => {
+      const key = identity({...e,boot:bootId}), old = known.get(key);
+      return {...e,boot:bootId,when:old?.when ?? now - j.uptime_ms + e.start_ms};
+    });
+    liveKeys = new Set(live.map(identity));
+    const prior = saved.filter(e=>e && e.when > now-604800000 && e.when <= now && !liveKeys.has(identity(e)));
+    records = live.concat(prior).slice(0,600);
+    try { localStorage.setItem(store,JSON.stringify(records)); persisted = true; } catch {}
+    put('retention','Likely causes at detection. The speaker retains '+j.capacity+' events until reboot. '+
+      (persisted ? 'This browser saves up to 600 observed events for seven days.' : 'Browser storage is unavailable.'));
+    notice('history-msg',''); paintHistory();
+  } catch { notice('history-msg','History unavailable. Retrying…',true); throw Error('History unavailable'); }
+}
+function updateActivity(d) {
+  if (document.hidden || pageName !== 'activity') return;
+  const t = d.timing || {}, p = d.ptp || {}, f = d.firmware || {};
+  activityReport = {firmware:f.commit,uptime_s:f.uptime_s,timing:t,
+    ptp:{locked:p.locked,rejoins:p.rejoins,outliers:p.outliers,last_sync_age_ms:p.last_sync_age_ms},
+    dma_underruns:d.output?.dma_underruns};
+  displayFields('totals',[['Since boot',t.dropout_count],['Time lost',spanText(t.dropout_ms)],
+    ['Audio resumed',t.resumed],['Recovery requests',t.recovery_requests]]);
+  displayFields('metrics',[['Scheduler',t.state],['Waiting for',t.wait],['Audio queued',t.buffered_blocks == null ? null : t.buffered_blocks+' blocks'],
+    ['Clock error',t.scheduled ? t.err_us+' µs' : '—'],['PTP clock',p.locked ? 'Locked' : 'Unlocked'],
+    ['Last sync',spanText(p.last_sync_age_ms)],['PTP rejoins',p.rejoins],['Last packet',spanText(t.last_packet_age_ms)],
+    ['Last decoded audio',spanText(t.last_pcm_age_ms)],['Packet drops',t.packets_dropped],['Concealed',spanText(t.concealed_ms)],
+    ['DMA underruns',d.output?.dma_underruns],['Missed log entries',t.trace_lost]]);
+  if (deviceInfo) {
+    const i = deviceInfo;
+    displayFields('system-fields',[['Firmware',f.commit],['Build',f.build_time || f.built],['Uptime',Math.floor((f.uptime_s || 0)/60)+' min'],
+      ['Reset reason',i.reset_reason],['Free heap',i.free_heap == null ? null : Math.round(i.free_heap/1024)+' KB'],
+      ['Network',i.eth_connected ? 'Ethernet' : i.wifi_connected ? i.wifi_ssid || 'WiFi' : 'Disconnected'],
+      ['Signal',i.wifi_rssi == null ? null : i.wifi_rssi+' dBm'],['IP address',i.ip],['MAC',i.mac],
+      ['Channel',i.wifi_channel],['Radio',i.wifi_phy],['BSSID',i.wifi_bssid],['Boot count',i.boots?.total],
+      ['Abnormal boots',i.boots?.abnormal],['Last abnormal reset',i.boots?.last_abnormal]]);
+  }
+  if (f.uptime_s < lastUptime) historyKey = '';
+  lastUptime = f.uptime_s;
+  const key = [t.dropout_count,t.dropout_ms,t.dropout_cause,t.recovery_requests].join('/');
+  if ((key !== historyKey || t.dropout_cause) && !activityBusy) {
+    activityBusy = true;
+    collectHistory().then(()=>{ historyKey = key; }).catch(()=>{}).finally(()=>{activityBusy=false;});
+  }
+  if (el('tasks').open) loadTasks();
+}
+async function loadTasks() {
+  if (el('cpu').dataset.busy) return;
+  el('cpu').dataset.busy = '1';
+  try {
+    const j = await read('/api/tasks'), box = el('cpu');
+    box.replaceChildren();
+    const table = make('table'), head = make('tr');
+    for (const name of ['Task','CPU','Free stack']) head.append(make('th',name));
+    table.append(head);
+    for (const t of (j.tasks || []).sort((a,b)=>(b.cpu_percent || 0)-(a.cpu_percent || 0))) {
+      const row = make('tr');
+      row.append(make('td',t.name),make('td',t.cpu_percent == null ? 'Sampling…' : t.cpu_percent.toFixed(1)+'%'),make('td',t.stack_free+' B'));
+      table.append(row);
+    }
+    box.append(table);
+  } catch { put('cpu','Task data unavailable.'); }
+  finally { delete el('cpu').dataset.busy; }
+}
+el('tasks').ontoggle = () => { if (el('tasks').open) loadTasks(); };
+el('query').oninput = el('filter').onchange = () => { limit=12; paintHistory(); };
+el('more').onclick = () => { limit+=24; paintHistory(); };
+el('export').onclick = () => {
+  const events = selection().map(e=>({...e,observed_start:new Date(e.when),archived:!liveKeys.has(identity(e)),explanation:causes[e.cause]?.[1]}));
+  saveFile('fable-diagnostics.json',JSON.stringify({exported:new Date(),boot:bootId,...activityReport,events},null,2),'application/json');
+};
+
+function recoverArchive() {
+  try {
+    const saved=JSON.parse(localStorage.getItem('fable-events-v1') || '[]'), now=Date.now();
+    if(Array.isArray(saved)) records=saved.filter(e=>e && e.boot != null && e.id != null && e.when > now-604800000 && e.when <= now).slice(0,600);
+    if(records.length) {paintHistory();put('retention','Showing saved browser history until the speaker responds.');}
+  } catch {}
+}
+
+recoverArchive();navigate();window.addEventListener("hashchange",navigate);readInfo();refreshStatus();setInterval(refreshStatus,4000);document.addEventListener("visibilitychange",()=>{if(!document.hidden){refreshStatus();readInfo();}});
 </script>
+
 </body></html>
