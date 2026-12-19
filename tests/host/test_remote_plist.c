@@ -25,6 +25,7 @@ typedef struct {
   kind_t kind;
   unsigned command;
   double volume;
+  const double *position;
 } req_t;
 
 static size_t build(const req_t *r, uint8_t *out, size_t cap) {
@@ -35,7 +36,8 @@ static size_t build(const req_t *r, uint8_t *out, size_t cap) {
   uint8_t archive[512];
   size_t alen = bplist_build_group_archive(archive, sizeof(archive), GROUP);
   return alen ? bplist_build_media_remote_command(out, cap, r->command,
-                                                  COMMAND_ID, archive, alen)
+                                                  COMMAND_ID, archive, alen,
+                                                  r->position)
               : 0;
 }
 
@@ -75,9 +77,16 @@ int main(int argc, char **argv) {
     snprintf(name, sizeof(name), "command%u", c);
     ok = emit(argv[1], name, &(req_t){.kind = COMMAND, .command = c}) && ok;
   }
-  ok = emit(argv[1], "volume0", &(req_t){.kind = VOLUME, .volume = 0.0}) && ok;
-  ok = emit(argv[1], "volume42", &(req_t){.kind = VOLUME, .volume = 0.42}) &&
+  double start = 0, middle = 71.25;
+  ok = emit(argv[1], "seek0",
+            &(req_t){.command = 24, .kind = COMMAND, .position = &start}) &&
        ok;
+  ok = emit(argv[1], "seek71",
+            &(req_t){.command = 24, .kind = COMMAND, .position = &middle}) &&
+       ok;
+  ok = emit(argv[1], "volume0", &(req_t){.kind = VOLUME, .volume = 0.0}) && ok;
+  ok =
+      emit(argv[1], "volume42", &(req_t){.kind = VOLUME, .volume = 0.42}) && ok;
   ok = emit(argv[1], "volume1", &(req_t){.kind = VOLUME, .volume = 1.0}) && ok;
   puts(ok ? "PASS: remote plists build at every capacity" : "FAIL");
   return ok ? 0 : 1;

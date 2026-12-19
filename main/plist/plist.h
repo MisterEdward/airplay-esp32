@@ -295,12 +295,10 @@ size_t bplist_build_initial_setup(uint8_t *out, size_t capacity,
 size_t bplist_build_group_archive(uint8_t *out, size_t capacity,
                                   const char *group_uuid);
 // {type: sendMediaRemoteCommand, modernMediaRemoteCommand: "<n>", params}.
-// n: 0 play, 1 pause, 2 play/pause, 3 stop, 4 next, 5 previous.
-size_t bplist_build_media_remote_command(uint8_t *out, size_t capacity,
-                                         unsigned int command,
-                                         const char *command_id,
-                                         const uint8_t *archive,
-                                         size_t archive_len);
+// Only seek carries a playback position, in seconds (including zero).
+size_t bplist_build_media_remote_command(
+    uint8_t *out, size_t capacity, unsigned int command, const char *command_id,
+    const uint8_t *archive, size_t archive_len, const double *position);
 // Volume notification ("dvlc"), volume 0.0-1.0
 size_t bplist_build_volume_command(uint8_t *out, size_t capacity,
                                    double volume);

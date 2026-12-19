@@ -33,6 +33,14 @@ for n in range(6):
         "kMRMediaRemoteOptionCommandID": "11111111-2222-4333-8444-555555555555",
         "kMRMediaRemoteOptionIsRedirectingCommand": True,
     }, params
+for name, position in (("seek0", 0.0), ("seek71", 71.25)):
+    seek = load(name)
+    expected = load("command0")
+    expected["modernMediaRemoteCommand"] = "24"
+    expected["params"]["kMRMediaRemoteOptionPlaybackPosition"] = position
+    assert seek == expected
+    assert isinstance(seek["params"]["kMRMediaRemoteOptionPlaybackPosition"], float)
+print("PASS: absolute seek includes a real position, including zero")
 for name, v in (("volume0", 0.0), ("volume42", 0.42), ("volume1", 1.0)):
     assert load(name) == {"type": "sendMediaRemoteCommand", "value": "dvlc",
                           "volume": v, "params": {"volume": v}}, load(name)

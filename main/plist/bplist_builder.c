@@ -893,11 +893,9 @@ size_t bplist_build_group_archive(uint8_t *out, size_t capacity,
   return ok ? pos : 0;
 }
 
-size_t bplist_build_media_remote_command(uint8_t *out, size_t capacity,
-                                         unsigned int command,
-                                         const char *command_id,
-                                         const uint8_t *archive,
-                                         size_t archive_len) {
+size_t bplist_build_media_remote_command(
+    uint8_t *out, size_t capacity, unsigned int command, const char *command_id,
+    const uint8_t *archive, size_t archive_len, const double *position) {
   enum {
     O_TOP,
     K_COMMAND,
@@ -914,6 +912,8 @@ size_t bplist_build_media_remote_command(uint8_t *out, size_t capacity,
     V_COMMAND_ID,
     V_REDIRECTING,
     V_DESTINATIONS,
+    K_POSITION,
+    V_POSITION,
     COUNT
   };
   char command_str[12];
@@ -926,9 +926,9 @@ size_t bplist_build_media_remote_command(uint8_t *out, size_t capacity,
     const uint8_t top_k[] = {K_COMMAND, K_TYPE, K_PARAMS};
     const uint8_t top_v[] = {V_COMMAND, V_TYPE, V_PARAMS};
     const uint8_t par_k[] = {K_SEND_OPTIONS, K_COMMAND_ID, K_REDIRECTING,
-                             K_DESTINATIONS};
+                             K_DESTINATIONS, K_POSITION};
     const uint8_t par_v[] = {V_SEND_OPTIONS, V_COMMAND_ID, V_REDIRECTING,
-                             V_DESTINATIONS};
+                             V_DESTINATIONS, V_POSITION};
     ok =
         (AT(O_TOP), bplist_write_dict(out, capacity, &pos, top_k, top_v, 3)) &&
         (AT(K_COMMAND), bplist_write_ascii_string(
@@ -940,8 +940,8 @@ size_t bplist_build_media_remote_command(uint8_t *out, size_t capacity,
          bplist_write_ascii_string(out, capacity, &pos, command_str)) &&
         (AT(V_TYPE), bplist_write_ascii_string(out, capacity, &pos,
                                                "sendMediaRemoteCommand")) &&
-        (AT(V_PARAMS),
-         bplist_write_dict(out, capacity, &pos, par_k, par_v, 4)) &&
+        (AT(V_PARAMS), bplist_write_dict(out, capacity, &pos, par_k, par_v,
+                                         position ? 5 : 4)) &&
         (AT(K_SEND_OPTIONS),
          bplist_write_ascii_string(out, capacity, &pos,
                                    "kMRMediaRemoteOptionSendOptionsNumber")) &&
@@ -960,8 +960,15 @@ size_t bplist_build_media_remote_command(uint8_t *out, size_t capacity,
          bplist_write_ascii_string(out, capacity, &pos, command_id)) &&
         (AT(V_REDIRECTING), bplist_write_true(out, capacity, &pos)) &&
         (AT(V_DESTINATIONS),
-         bplist_write_data(out, capacity, &pos, archive, archive_len)) &&
-        bplist_finish(out, capacity, &pos, offsets, COUNT, O_TOP);
+         bplist_write_data(out, capacity, &pos, archive, archive_len));
+    if (ok && position) {
+      ok = (AT(K_POSITION),
+            bplist_write_ascii_string(
+                out, capacity, &pos, "kMRMediaRemoteOptionPlaybackPosition")) &&
+           (AT(V_POSITION), bplist_write_real(out, capacity, &pos, *position));
+    }
+    ok = ok && bplist_finish(out, capacity, &pos, offsets,
+                             position ? COUNT : K_POSITION, O_TOP);
   }
 #undef AT
   return ok ? pos : 0;

@@ -7,6 +7,7 @@
 #include "rtsp_remote.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -286,7 +287,7 @@ static void random_uuid(char *out, size_t len) {
            b[11], b[12], b[13], b[14], b[15]);
 }
 
-bool rtsp_remote_send_command(unsigned int command) {
+static bool send_command(unsigned int command, const double *position) {
   if (!rtsp_remote_ready()) {
     return false;
   }
@@ -304,15 +305,25 @@ bool rtsp_remote_send_command(unsigned int command) {
   rtsp_event_client_unlock();
   size_t archive_len =
       bplist_build_group_archive(archive, EVENT_ARCHIVE_MAX, group_uuid);
-  size_t plist_len = archive_len ? bplist_build_media_remote_command(
-                                       plist, EVENT_MSG_MAX - 256, command,
-                                       command_id, archive, archive_len)
-                                 : 0;
+  size_t plist_len = archive_len
+                         ? bplist_build_media_remote_command(
+                               plist, EVENT_MSG_MAX - 256, command, command_id,
+                               archive, archive_len, position)
+                         : 0;
   bool ok = plist_len > 0 && post_command(plist, plist_len, 0);
   s_last_ok = ok;
   ESP_LOGI(TAG, "Command %u %s", command, ok ? "sent" : "failed");
   free(buf);
   return ok;
+}
+
+bool rtsp_remote_send_command(unsigned int command) {
+  return command != RTSP_REMOTE_CMD_SEEK && send_command(command, NULL);
+}
+
+bool rtsp_remote_seek(double seconds) {
+  return isfinite(seconds) && seconds >= 0 &&
+         send_command(RTSP_REMOTE_CMD_SEEK, &seconds);
 }
 
 bool rtsp_remote_send_volume(double unit_volume) {

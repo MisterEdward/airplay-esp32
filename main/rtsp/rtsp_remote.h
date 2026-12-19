@@ -24,6 +24,7 @@
 #define RTSP_REMOTE_CMD_STOP       3
 #define RTSP_REMOTE_CMD_NEXT       4
 #define RTSP_REMOTE_CMD_PREVIOUS   5
+#define RTSP_REMOTE_CMD_SEEK       24
 
 // Initial SETUP (AirPlay 2): event keys of the session and the group UUID
 // (destination of the commands). group_uuid may be NULL or empty.
@@ -43,6 +44,7 @@ bool rtsp_remote_ready(void);
 // Send and wait for the sender's answer (at most ~1 s). true: 2xx response.
 // Blocking; calls from several tasks are serialised by the event socket lock.
 bool rtsp_remote_send_command(unsigned int command);
+bool rtsp_remote_seek(double seconds);
 bool rtsp_remote_send_volume(double unit_volume); // 0.0-1.0
 
 // Result of the most recent command: -1 none yet, 0 failed, 1 sent
