@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mrp_artwork.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_jpeg_dec.h"
 #include "esp_jpeg_enc.h"
 #include "mrp_codec.h"
@@ -18,14 +19,21 @@ static bool decode(uint8_t *jpeg, size_t len, uint8_t *rgb) {
     return false;
 
   jpeg_dec_io_t io = {.inbuf = jpeg, .inbuf_len = len, .outbuf = rgb};
-  jpeg_dec_header_info_t header;
+  // The source dimensions were checked in the JPEG SOF. The decoder
+  // reports output geometry with scaling on. Validate the output buffer
+  // size before allowing it to write into the controller's scratch space.
+  jpeg_dec_header_info_t header = {0};
   int needed = 0;
-  bool ok = jpeg_dec_parse_header(decoder, &io, &header) == JPEG_ERR_OK &&
-            header.width == 512 && header.height == 512 &&
-            jpeg_dec_get_outbuf_len(decoder, &needed) == JPEG_ERR_OK &&
-            needed == RGB_BYTES &&
-            jpeg_dec_process(decoder, &io) == JPEG_ERR_OK &&
-            io.out_size == RGB_BYTES;
+  jpeg_error_t err = jpeg_dec_parse_header(decoder, &io, &header);
+  if (err == JPEG_ERR_OK)
+    err = jpeg_dec_get_outbuf_len(decoder, &needed);
+  bool ok = err == JPEG_ERR_OK && needed == RGB_BYTES;
+  if (ok) {
+    err = jpeg_dec_process(decoder, &io);
+    ok = err == JPEG_ERR_OK && io.out_size == RGB_BYTES;
+  }
+  ESP_LOGD("mrp_relay", "JPEG %ux%u need=%d decoded=%d status=%d", header.width,
+           header.height, needed, io.out_size, err);
   jpeg_dec_close(decoder);
   return ok;
 }
@@ -48,9 +56,12 @@ size_t mrp_artwork_preview(uint8_t *jpeg, size_t len, uint8_t *out,
     config.quality = 76;
     jpeg_enc_handle_t encoder = NULL;
     if (jpeg_enc_open(&config, &encoder) == JPEG_ERR_OK) {
-      if (jpeg_enc_process(encoder, rgb, RGB_BYTES, out, cap, &size) !=
-          JPEG_ERR_OK)
+      jpeg_error_t err =
+          jpeg_enc_process(encoder, rgb, RGB_BYTES, out, cap, &size);
+      if (err != JPEG_ERR_OK) {
+        ESP_LOGD("mrp_relay", "JPEG encode status=%d", err);
         size = 0;
+      }
       jpeg_enc_close(encoder);
     }
   }
