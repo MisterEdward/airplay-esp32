@@ -85,6 +85,7 @@ struct rtsp_conn {
   bool remote_control_only;
   int rc_event_client;           // the controller's event connection, accepted
   uint32_t rc_event_bytes;       // received on it, discarded
+  struct mrp_local *rc_local; // optional, owned by this controller's task
   uint64_t rc_event_write_nonce; // our requests on it (rtsp_relay.c)
   int rc_data_socket;            // listener for the type 130 data stream
   uint16_t rc_data_port;         // its port

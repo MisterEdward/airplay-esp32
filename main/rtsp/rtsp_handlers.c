@@ -49,6 +49,7 @@
 #include "rtsp_events.h"
 #include "rtsp_remote.h"
 #include "rtsp_relay.h"
+#include "mrp_local.h"
 #include "dacp_client.h"
 
 static const char *TAG = "rtsp_handlers";
@@ -270,6 +271,8 @@ static void rc_fd_add(int fd, fd_set *set, int *max_fd) {
 
 bool rtsp_remote_control_wait(int rtsp_socket, rtsp_conn_t *conn,
                               int timeout_ms) {
+  if (conn->rc_local && timeout_ms > 125)
+    timeout_ms = 125;
   fd_set readable;
   FD_ZERO(&readable);
   int max_fd = -1;
@@ -287,6 +290,8 @@ bool rtsp_remote_control_wait(int rtsp_socket, rtsp_conn_t *conn,
     return true; // let the blocking read report what is wrong
   }
   rc_service(conn);
+  if (conn->rc_local && !FD_ISSET(rtsp_socket, &readable))
+    mrp_local_poll(conn);
   return ready > 0 && FD_ISSET(rtsp_socket, &readable);
 }
 
@@ -1138,6 +1143,8 @@ static void handle_post(int socket, rtsp_conn_t *conn,
     // A repeat handshake may replace the HAP session. Retire its mappings
     // under the relay lock before the sender can use the old keys again.
     if (conn->remote_control_only) {
+      free(conn->rc_local);
+      conn->rc_local = NULL;
       rtsp_relay_forget(conn);
       rtsp_relay_set_event_client(conn, -1);
     }
@@ -1405,8 +1412,10 @@ static void handle_post(int socket, rtsp_conn_t *conn,
       // A controller's messages, for the source. Answered first: passing
       // them on waits for the source's answer.
       rtsp_send_ok(socket, conn, req->cseq);
-      rtsp_relay_from_controller(conn, stream_id ? stream_id : 1, body,
-                                 body_len);
+      if (!stream_id)
+        stream_id = 1;
+      if (!mrp_local_handle(conn, stream_id, body, body_len))
+        rtsp_relay_from_controller(conn, stream_id, body, body_len);
     } else if (conn->owns_session && stream_id != 0) {
       // The source's reply or update for a controller, answered with an
       // empty plist as an AirPort Express does.

@@ -35,6 +35,8 @@ set( SRC_FILES
     "rtsp/rtsp_remote.c"
     "rtsp/rtsp_claim.c"
     "rtsp/rtsp_relay.c"
+    "rtsp/mrp_codec.c"
+    "rtsp/mrp_local.c"
     "rtsp/rtsp_mdc.c"
     "rtsp/mdc_codec.c"
     "rtsp/mdc_apap.c"

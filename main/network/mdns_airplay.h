@@ -43,4 +43,5 @@ esp_err_t mdns_airplay_publish_access(void);
 
 // Called at initial sender SETUP and cleared on disconnect or replacement.
 bool mdns_airplay_relay_offered(void);
+bool mdns_airplay_relay_ids(char group[64], char output[37]);
 void mdns_airplay_set_relay(bool offered, const char *group, bool has_leader);

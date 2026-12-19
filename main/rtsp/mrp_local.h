@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "rtsp_conn.h"
+#include <stddef.h>
+
+// Called on the encrypted controller's task. Returning false keeps the
+// original relay path, including the first DEVICE_INFO for every stream.
+bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
+                      size_t len);
+void mrp_local_poll(rtsp_conn_t *conn);

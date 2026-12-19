@@ -128,6 +128,17 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
   xSemaphoreGive(s_lock);
 }
 
+bool device_status_metadata(rtsp_metadata_t *out, uint32_t *art_seq) {
+  if (!out || !art_seq || !s_lock)
+    return false;
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  *out = s_meta;
+  *art_seq = s_artwork_seq;
+  bool valid = s_meta_valid;
+  xSemaphoreGive(s_lock);
+  return valid;
+}
+
 bool device_status_copy_artwork(uint8_t **out_buf, size_t *out_len,
                                 int *out_format) {
   if (!out_buf || !out_len || !out_format || !s_lock) {

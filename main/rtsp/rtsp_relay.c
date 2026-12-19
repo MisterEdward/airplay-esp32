@@ -33,6 +33,8 @@ typedef struct {
   rtsp_conn_t *conn; // the controller; NULL if the entry is free
   uint32_t controller_stream;
   uint32_t source_stream;
+  bool answered;
+  bool local;
 } relay_entry_t;
 
 // The map, the stream counter and every write to a controller's event socket
@@ -162,7 +164,9 @@ void rtsp_relay_from_controller(rtsp_conn_t *conn, uint32_t controller_stream,
   for (int i = 0; i < RELAY_MAX_STREAMS && source_stream == 0; i++) {
     if (s_map[i].conn == NULL) {
       source_stream = s_next_stream++;
-      s_map[i] = (relay_entry_t){conn, controller_stream, source_stream};
+      s_map[i] = (relay_entry_t){.conn = conn,
+                                 .controller_stream = controller_stream,
+                                 .source_stream = source_stream};
       created = &s_map[i];
     }
   }
@@ -214,6 +218,56 @@ void rtsp_relay_from_controller(rtsp_conn_t *conn, uint32_t controller_stream,
   }
 }
 
+// Caller holds the relay lock for the socket and its nonce.
+static bool write_event(rtsp_conn_t *c, uint32_t stream, const uint8_t *plist,
+                        size_t plist_len) {
+  if (c->rc_event_client >= 0 && c->hap_session &&
+      c->hap_session->event_keys_valid) {
+    bool sent = rtsp_remote_write_command(
+        c->rc_event_client, c->hap_session->event_write_key,
+        &c->rc_event_write_nonce, plist, plist_len, stream);
+    if (!sent) {
+      // Half a block may be out: nothing later would decrypt. Its task
+      // sees the socket fail and closes the connection.
+      shutdown(c->rc_event_client, SHUT_RDWR);
+    }
+
+    return sent;
+  }
+  return false;
+}
+
+static relay_entry_t *controller_entry(rtsp_conn_t *conn, uint32_t stream) {
+  for (int i = 0; i < RELAY_MAX_STREAMS; ++i)
+    if (s_map[i].conn == conn && s_map[i].controller_stream == stream)
+      return &s_map[i];
+  return NULL;
+}
+
+bool rtsp_relay_claim_silent(rtsp_conn_t *conn, uint32_t stream) {
+  lock();
+  relay_entry_t *e = controller_entry(conn, stream);
+  bool ok = e && !e->answered && !e->local;
+  if (ok)
+    e->local = true;
+  unlock();
+  return ok;
+}
+
+bool rtsp_relay_write_local(rtsp_conn_t *conn, uint32_t stream,
+                            const uint8_t *data, size_t len) {
+  size_t size = 0;
+  uint8_t *plist = wrap_data(data, len, &size);
+  if (!plist)
+    return false;
+  lock();
+  relay_entry_t *e = controller_entry(conn, stream);
+  bool sent = e && e->local && write_event(conn, stream, plist, size);
+  unlock();
+  free(plist);
+  return sent;
+}
+
 bool rtsp_relay_from_source(uint32_t source_stream, const uint8_t *body,
                             size_t body_len) {
   const uint8_t *data = NULL;
@@ -242,17 +296,14 @@ bool rtsp_relay_from_source(uint32_t source_stream, const uint8_t *body,
     }
     found = true;
     controller_stream = s_map[i].controller_stream;
-    if (c->rc_event_client >= 0 && c->hap_session &&
-        c->hap_session->event_keys_valid) {
-      sent = rtsp_remote_write_command(
-          c->rc_event_client, c->hap_session->event_write_key,
-          &c->rc_event_write_nonce, plist, plist_len, controller_stream);
-      if (!sent) {
-        // Half a block may be out: nothing later would decrypt. Its task
-        // sees the socket fail and closes the connection.
-        shutdown(c->rc_event_client, SHUT_RDWR);
-      }
+    if (s_map[i].local) {
+      // The timeout won. A late DEVICE_INFO cannot start a second dialog.
+      unlock();
+      free(plist);
+      return true;
     }
+    s_map[i].answered = true;
+    sent = write_event(c, controller_stream, plist, plist_len);
   }
   unlock();
   free(plist);

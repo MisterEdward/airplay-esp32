@@ -275,6 +275,19 @@ esp_err_t mdns_airplay_publish_access(void) {
 #endif
 }
 
+bool mdns_airplay_relay_ids(char group[64], char output[37]) {
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+  pthread_mutex_lock(&s_publish_lock);
+  bool ok = s_relay && s_group[0] && s_psi[0];
+  strlcpy(group, s_group, 64);
+  strlcpy(output, s_psi, 37);
+  pthread_mutex_unlock(&s_publish_lock);
+  return ok;
+#else
+  return false;
+#endif
+}
+
 void mdns_airplay_set_relay(bool offered, const char *group, bool has_leader) {
 #ifndef CONFIG_AIRPLAY_FORCE_V1
   pthread_mutex_lock(&s_publish_lock);

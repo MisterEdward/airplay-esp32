@@ -30,6 +30,12 @@ void rtsp_relay_from_controller(rtsp_conn_t *conn, uint32_t controller_stream,
 bool rtsp_relay_from_source(uint32_t source_stream, const uint8_t *body,
                             size_t body_len);
 
+// An unanswered Mac stream may switch to a local responder. A native
+// reply and this claim are mutually exclusive for the entire stream.
+bool rtsp_relay_claim_silent(rtsp_conn_t *conn, uint32_t stream);
+bool rtsp_relay_write_local(rtsp_conn_t *conn, uint32_t stream,
+                            const uint8_t *data, size_t len);
+
 // A controller's event connection was accepted (sock) or has closed (-1).
 // Serialised with the writes to it.
 void rtsp_relay_set_event_client(rtsp_conn_t *conn, int sock);

@@ -78,6 +78,7 @@ void rtsp_conn_free(rtsp_conn_t *conn) {
     conn->hap_session = NULL;
   }
 
+  free(conn->rc_local);
   free(conn);
 }
 

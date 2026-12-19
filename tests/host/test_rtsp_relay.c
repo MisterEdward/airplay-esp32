@@ -394,6 +394,31 @@ static void test_event_socket(void) {
          "write shuts the socket down\n");
 }
 
+static void test_silent_mac(void) {
+  rtsp_relay_reset();
+  controller_t a;
+  controller_init(&a, 0xA1);
+  uint8_t body[128];
+  size_t len = command_body(body, sizeof(body), 1);
+  assert(!rtsp_relay_claim_silent(&a.conn, 7));
+  rtsp_relay_from_controller(&a.conn, 7, body, len);
+  rtsp_relay_from_controller(&a.conn, 8, body, len);
+  assert(rtsp_relay_from_source(1, body, len));
+  assert(!rtsp_relay_claim_silent(&a.conn, 7));
+  assert(rtsp_relay_claim_silent(&a.conn, 8));
+  assert(!rtsp_relay_claim_silent(&a.conn, 8));
+  assert(rtsp_relay_from_source(2, body, len) && s_written_n == 1);
+  assert(!rtsp_relay_write_local(&a.conn, 7, body, len));
+  assert(rtsp_relay_write_local(&a.conn, 8, body, len));
+  assert(s_written_n == 2 && s_written[1].stream_id == 8);
+  assert(a.conn.rc_event_write_nonce == 2);
+  rtsp_relay_reset();
+  assert(!rtsp_relay_write_local(&a.conn, 8, body, len));
+  clear_calls();
+  controller_close(&a);
+  puts("PASS: native reply wins, late replies cannot mix with local state");
+}
+
 static void test_full_map(void) {
   rtsp_relay_reset();
   controller_t a;
@@ -436,6 +461,7 @@ int main(void) {
   test_sessions_and_routing();
   test_ignored_bodies();
   test_event_socket();
+  test_silent_mac();
   test_full_map();
   assert(!mock_locked);
   return 0;
