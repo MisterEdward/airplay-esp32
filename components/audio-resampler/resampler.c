@@ -814,7 +814,7 @@ ResampleResult resampleProcessInterleaved(Resample *cxt,
 #if defined(CONFIG_FABLE_HIFI) && !defined(ENABLE_EXTRAPOLATION)
     if (cxt->numChannels == 2 && cxt->numTaps == 28 &&
         cxt->numFilters == 160 && ratio == (double)160 / 147 &&
-        (cxt->flags & RESAMPLE_FIXED_RATIO) && (cxt->flags & INCLUDE_LOWPASS) &&
+        (cxt->flags & RESAMPLE_FIXED_RATIO) &&
         cxt->subsample == subsample_no_interpolate) {
       double phase = cxt->outputOffset * 160.0;
       if (phase >= (half_taps - 1) * 160 && phase <= cxt->numSamples * 160) {
@@ -869,8 +869,20 @@ ResampleResult resampleProcessInterleaved(Resample *cxt,
           break;
         }
       } else if (exact) {
-        int start = tick / 160 - half_taps + 1;
-        const artsample_t *coeff = cxt->filters[tick % 160];
+        int center = tick / 160;
+        int phase = tick % 160;
+        // Upsampling clears INCLUDE_LOWPASS. Match the reference's exact
+        // sample passthrough at the original rate's grid points.
+        if (!phase && !(cxt->flags & INCLUDE_LOWPASS)) {
+          *output++ = cxt->buffers[0][center];
+          *output++ = cxt->buffers[1][center];
+          tick += 147;
+          res.output_generated++;
+          numOutputFrames--;
+          continue;
+        }
+        int start = center - half_taps + 1;
+        const artsample_t *coeff = cxt->filters[phase];
         const artsample_t *left = cxt->buffers[0] + start;
         const artsample_t *right = cxt->buffers[1] + start;
         float l = 0.f, r = 0.f;
@@ -902,6 +914,10 @@ ResampleResult resampleProcessInterleaved(Resample *cxt,
     }
 
     if (exact) {
+#ifdef FABLE_TEST_PHASE
+      extern int phase_calls;
+      phase_calls++;
+#endif
       cxt->outputOffset = (double)tick / 160;
       return res;
     }

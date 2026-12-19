@@ -2,6 +2,10 @@
 #include "resampler.h"
 #include <assert.h>
 
+#ifdef FABLE_TEST_PHASE
+int phase_calls;
+#endif
+
 // Exercise many ring wraps and short output windows against the original
 // planar implementation. Compare the signal as a stream across calls.
 static void compare_planar(void) {
@@ -44,6 +48,9 @@ static void compare_planar(void) {
 
 int main(void) {
   compare_planar();
+#ifdef FABLE_TEST_PHASE
+  assert(phase_calls >= 2000);
+#endif
   for (int cycle = 0; cycle < 6; cycle++) {
     Resample *r = resampleFixedRatioInit(2, 28, 160, 44100, 48000, 0,
                                          SUBSAMPLE_INTERPOLATE |
