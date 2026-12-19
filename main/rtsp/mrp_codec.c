@@ -112,10 +112,15 @@ bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req) {
     if (!field(&body, &f))
       return false;
     if (req->type == MRP_SUBSCRIBE && !f.wire) {
-      if (f.number == 2)
+      // On an AirPlay relay the first flag subscribes to the player.
+      // An iPhone sends the full initial state for 100000, but none for
+      // 010000 despite the "nowPlayingUpdates" label in older schemas.
+      if (f.number == 1)
         req->now_playing = f.value != 0;
       if (f.number == 3)
         req->volume_updates = f.value != 0;
+      if (f.number == 5)
+        req->output_updates = f.value != 0;
     } else if (req->type == MRP_QUEUE && f.number == 11) {
       if (!copy_id(req->queue_id, &f))
         return false;

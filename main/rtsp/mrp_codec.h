@@ -27,7 +27,7 @@ typedef struct {
   uint32_t type, command;
   char id[65], output[65];
   float volume;
-  bool now_playing, volume_updates;
+  bool now_playing, volume_updates, output_updates;
   char queue_id[65];
   const uint8_t *request;
   size_t request_len;

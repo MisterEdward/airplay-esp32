@@ -54,11 +54,19 @@ int main(void) {
   const uint8_t *p = cmd;
   size_t left = sizeof(cmd);
   assert(mrp_next(&p, &left, &r) && r.command == 5 && !strcmp(r.id, "abc"));
-  const uint8_t sub[] = {9, 8, 16, 170, 1, 4, 16, 1, 24, 0};
-  p = sub;
-  left = sizeof(sub);
-  assert(mrp_next(&p, &left, &r) && !left && r.now_playing &&
-         !r.volume_updates);
+  // Verify the subscriptions independently, including AirPort's 101010.
+  uint8_t sub[] = {17, 8,  16, 170, 1, 12, 8, 0,  16,
+                   0,  24, 0,  32,  0, 40, 0, 48, 0};
+  for (unsigned flags = 0; flags < 64; ++flags) {
+    for (unsigned bit = 0; bit < 6; ++bit)
+      sub[7 + 2 * bit] = (flags >> bit) & 1;
+    p = sub;
+    left = sizeof(sub);
+    assert(mrp_next(&p, &left, &r) && !left && r.type == MRP_SUBSCRIBE);
+    assert(r.now_playing == !!(flags & 1));
+    assert(r.volume_updates == !!(flags & 4));
+    assert(r.output_updates == !!(flags & 16));
+  }
   const uint8_t request[] = {10, 8, 32, 170, 2, 5, 90, 3, 'q', 'i', 'd'};
   p = request;
   left = sizeof(request);
