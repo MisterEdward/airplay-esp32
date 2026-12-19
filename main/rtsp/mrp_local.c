@@ -8,7 +8,6 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
 #include "mdns_airplay.h"
 #include "mrp_codec.h"
 #include "plist.h"
@@ -36,7 +35,7 @@ typedef struct {
 // All state is private to one controller task. Keep snapshots in PSRAM
 // rather than on the 8 KiB RTSP stack.
 struct mrp_local {
-  uint32_t owner, revision, art_seq, test_peer;
+  uint32_t owner, revision, art_seq;
   char name[64], group[64], output[37], item[40], endpoint[37];
   char sender_group[64], art_id[37];
   bool waiting_for_cover;
@@ -45,37 +44,27 @@ struct mrp_local {
   local_stream_t streams[LOCAL_STREAMS];
 };
 
-// Do not persist the trial or carry it over to a replacement sender.
-// This opt-in selects a test route. HAP and native reply checks still apply.
-static portMUX_TYPE test_lock = portMUX_INITIALIZER_UNLOCKED;
-static uint32_t test_sid, test_ip;
-static int64_t test_end;
+// The native relay stays enabled independently of this Mac-only fallback.
+static bool enabled = true;
 
-bool mrp_local_test(uint32_t source_ip, uint32_t peer) {
-  rtsp_session_info_t session;
-  if (!source_ip || !rtsp_server_get_session_info(&session) ||
-      session.source_ip != source_ip || strncmp(session.source_model, "Mac", 3))
-    return false;
-  int64_t end = peer ? esp_timer_get_time() + 120000000LL : 0;
-  portENTER_CRITICAL(&test_lock);
-  test_sid = session.sid;
-  test_ip = peer;
-  test_end = end;
-  portEXIT_CRITICAL(&test_lock);
-  return true;
+void mrp_local_set_enabled(bool on) {
+  __atomic_store_n(&enabled, on, __ATOMIC_RELEASE);
 }
 
-static bool in_test(uint32_t sid, uint32_t peer) {
-  int64_t now = esp_timer_get_time();
-  portENTER_CRITICAL(&test_lock);
-  bool ok = test_sid == sid && test_ip == peer && now < test_end;
-  portEXIT_CRITICAL(&test_lock);
-  return ok;
+bool mrp_local_enabled(void) {
+  return __atomic_load_n(&enabled, __ATOMIC_ACQUIRE);
 }
 
-bool mrp_local_expired(rtsp_conn_t *conn) {
+bool mrp_local_should_close(rtsp_conn_t *conn) {
   struct mrp_local *l = conn->rc_local;
-  return l && l->test_peer && !in_test(l->owner, l->test_peer);
+  if (!l || mrp_local_enabled())
+    return false;
+  // Only reconnect controllers which already received a local reply.
+  // Never switch between responders in the middle of an MRP stream.
+  for (size_t i = 0; i < LOCAL_STREAMS; ++i)
+    if (l->streams[i].stream && !l->streams[i].deadline)
+      return true;
+  return false;
 }
 
 static void uuid(char out[37]) {
@@ -89,9 +78,8 @@ static void uuid(char out[37]) {
 
 static bool snapshot(struct mrp_local *l) {
   rtsp_session_info_t session;
-  if ((l->test_peer && !in_test(l->owner, l->test_peer)) ||
-      !rtsp_server_get_session_info(&session) || session.sid != l->owner ||
-      !mdns_airplay_relay_offered())
+  if (!mrp_local_enabled() || !rtsp_server_get_session_info(&session) ||
+      session.sid != l->owner || !mdns_airplay_relay_offered())
     return false;
   rtsp_metadata_t meta = {0};
   uint32_t seq = 0;
@@ -238,6 +226,12 @@ void mrp_local_forget_stream(rtsp_conn_t *conn, uint32_t stream) {
 
 void mrp_local_poll(rtsp_conn_t *conn) {
   struct mrp_local *l = conn->rc_local;
+  if (l && !mrp_local_enabled()) {
+    for (size_t i = 0; i < LOCAL_STREAMS; ++i)
+      if (l->streams[i].deadline)
+        l->streams[i] = (local_stream_t){0};
+    return;
+  }
   if (!l || conn->rc_event_client < 0 || !snapshot(l))
     return;
   int64_t now = esp_timer_get_time();
@@ -322,10 +316,7 @@ bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
   struct mrp_local *l = conn->rc_local;
   if (!l) {
     rtsp_session_info_t session;
-    // Other devices get only native replies outside an explicit test.
-    if (!rtsp_server_get_session_info(&session) || !conn->client_ip ||
-        (session.source_ip != conn->client_ip &&
-         !in_test(session.sid, conn->client_ip)) ||
+    if (!mrp_local_enabled() || !rtsp_server_get_session_info(&session) ||
         strncmp(session.source_model, "Mac", 3) != 0)
       return false;
     l = heap_caps_calloc(1, sizeof(*l), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -343,8 +334,6 @@ bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
     if (mdns_airplay_get_home_ident())
       strlcpy(l->group, mdns_airplay_pairing_id(), sizeof(l->group));
     l->owner = session.sid;
-    if (session.source_ip != conn->client_ip)
-      l->test_peer = conn->client_ip;
     uuid(l->endpoint);
     conn->rc_local = l;
   }
@@ -361,7 +350,8 @@ bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
     return false;
   mrp_request_t req;
   if (!slot) {
-    if (empty && mrp_next(&data, &left, &req) && req.type == MRP_DEVICE) {
+    if (mrp_local_enabled() && empty && mrp_next(&data, &left, &req) &&
+        req.type == MRP_DEVICE) {
       *empty = (local_stream_t){
           .stream = stream, .deadline = esp_timer_get_time() + HELLO_WAIT_US};
       strlcpy(empty->id, req.id, sizeof(empty->id));

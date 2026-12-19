@@ -125,7 +125,6 @@ bool rtsp_server_get_session_info(rtsp_session_info_t *out) {
   bool ok = c->claimed && conn && !c->is_old && c->socket >= 0;
   if (ok) {
     out->sid = conn->sid;
-    out->source_ip = conn->client_ip;
     strlcpy(out->source_id, conn->source_id, sizeof(out->source_id));
     strlcpy(out->source_name, conn->source_name, sizeof(out->source_name));
     strlcpy(out->source_model, conn->source_model, sizeof(out->source_model));

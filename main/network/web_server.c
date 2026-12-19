@@ -1438,38 +1438,6 @@ static esp_err_t stall_handler(httpd_req_t *req) {
   return httpd_resp_sendstr(req, body);
 }
 
-// A short, explicit interoperability test, requested by the playing Mac.
-// A custom header keeps a browser form from turning this on incidentally.
-static esp_err_t mrp_test_handler(httpd_req_t *req) {
-  char target[16];
-  struct in_addr peer = {0};
-  if (httpd_req_get_hdr_value_str(req, "X-Fable-Controller", target,
-                                  sizeof(target)) != ESP_OK ||
-      (strcmp(target, "off") && inet_pton(AF_INET, target, &peer) != 1))
-    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "IPv4 or off");
-  // httpd listens on IPv6 when built with dual stack. RTSP listens on
-  // IPv4. Compare the same network-order address on both sockets.
-  struct sockaddr_storage host = {0};
-  socklen_t len = sizeof(host);
-  uint32_t source = 0;
-  if (!getpeername(httpd_req_to_sockfd(req), (struct sockaddr *)&host, &len)) {
-    if (host.ss_family == AF_INET && len >= sizeof(struct sockaddr_in))
-      source = ((struct sockaddr_in *)&host)->sin_addr.s_addr;
-#if CONFIG_LWIP_IPV6
-    if (host.ss_family == AF_INET6 && len >= sizeof(struct sockaddr_in6)) {
-      const struct in6_addr *ip = &((struct sockaddr_in6 *)&host)->sin6_addr;
-      if (IN6_IS_ADDR_V4MAPPED(ip))
-        memcpy(&source, ip->s6_addr + 12, sizeof(source));
-    }
-#endif
-  }
-  if (!source || !mrp_local_test(source, peer.s_addr))
-    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No matching Mac");
-  httpd_resp_set_type(req, "application/json");
-  return httpd_resp_sendstr(req, peer.s_addr ? "{\"seconds\":120}"
-                                           : "{\"seconds\":0}");
-}
-
 /* GET /api/debug/seek_mode. kb applies to the next SETUP, seq at the next
  * immediate flush, fade while the envelope is closed and history from the
  * next buffered read. Cut applies on the next render iteration.
@@ -1483,8 +1451,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
   }
   if (parsed == ESP_OK) {
     const char *names[] = {"guard", "seq",      "fade",  "history", "cut",
-                           "ramp",  "holdover", "blend", "fast"};
-    int switches[] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};
+                           "ramp",  "holdover", "blend", "fast",    "mrp"};
+    int switches[] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
       esp_err_t found =
           httpd_query_key_value(query, names[i], value, sizeof(value));
@@ -1492,9 +1460,10 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
         continue;
       }
       if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                   "guard, seq, fade, history, cut, ramp, "
-                                   "holdover, blend and fast must be 0 or 1");
+        return httpd_resp_send_err(
+            req, HTTPD_400_BAD_REQUEST,
+            "guard, seq, fade, history, cut, ramp, "
+            "holdover, blend, fast and mrp must be 0 or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1583,14 +1552,16 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
                                    "probe profile not published");
       }
     }
+    if (switches[9] >= 0)
+      mrp_local_set_enabled(switches[9]);
   }
-  char body[320];
+  char body[352];
   snprintf(body, sizeof(body),
            "{\"verify\":%s,\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,"
            "\"fade\":%s,"
            "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,\"blend\":%s,"
            "\"fast\":%s,\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s,"
-           "\"home\":%d,\"raop\":%s}",
+           "\"home\":%d,\"mrp\":%s,\"raop\":%s}",
            mdns_fast_verify() ? "true" : "false",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
@@ -1606,6 +1577,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            (unsigned)audio_engine_v2_get_preroll_ms(),
            rtsp_mdc_get_verbose() ? "true" : "false",
            mdns_airplay_get_home_ident(),
+           mrp_local_enabled() ? "true" : "false",
            mdns_airplay_get_raop_classic() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -2353,11 +2325,6 @@ esp_err_t web_server_start(uint16_t port) {
                                .method = HTTP_GET,
                                .handler = seek_mode_handler};
   httpd_register_uri_handler(s_server, &seek_mode_uri);
-
-  httpd_uri_t mrp_test_uri = {.uri = "/api/debug/mrp_test",
-                              .method = HTTP_POST,
-                              .handler = mrp_test_handler};
-  httpd_register_uri_handler(s_server, &mrp_test_uri);
 
   httpd_uri_t debug_srp_uri = {.uri = "/api/debug/srp",
                                .method = HTTP_GET,

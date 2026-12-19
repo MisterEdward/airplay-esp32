@@ -174,3 +174,12 @@ $CC $FLAGS -I main/rtsp tests/host/test_mrp_codec.c main/rtsp/mrp_codec.c \
   -o "$out/test_mrp_codec"
 "$out/test_mrp_codec" >"$out/frames.bin"
 echo "PASS: local MRP frames, truncation, commands and large artwork"
+
+# Compile the production fallback against a simulated controller and sender.
+cp main/rtsp/mrp_local.c "$out/mrp/"
+for header in mrp_local device_status esp_timer mdns_airplay plist rtsp_relay rtsp_remote rtsp_server settings; do
+  touch "$out/mrp/$header.h"
+done
+$CC $FLAGS -I "$out/mrp" -I main/rtsp tests/host/test_mrp_local.c \
+  main/rtsp/mrp_codec.c -o "$out/test_mrp_local"
+"$out/test_mrp_local"

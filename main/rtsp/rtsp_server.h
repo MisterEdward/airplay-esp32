@@ -38,7 +38,6 @@ void rtsp_server_request_resume(void);
 /** Snapshot of the active AirPlay session for the status API. */
 typedef struct {
   uint32_t sid;
-  uint32_t source_ip; // network byte order, for the local controller test
   char source_id[40];
   char source_name[48];
   char source_model[32];

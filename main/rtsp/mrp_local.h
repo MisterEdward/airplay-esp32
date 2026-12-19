@@ -8,7 +8,8 @@
 bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
                       size_t len);
 void mrp_local_poll(rtsp_conn_t *conn);
-// Volatile, expires after two minutes or a sender change. Network byte order.
-bool mrp_local_test(uint32_t source_ip, uint32_t peer);
-bool mrp_local_expired(rtsp_conn_t *conn);
+// Volatile Mac fallback switch. Never affects the native sender relay.
+void mrp_local_set_enabled(bool on);
+bool mrp_local_enabled(void);
+bool mrp_local_should_close(rtsp_conn_t *conn);
 void mrp_local_forget_stream(rtsp_conn_t *conn, uint32_t stream);

@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Run the firmware controller task with a fake clock, sender and event channel.
+#include "mrp_codec.h"
+#include <assert.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+typedef struct {
+  uint32_t sid;
+  const char *source_model;
+  float volume_db;
+  bool stream_paused;
+} rtsp_session_info_t;
+typedef struct {
+  char title[16], artist[16], album[16];
+  bool has_artwork;
+  int duration_secs, position_secs;
+} rtsp_metadata_t;
+typedef struct {
+  uint32_t rc_stream_cnt, sid;
+  bool encrypted_mode, remote_control_only;
+  int rc_event_client;
+  struct mrp_local *rc_local;
+} rtsp_conn_t;
+static rtsp_session_info_t test_session = {1, "MacBookPro17,1", -18, false};
+static unsigned events, frames, commands;
+static int64_t fake_now;
+static bool native;
+#define esp_fill_random(a, n) memset(a, 42, n)
+#define esp_timer_get_time()  fake_now
+static rtsp_metadata_t metadata = {.title = "Song", .has_artwork = true};
+static uint32_t seq = 1;
+#define device_status_metadata(m, s) ((*(m) = metadata), (*(s) = seq))
+#define strlcpy(d, s, n)             snprintf(d, n, "%s", s)
+#define mdns_airplay_model()         "Fable1,1"
+#define mdns_airplay_relay_offered() true
+#define device_status_copy_artwork_seq(a, b, c, d) ((void)(c))
+#define rtsp_server_get_session_info(p)            ((*(p) = test_session), true)
+#define rtsp_remote_send_command(c)                (++commands, true)
+#define rtsp_server_set_controller_volume(a, b)    true
+#define rtsp_relay_claim_silent(c, s)              (!native)
+#define mdns_airplay_relay_ids(g, o)               true
+#define mdns_airplay_get_home_ident()              1
+#define mdns_airplay_pairing_id()                  "group"
+#define settings_get_device_name(n, c)             0
+#define ESP_OK                                     0
+#define heap_caps_calloc(a, b, c)                  calloc(a, b)
+#define heap_caps_malloc(a, b)                     malloc(a)
+#define ESP_LOGD(tag, ...)                         ((void)(tag))
+#define bplist_find_nested_data_ref(b, n, x, y, p, q) \
+  ((*(p) = b), (*(q) = n), true)
+static bool rtsp_relay_write_local(rtsp_conn_t *c, uint32_t s, const uint8_t *p,
+                                   size_t n) {
+  (void)c;
+  (void)s;
+  ++events;
+  mrp_request_t msg;
+  while (n) {
+    assert(mrp_next(&p, &n, &msg));
+    ++frames;
+  }
+  return true;
+}
+#include "mrp_local.c"
+
+int main(void) {
+  rtsp_conn_t c = {
+      .rc_stream_cnt = 1, .encrypted_mode = true, .remote_control_only = true};
+  const uint8_t hello[] = {8, 8, 15, 162, 1, 3, 18, 1, 65};
+  const uint8_t sub[] = {17, 8,  16, 170, 1, 12, 8, 1,  16,
+                         0,  24, 1,  32,  0, 40, 1, 48, 0};
+  const uint8_t cmd[] = {6, 8, 1, 50, 2, 8, 5};
+#define handle(m) mrp_local_handle(&c, 1, m, sizeof(m))
+  assert(mrp_local_enabled());
+  test_session.source_model = "iPhone13,1";
+  assert(!handle(hello) && !c.rc_local);
+  test_session.source_model = "MacBookPro17,1";
+  c.encrypted_mode = false;
+  assert(!handle(hello) && !c.rc_local);
+  c.encrypted_mode = true;
+  mrp_local_set_enabled(false);
+  assert(!handle(hello) && !c.rc_local);
+  mrp_local_set_enabled(true);
+  assert(!handle(hello) && c.rc_local);
+  fake_now = 499999;
+  mrp_local_poll(&c);
+  assert(!events);
+  fake_now++;
+  mrp_local_poll(&c);
+  assert(events == 1 && frames == 1);
+  assert(handle(sub) && events == 2 && frames == 9);
+  mrp_local_poll(&c);
+  assert(events == 2);
+  test_session.volume_db = -20;
+  mrp_local_poll(&c);
+  assert(events == 3 && frames == 10);
+  assert(handle(cmd) && commands == 1);
+  assert(c.rc_local->state.has_art);
+  strcpy(metadata.title, "Next");
+  mrp_local_poll(&c);
+  assert(!c.rc_local->state.has_art);
+  seq++;
+  mrp_local_poll(&c);
+  assert(c.rc_local->state.has_art);
+  mrp_local_set_enabled(false);
+  assert(mrp_local_should_close(&c));
+  assert(handle(cmd) && commands == 1);
+  mrp_local_forget_stream(&c, 1);
+  assert(!mrp_local_should_close(&c));
+  mrp_local_set_enabled(true);
+  native = true;
+  assert(!handle(hello));
+  fake_now += 700000;
+  mrp_local_poll(&c);
+  assert(!handle(sub));
+  mrp_local_set_enabled(false);
+  assert(!mrp_local_should_close(&c));
+  native = false;
+  mrp_local_set_enabled(true);
+  assert(!handle(hello));
+  fake_now += 700000;
+  mrp_local_poll(&c);
+  test_session.sid++;
+  assert(handle(cmd) && commands == 1);
+  free(c.rc_local);
+  puts("PASS: Mac-only fallback, native precedence, cover changes, disable, "
+       "teardown and handover");
+}

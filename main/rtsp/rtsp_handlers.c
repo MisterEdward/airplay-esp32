@@ -271,7 +271,7 @@ static void rc_fd_add(int fd, fd_set *set, int *max_fd) {
 
 bool rtsp_remote_control_wait(int rtsp_socket, rtsp_conn_t *conn,
                               int timeout_ms) {
-  if (mrp_local_expired(conn)) {
+  if (mrp_local_should_close(conn)) {
     // Drop this controller so a subsequent connection starts natively.
     shutdown(rtsp_socket, SHUT_RDWR);
     return true;

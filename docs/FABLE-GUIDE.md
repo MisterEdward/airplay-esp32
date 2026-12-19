@@ -390,6 +390,18 @@ accepts `kb` for the next SETUP and the following volatile switches.
   for sender SETUP, `isRemoteControlOnly=true`, a session opening and both
   stream directions while testing Home and Control Center. Verify artwork
   separately on each device. The web card uses a different path.
+- `mrp=1` (default) enables the Mac fallback in addition to the native
+  relay. When a Mac offers relay but leaves the initial MediaRemote
+  greeting unanswered for 500 ms, Fable serves the current track from
+  its web card and forwards playback commands to the Mac. Volume changes
+  use the speaker's per-sender level. This covers one track and does not
+  provide seeking or access to the full Music queue. A native reply
+  takes priority before the fallback starts. Other senders always use
+  the native relay.
+  Open `http://192.168.68.104/api/debug/seek_mode?mrp=0` to turn off
+  local replies for this boot. Active local controllers disconnect,
+  audio keeps playing. Use `mrp=1` to enable it for new controller
+  streams. No Home changes or new pairing are needed for this switch.
 - `mdclog=1` dumps every SETUP plist and MDC message.  Off by default: it
   fills the journal within a few sessions.
 - `seq=1` (default) uses the **latest** immediate `flushUntilSeq`, modulo
