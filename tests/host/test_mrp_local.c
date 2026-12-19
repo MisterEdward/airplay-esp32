@@ -14,7 +14,7 @@ typedef struct {
 typedef struct {
   char title[16], artist[16], album[16];
   bool has_artwork;
-  int duration_secs, position_secs;
+  uint32_t duration_secs, position_secs;
 } rtsp_metadata_t;
 typedef struct {
   uint32_t rc_stream_cnt, sid;
@@ -29,8 +29,8 @@ static bool native;
 #define esp_fill_random(a, n) memset(a, 42, n)
 #define esp_timer_get_time()  fake_now
 static rtsp_metadata_t metadata = {.title = "Song", .has_artwork = true};
-static uint32_t seq = 1;
-#define device_status_metadata(m, s) ((*(m) = metadata), (*(s) = seq))
+static uint32_t fake_art_seq = 1;
+#define device_status_metadata(m, s) ((*(m) = metadata), (*(s) = fake_art_seq))
 #define strlcpy(d, s, n)             snprintf(d, n, "%s", s)
 #define mdns_airplay_model()         "Fable1,1"
 #define mdns_airplay_relay_offered() true
@@ -99,7 +99,7 @@ int main(void) {
   strcpy(metadata.title, "Next");
   mrp_local_poll(&c);
   assert(!c.rc_local->state.has_art);
-  seq++;
+  fake_art_seq++;
   mrp_local_poll(&c);
   assert(c.rc_local->state.has_art);
   mrp_local_set_enabled(false);
