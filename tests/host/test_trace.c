@@ -154,6 +154,58 @@ static void test_start_stall(void) {
   assert(entry.duration_ms == 4000);
 }
 
+static void test_clock_watchdog(void) {
+  audio_dropout_t entry;
+  bool active;
+  audio_trace_setup(87, fake_now_us, true);
+  audio_trace_epoch(1);
+  e.scheduler.epoch = 1;
+  e.scheduler.wait_reason = AUDIO_SCHED_WAIT_NONE;
+  e.playing = true;
+  uint32_t id = trace.gap.count + 1;
+  assert(!audio_trace_clock_wait(88, 0, true, 0));
+  assert(!audio_trace_clock_wait(0, 2, true, 0));
+  assert(!trace.waiting_us);
+  audio_trace_packet();
+  assert(!audio_trace_clock_wait(87, 0, true, 0));
+  fake_now_us += AUDIO_START_STALL_US - 1;
+  assert(!audio_trace_clock_wait(87, 0, true, 0));
+  assert(!audio_trace_dropout(id, &entry, &active));
+  fake_now_us++;
+  assert(audio_trace_clock_wait(87, 0, true, 21));
+  assert(audio_trace_dropout(id, &entry, &active) && active);
+  assert(entry.sid == 87 && entry.epoch == 1 && entry.tcp && entry.blocks == 21);
+  assert(entry.packet_ms == 3000 && entry.decode_ms == -1 && entry.ptp_ms == 100);
+  assert(!strcmp(entry.cause, "ptp_wait") && entry.attempts == 1);
+  audio_trace_packet();
+  for (int i = 0; i < 3; i++) {
+    fake_now_us += 9999999;
+    assert(!audio_trace_clock_wait(0, 1, true, 31));
+    fake_now_us++;
+    assert(audio_trace_clock_wait(0, 1, true, 31) == (i < 2));
+  }
+  audio_trace_clock_ready();
+  memset(pcm, 0, sizeof(pcm));
+  render(true, 0); // silent recording is media
+  assert(audio_trace_dropout(id, &entry, &active) && !active);
+  assert(entry.resumed && entry.attempts == 3 && entry.ptp_retry);
+  assert(entry.duration_ms == 33000 && entry.packet_ms == 3000);
+  assert(!audio_trace_clock_wait(0, 1, true, 4));
+  assert(audio_trace_dropout(++id, &entry, &active) && active);
+  fake_now_us += 45000;
+  audio_trace_pause();
+  assert(audio_trace_dropout(id, &entry, &active) && !active);
+  assert(!entry.resumed && entry.duration_ms == 45 && !entry.attempts);
+  audio_trace_setup(88, fake_now_us, false);
+  assert(!audio_trace_clock_wait(0, 1, false, 1));
+  fake_now_us += AUDIO_START_STALL_US;
+  assert(audio_trace_clock_wait(0, 1, false, 1));
+  audio_trace_epoch(2);
+  assert(audio_trace_dropout(id + 1, &entry, &active) && !active);
+  assert(!entry.tcp && !entry.resumed && !entry.ptp_retry && entry.attempts == 1);
+  assert(!strcmp(entry.cause, "ntp_wait"));
+}
+
 int main(void) {
   audio_dropout_t entry;
   bool ongoing;
@@ -246,5 +298,6 @@ int main(void) {
   assert(ongoing && entry.duration_ms == 0);
   test_start_stall();
   test_track_phase();
+  test_clock_watchdog();
   puts("Engine v2 event tests passed");
 }

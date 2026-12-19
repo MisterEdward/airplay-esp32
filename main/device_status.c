@@ -230,6 +230,10 @@ cJSON *device_status_build_json(void) {
   cJSON_AddStringToObject(timing, "dropout_cause",
                           trace.cause ? trace.cause : "");
   cJSON_AddNumberToObject(timing, "trace_lost", trace.lost);
+  cJSON_AddNumberToObject(timing, "recovery_requests", trace.recovery_requests);
+  cJSON_AddNumberToObject(timing, "resumed", trace.resumed);
+  cJSON_AddNumberToObject(timing, "startup_ms", trace.startup_ms);
+  cJSON_AddNumberToObject(timing, "seek_ms", trace.seek_ms);
   const audio_history_stats_t *h = &diag.history;
   cJSON *history = cJSON_AddObjectToObject(timing, "history");
   if (history) {

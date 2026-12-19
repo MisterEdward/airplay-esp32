@@ -73,7 +73,9 @@ apap_action_t mdc_apap_command(mdc_apap_t *s, uint32_t cmd, const uint8_t *p,
   uint64_t ns;
   if (local) {
     const uint64_t lead_ns = (uint64_t)s_local_lead_ms * 1000000ULL;
-    if (!now || !clock_id || now > INT64_MAX - lead_ns)
+    if (!now || !clock_id)
+      return APAP_NEED_CLOCK;
+    if (now > INT64_MAX - lead_ns)
       return APAP_INVALID;
     ns = now + lead_ns;
   } else {

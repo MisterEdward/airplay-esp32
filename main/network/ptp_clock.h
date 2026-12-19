@@ -20,6 +20,9 @@ esp_err_t ptp_clock_init(void);
  */
 void ptp_clock_stop(void);
 
+// Nonblocking request. Only the PTP task touches multicast sockets.
+void ptp_clock_request_rejoin(void);
+
 /**
  * Clear PTP clock synchronization state.
  * Resets offset and lock status without stopping the clock.

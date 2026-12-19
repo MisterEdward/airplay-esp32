@@ -1019,6 +1019,25 @@ static size_t read_pcm(int16_t *buffer, size_t samples, int16_t *old) {
     // the floor at every render, and with offset 0 it recycled the audio
     // around the anchor (18 Dec: a group started while playing lost its
     // lock 100 ms after the anchor and stalled 4.5 s).
+    // Distinguish a missing clock from an intentionally quiet sender.
+    // Never use sample amplitude, an idle connection or mere WAIT_ANCHOR
+    // as proof of play intent. A holdover is already valid playout.
+    const bool waiting =
+        !locked && !bridged && e->playing &&
+        e->scheduler.state != AUDIO_SCHED_PAUSED &&
+        (receiver.engine_v2_anchor_pending || e->clock_map.valid);
+    if (waiting && audio_trace_clock_wait(
+                       0, epoch, receiver.engine_v2_anchor_uses_ptp,
+                       __atomic_load_n(&e->timeline.count, __ATOMIC_RELAXED))) {
+      if (receiver.engine_v2_anchor_uses_ptp)
+        ptp_clock_request_rejoin();
+      else
+        ntp_clock_request_probe();
+      // The old cursor is seconds behind. Re-enter timed preroll on
+      // relock, retaining the buffered media and the original anchor.
+      if (e->scheduler.state == AUDIO_SCHED_PLAYING && !h->played)
+        audio_scheduler_request_reacquire(&e->scheduler);
+    }
     if (bridged && !projected)
       h->control = control;
     if (!locked && !bridged && receiver.engine_v2_anchor_uses_ptp &&
@@ -1028,9 +1047,7 @@ static size_t read_pcm(int16_t *buffer, size_t samples, int16_t *old) {
         h->muted += samples;
       }
       memset(buffer, 0, samples * (size_t)e->format.channels * sizeof(int16_t));
-      audio_trace_render(e, epoch, local_ns, network_ns,
-                         receiver.engine_v2_anchor_uses_ptp, locked,
-                         receiver.seek_backlog_dropped, buffer, samples, 0);
+      // This block is a clock hold, not media. Clock wait is traced above.
       return samples;
     }
     bool blend = false;

@@ -10,6 +10,8 @@ typedef struct {
   int64_t dropout_ms;
   const char *cause;
   uint32_t lost;
+  uint32_t recovery_requests, resumed;
+  int startup_ms, seek_ms;
 } audio_trace_status_t;
 
 #define AUDIO_DROPOUT_CAPACITY 320
@@ -17,7 +19,19 @@ typedef struct {
   int64_t start_ms; // Monotonic time since boot, independent of the PTP master.
   uint32_t duration_ms;
   const char *cause;
+  uint32_t sid, epoch;
+  int16_t packet_ms, decode_ms, ptp_ms;
+  uint16_t blocks;
+  bool tcp, resumed;
+  uint8_t attempts;
+  bool ptp_retry;
 } audio_dropout_t;
+
+// Called on verified play intent only. Returns true when the clock owner
+// should retry. No allocations, socket calls or clock changes here.
+bool audio_trace_clock_wait(uint32_t sid, uint32_t epoch, bool ptp,
+                            size_t blocks);
+void audio_trace_clock_ready(void);
 
 // IDs start at 1 on each boot. False if the entry has been overwritten.
 bool audio_trace_dropout(uint32_t id, audio_dropout_t *out, bool *ongoing);

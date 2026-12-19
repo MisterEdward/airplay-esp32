@@ -7,6 +7,7 @@
 #include "rtsp_mdc.h"
 #include "esp_http_server.h"
 #include "esp_system.h"
+#include "esp_random.h"
 #include "cJSON.h"
 #include <stdio.h>
 #include <string.h>
@@ -1184,18 +1185,24 @@ static esp_err_t dropouts_handler(httpd_req_t *req) {
   audio_trace_status(&s);
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   httpd_resp_set_type(req, "application/json");
+  // The HTTP task serializes handlers. A volatile boot token lets the UI
+  // distinguish reused event IDs without writing to flash.
+  static uint32_t boot;
+  if (!boot)
+    boot = esp_random() | 1U;
   char buf[1024];
-  size_t used = snprintf(buf, sizeof(buf),
-                         "{\"uptime_ms\":%lld,\"total\":%u,\"capacity\":%u,"
-                         "\"events\":[",
-                         (long long)(esp_timer_get_time() / 1000),
-                         (unsigned)s.dropouts, AUDIO_DROPOUT_CAPACITY);
+  size_t used =
+      snprintf(buf, sizeof(buf),
+               "{\"boot\":%u,\"uptime_ms\":%lld,\"total\":%u,"
+               "\"capacity\":%u,\"events\":[",
+               (unsigned)boot, (long long)(esp_timer_get_time() / 1000),
+               (unsigned)s.dropouts, AUDIO_DROPOUT_CAPACITY);
   for (uint32_t id = s.dropouts; id; --id) {
     audio_dropout_t entry;
     bool ongoing;
     if (!audio_trace_dropout(id, &entry, &ongoing))
       break;
-    if (sizeof(buf) - used < 192) {
+    if (sizeof(buf) - used < 416) {
       if (httpd_resp_send_chunk(req, buf, used) != ESP_OK)
         return ESP_FAIL;
       used = 0;
@@ -1203,10 +1210,20 @@ static esp_err_t dropouts_handler(httpd_req_t *req) {
     // cause is a fixed token from audio_gap_cause().
     int n = snprintf(buf + used, sizeof(buf) - used,
                      "%s{\"id\":%u,\"start_ms\":%lld,\"duration_ms\":%u,"
-                     "\"cause\":\"%s\",\"ongoing\":%s}",
+                     "\"cause\":\"%s\",\"ongoing\":%s,\"resumed\":%s,"
+                     "\"sid\":%u,\"epoch\":%u,\"transport\":\"%s\","
+                     "\"blocks\":%u,\"packet_ms\":%d,\"decode_ms\":%d,"
+                     "\"ptp_ms\":%d,\"attempts\":%u,\"retry\":\"%s\"}",
                      id == s.dropouts ? "" : ",", (unsigned)id,
                      (long long)entry.start_ms, (unsigned)entry.duration_ms,
-                     entry.cause, ongoing ? "true" : "false");
+                     entry.cause, ongoing ? "true" : "false",
+                     entry.resumed ? "true" : "false", (unsigned)entry.sid,
+                     (unsigned)entry.epoch, entry.tcp ? "TCP" : "UDP",
+                     (unsigned)entry.blocks, entry.packet_ms, entry.decode_ms,
+                     entry.ptp_ms, (unsigned)entry.attempts,
+                     !entry.attempts   ? ""
+                     : entry.ptp_retry ? "ptp"
+                                       : "ntp");
     if (n < 0 || (size_t)n >= sizeof(buf) - used)
       return ESP_FAIL;
     used += n;

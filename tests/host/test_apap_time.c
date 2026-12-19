@@ -42,7 +42,7 @@ int main(void) {
   assert(mdc_apap_command(&state, anch, NULL, 0, 0, 0, &sample) ==
          APAP_INVALID);
   assert(mdc_apap_command(&state, strt, buf, len, 0, 0, &sample) ==
-         APAP_INVALID);
+         APAP_NEED_CLOCK);
   assert(mdc_apap_command(&state, srat, buf, len, 5, 7000000000ULL, &sample) ==
          APAP_INVALID);
   assert(!state.running);

@@ -35,6 +35,9 @@ static struct {
   int64_t connect, setup, ready, data, anchor, flush, first;
   int64_t packet, decode;
   audio_gap_t gap;
+  int64_t waiting_us, last_retry_us;
+  uint32_t retry_count, resumed;
+  int startup_ms, seek_ms;
   event_t seek;
 } trace;
 
@@ -71,6 +74,74 @@ static void sample_ages(event_t *e, bool ptp) {
                                stats.last_jump_age_ms < 1000);
 }
 
+// Freeze the evidence at detection. End-of-gap samples usually describe
+// healthy playback and cannot explain the preceding interruption.
+static int16_t age(int n) {
+  return n < 0 ? -1 : n > INT16_MAX ? INT16_MAX : n;
+}
+
+static audio_dropout_t *current(void) {
+  return &history[(trace.gap.count - 1) % AUDIO_DROPOUT_CAPACITY];
+}
+
+static void remember(const event_t *e) {
+  *current() = (audio_dropout_t){.start_ms = trace.gap.since_us / 1000,
+                                 .sid = trace.sid,
+                                 .epoch = trace.epoch,
+                                 .tcp = trace.tcp,
+                                 .cause = e->cause,
+                                 .blocks = e->blocks,
+                                 .packet_ms = age(e->packet),
+                                 .decode_ms = age(e->decode),
+                                 .ptp_ms = age(e->ptp)};
+}
+
+bool audio_trace_clock_wait(uint32_t sid, uint32_t epoch, bool ptp,
+                            size_t blocks) {
+  const int64_t now = esp_timer_get_time();
+  bool retry = false;
+  portENTER_CRITICAL(&mux);
+  if ((sid && sid != trace.sid) || (epoch && epoch != trace.epoch)) {
+    portEXIT_CRITICAL(&mux);
+    return false;
+  }
+  if (!trace.waiting_us)
+    trace.waiting_us = now;
+  audio_gap_t *g = &trace.gap;
+  // A held clock emits zeroes even if the last scheduler state was PLAYING.
+  // Never count those zeroes as successful output.
+  if (!g->cause &&
+      (trace.scheduled || now - trace.waiting_us >= AUDIO_START_STALL_US)) {
+    const char *why = ptp ? "ptp_wait" : "ntp_wait";
+    audio_gap_begin(g, trace.waiting_us, why);
+    event_t e = {.sid = trace.sid,
+                 .epoch = trace.epoch,
+                 .cause = why,
+                 .at = journal_ms(trace.waiting_us),
+                 .blocks = blocks};
+    sample_ages(&e, ptp);
+    remember(&e);
+    emit(e, DRY);
+  }
+  if (g->cause && now - trace.waiting_us >= AUDIO_START_STALL_US &&
+      (!trace.last_retry_us || now - trace.last_retry_us >= 10000000LL) &&
+      current()->attempts < 3) {
+    trace.last_retry_us = now;
+    trace.retry_count++;
+    current()->attempts++;
+    current()->ptp_retry = ptp;
+    retry = true;
+  }
+  portEXIT_CRITICAL(&mux);
+  return retry;
+}
+
+void audio_trace_clock_ready(void) {
+  portENTER_CRITICAL(&mux);
+  trace.waiting_us = 0;
+  portEXIT_CRITICAL(&mux);
+}
+
 // A START STALL can precede the first acquired block. Count it once,
 // including the full wait from the watchdog's first anchor. The normal
 // gap path closes it on media, pause, teardown or an epoch transition.
@@ -93,6 +164,7 @@ void audio_trace_start_stall(const audio_engine_v2_t *engine, int64_t now_us,
                  .at = journal_ms(start),
                  .cause = g->cause};
     sample_ages(&e, false);
+    remember(&e);
     emit(e, DRY);
   }
   portEXIT_CRITICAL(&mux);
@@ -113,13 +185,13 @@ static void gap(event_t *e, int64_t us, bool playing, bool media, bool ptp) {
   if (edge != GAP_NONE) {
     e->ms = us > g->since_us ? ms(us, g->since_us) : 0;
     e->at = journal_ms(us);
-    // Keep completed intervals even if the broadcaster's event queue fills.
-    // The open interval already lives in trace.gap.
-    if (edge == GAP_END) {
-      history[(g->count - 1) % AUDIO_DROPOUT_CAPACITY] =
-          (audio_dropout_t){.start_ms = g->since_us / 1000,
-                            .duration_ms = (uint32_t)e->ms,
-                            .cause = e->cause};
+    if (edge == GAP_START) {
+      remember(e);
+    } else {
+      current()->duration_ms = (uint32_t)e->ms;
+      current()->resumed = playing && media;
+      if (current()->resumed)
+        trace.resumed++;
     }
     emit(*e, edge == GAP_START ? DRY : WET);
   }
@@ -133,14 +205,10 @@ bool audio_trace_dropout(uint32_t id, audio_dropout_t *out, bool *ongoing) {
     return false;
   }
   *ongoing = id == g->count && g->cause;
+  *out = history[(id - 1) % AUDIO_DROPOUT_CAPACITY];
   if (*ongoing) {
     int64_t now = esp_timer_get_time();
-    *out = (audio_dropout_t){
-        .start_ms = g->since_us / 1000,
-        .duration_ms = now > g->since_us ? (uint32_t)ms(now, g->since_us) : 0,
-        .cause = g->cause};
-  } else {
-    *out = history[(id - 1) % AUDIO_DROPOUT_CAPACITY];
+    out->duration_ms = now > g->since_us ? (uint32_t)ms(now, g->since_us) : 0;
   }
   portEXIT_CRITICAL(&mux);
   return true;
@@ -149,6 +217,7 @@ bool audio_trace_dropout(uint32_t id, audio_dropout_t *out, bool *ongoing) {
 static void stop(void) {
   event_t e = {.sid = trace.sid, .epoch = trace.epoch};
   gap(&e, esp_timer_get_time(), false, false, false);
+  trace.waiting_us = trace.last_retry_us = 0;
   trace.scheduled = false;
   trace.boundary_valid = trace.phase_blocked = false;
   trace.flush = trace.first = 0;
@@ -159,6 +228,7 @@ void audio_trace_setup(uint32_t sid, int64_t connected_us, bool tcp) {
   stop();
   if (trace.sid != sid || trace.connect != connected_us)
     trace.started = false;
+  trace.startup_ms = trace.seek_ms = 0;
   trace.sid = sid;
   trace.tcp = tcp;
   trace.connect = connected_us;
@@ -265,7 +335,11 @@ void audio_trace_status(audio_trace_status_t *out) {
                                 .dropout_ms =
                                     audio_gap_total(&trace.gap, now) / 1000,
                                 .cause = trace.gap.cause,
-                                .lost = lost};
+                                .lost = lost,
+                                .startup_ms = trace.startup_ms,
+                                .seek_ms = trace.seek_ms,
+                                .resumed = trace.resumed,
+                                .recovery_requests = trace.retry_count};
   portEXIT_CRITICAL(&mux);
 }
 
@@ -283,6 +357,8 @@ void audio_trace_render(const audio_engine_v2_t *engine, uint32_t epoch,
     portEXIT_CRITICAL(&mux);
     return;
   }
+  if ((locked && engine->clock_map.valid) || (scheduled && !concealed))
+    trace.waiting_us = 0;
   bool acquire = scheduled && !trace.scheduled;
   trace.scheduled = scheduled;
   bool track_gap = false;
@@ -318,6 +394,7 @@ void audio_trace_render(const audio_engine_v2_t *engine, uint32_t epoch,
       if (!trace.started && trace.connect) {
         trace.started = true;
         e.ms = ms(us, trace.connect);
+        trace.startup_ms = e.ms;
         e.setup = ms(trace.setup, trace.connect);
         e.ready = ms(trace.ready, trace.connect);
         e.data = ms(trace.data, trace.connect);
@@ -352,6 +429,7 @@ void audio_trace_render(const audio_engine_v2_t *engine, uint32_t epoch,
     if (i < frames * channels) {
       int64_t sound = us + (i / channels) * 1000000LL / rate;
       trace.seek.ms = ms(sound, trace.flush);
+      trace.seek_ms = trace.seek.ms;
       trace.seek.at = journal_ms(sound);
       emit(trace.seek, SEEK);
       trace.flush = trace.first = 0;

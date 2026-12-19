@@ -106,6 +106,7 @@ static portMUX_TYPE playout_mux = portMUX_INITIALIZER_UNLOCKED;
 // PTP state
 static struct {
   bool running;
+  bool rejoin_requested;
   TaskHandle_t task_handle;
   spiram_task_mem_t task_mem;
   int event_socket;
@@ -709,25 +710,37 @@ static void rejoin_group(int sock) {
 // timeline after a 1.5 s wait): the group membership had been lost.
 #define PTP_SILENCE_REJOIN_MS  5000
 #define PTP_REJOIN_INTERVAL_MS 10000
+void ptp_clock_request_rejoin(void) {
+  __atomic_store_n(&ptp.rejoin_requested, true, __ATOMIC_RELEASE);
+}
+
+static bool rejoin_due(uint32_t now_ms, bool requested) {
+  // Before the first strt there is no expected_clock_id yet. Retry only
+  // on a positive play request and never disturb a newly healthy clock.
+  if (!requested && !ptp.expected_clock_id)
+    return false;
+  if (ptp.last_rejoin_ms &&
+      now_ms - ptp.last_rejoin_ms < PTP_REJOIN_INTERVAL_MS)
+    return false;
+  if (requested && (!ptp.last_sync_ms || now_ms - ptp.last_sync_ms >= 3000))
+    return true;
+  return ptp.expected_clock_id &&
+         (!ptp.last_rx_ms || now_ms - ptp.last_rx_ms >= PTP_SILENCE_REJOIN_MS);
+}
+
 static void check_ptp_silence(void) {
-  if (ptp.expected_clock_id == 0) {
+  bool requested =
+      __atomic_exchange_n(&ptp.rejoin_requested, false, __ATOMIC_ACQ_REL);
+  if (!requested && ptp.expected_clock_id == 0) {
     return; // no session is waiting for PTP: silence is normal
   }
   uint32_t now_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
-  uint32_t since_rx = ptp.last_rx_ms ? now_ms - ptp.last_rx_ms : UINT32_MAX;
-  if (since_rx < PTP_SILENCE_REJOIN_MS ||
-      (ptp.last_rejoin_ms &&
-       now_ms - ptp.last_rejoin_ms < PTP_REJOIN_INTERVAL_MS)) {
+  if (!ptp.running || !rejoin_due(now_ms, requested))
     return;
-  }
   ptp.last_rejoin_ms = now_ms;
   ptp.rejoin_count++;
-  ESP_LOGW(TAG,
-           "No PTP message for %s while a session expects %016llx: "
-           "re-joining %s (#%lu)",
-           since_rx == UINT32_MAX ? "ever" : "5+ s",
-           (unsigned long long)ptp.expected_clock_id, PTP_MULTICAST_ADDR,
-           (unsigned long)ptp.rejoin_count);
+  ESP_LOGW(TAG, "PTP rejoin #%lu (%s)", (unsigned long)ptp.rejoin_count,
+           requested ? "playback waiting for clock" : "no multicast");
   rejoin_group(ptp.event_socket);
   rejoin_group(ptp.general_socket);
 }
@@ -877,6 +890,7 @@ void ptp_clock_stop(void) {
 }
 
 void ptp_clock_clear(void) {
+  __atomic_store_n(&ptp.rejoin_requested, false, __ATOMIC_RELEASE);
   portENTER_CRITICAL(&playout_mux);
   forget_left_timescales();
   ptp.locked = false;

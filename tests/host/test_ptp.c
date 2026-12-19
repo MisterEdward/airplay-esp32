@@ -219,6 +219,19 @@ static void test_holdover(void) {
 }
 
 int main(void) {
+  reset();
+  assert(!rejoin_due(10000, false));
+  assert(rejoin_due(10000, true)); // no master yet, but strt is waiting
+  ptp.last_sync_ms = 9000;
+  assert(!rejoin_due(10000, true));
+  ptp.last_rejoin_ms = 10000;
+  assert(!rejoin_due(19999, true));
+  assert(rejoin_due(20000, true));
+  ptp.expected_clock_id = 1;
+  ptp.last_rx_ms = 19999;
+  assert(!rejoin_due(20000, false));
+  assert(rejoin_due(25000, false));
+  reset();
   // 1. Lock, then an 11.37 s step (the 2026-09-23 incident): followed.
   reset();
   ptp_stats_t stats;

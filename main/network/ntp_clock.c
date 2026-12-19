@@ -38,6 +38,7 @@ typedef struct __attribute__((packed)) {
 // Timing state
 static struct {
   bool running;
+  bool probe_requested;
   TaskHandle_t task_handle;
   int socket;
   struct sockaddr_in remote_addr;
@@ -176,6 +177,10 @@ static void send_timing_request(void) {
          sizeof(ntp.remote_addr));
 }
 
+void ntp_clock_request_probe(void) {
+  __atomic_store_n(&ntp.probe_requested, true, __ATOMIC_RELEASE);
+}
+
 // Timing task: sends requests and processes responses
 static void ntp_task(void *pvParameters) {
   uint8_t packet[64];
@@ -192,6 +197,12 @@ static void ntp_task(void *pvParameters) {
       xTaskGetTickCount() - pdMS_TO_TICKS(TIMING_INTERVAL_MS);
 
   while (ntp.running) {
+    if (__atomic_exchange_n(&ntp.probe_requested, false, __ATOMIC_ACQ_REL) &&
+        !ntp.locked) {
+      rapid = 3;
+      last_request = xTaskGetTickCount() - pdMS_TO_TICKS(300);
+      ESP_LOGW(TAG, "Retrying NTP startup probes");
+    }
     // Send timing request periodically
     TickType_t now = xTaskGetTickCount();
     if (now - last_request >= pdMS_TO_TICKS(rapid ? 300 : TIMING_INTERVAL_MS)) {
@@ -276,6 +287,7 @@ esp_err_t ntp_clock_start_client(uint32_t remote_ip, uint16_t remote_port) {
   ntp.remote_addr.sin_port = htons(remote_port);
 
   // Reset state
+  __atomic_store_n(&ntp.probe_requested, false, __ATOMIC_RELEASE);
   ntp.locked = false;
   ntp.offset_ns = 0;
   ntp.measurement_count = 0;

@@ -19,6 +19,7 @@ typedef enum {
   APAP_PLAY,
   APAP_PAUSE,
   APAP_QUERY,
+  APAP_NEED_CLOCK, // Valid local play request, no usable PTP sample yet.
   APAP_INVALID,
 } apap_action_t;
 

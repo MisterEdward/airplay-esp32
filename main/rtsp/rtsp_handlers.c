@@ -533,7 +533,17 @@ bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
         clock && ptp_clock_get_offset_ns() ? ptp_clock_get_time_ns() : 0;
     apap_action_t action = mdc_apap_command(&conn->apap, command, plist,
                                             plist_len, clock, now, &sample);
+    if (action == APAP_NEED_CLOCK &&
+        audio_trace_clock_wait(conn->sid, 0, true, 0)) {
+      // Only a valid strt with rate=1 can get here. Keep waiting for
+      // the sender's retry instead of making up an unsynced anchor.
+      ptp_clock_request_rejoin();
+    }
     if (action == APAP_PLAY) {
+      // A grouped srat supplies its own time and can repeat while
+      // our local receiver is still waiting for that clock.
+      if (command == MDC_FOURCC('s', 't', 'r', 't'))
+        audio_trace_clock_ready();
       ESP_LOGI(TAG,
                "APAP anchor %s media=%lld/%lu sample=%lu net_ns=%llu locked=%d",
                command == MDC_FOURCC('s', 't', 'r', 't') ? "local" : "sender",
@@ -551,7 +561,7 @@ bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
       conn->stream_paused = true;
       rtsp_events_emit(RTSP_EVENT_PAUSED, NULL);
     }
-    if (action == APAP_INVALID) {
+    if (action == APAP_INVALID || action == APAP_NEED_CLOCK) {
       const char *keys[] = {"status"};
       const int64_t values[] = {-6705};
       *written = bplist_build_int_dict(reply, cap, keys, values, 1);
@@ -1609,6 +1619,9 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
       audio_receiver_set_format(&format);
       audio_receiver_set_stream_type((audio_stream_type_t)stream_type);
 
+      // Classic SETUP returns before the buffered trace setup below.
+      audio_trace_setup(conn->sid, conn->connected_us, false);
+      audio_trace_ready();
       // Stop PTP (AirPlay 2 timing) to free socket slots for audio.
       // Audio stream will be started by the subsequent RECORD command.
       ptp_clock_stop();
@@ -1620,6 +1633,12 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
     ESP_LOGI(TAG,
              "sid=%" PRIu32 " SETUP: initial connection setup (no streams)",
              conn->sid);
+
+    // A previous RAOP teardown may have run short of sockets. Retry
+    // on the owning RTSP task before the first AP2 start request.
+    esp_err_t ptp_err = ptp_clock_init();
+    if (ptp_err != ESP_OK && ptp_err != ESP_ERR_INVALID_STATE)
+      ESP_LOGW(TAG, "PTP unavailable at SETUP: %s", esp_err_to_name(ptp_err));
 
     // The initial SETUP bplist carries the sender's identity: deviceID (a
     // MAC-style string, stable per device), name and model.  Bind the
