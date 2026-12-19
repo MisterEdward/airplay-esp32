@@ -394,10 +394,15 @@ accepts `kb` for the next SETUP and the following volatile switches.
   relay. When a Mac offers relay but leaves the initial MediaRemote
   greeting unanswered for 500 ms, Fable serves the current track from
   its web card and forwards playback commands to the Mac. Volume changes
-  use the speaker's per-sender level. This covers one track and does not
-  provide seeking or access to the full Music queue. A native reply
-  takes priority before the fallback starts. Other senders always use
-  the native relay.
+  use the speaker's per-sender level. Only the current track is exposed.
+  For tracks with a duration, Control Center can scrub. Fable converts
+  MediaRemote command 45 and its position in seconds to event command 24
+  for Music. Progress follows the sender's position reports and excludes
+  time paused. To verify a drag, look for `mrp_relay: sid=… seek` at DEBUG,
+  then `FLUSHBUFFERED`, `Progress` and `audio_v2: seek:` on the audio session.
+  A successful command response alone cannot confirm the jump. Check
+  `/api/dropouts` for gaps after the seek. A native reply takes priority
+  before the fallback starts. Other senders always use the native relay.
   On the S3 HiFi build the controller task makes one 320 px preview per
   controller and artwork sequence for 512 px JPEGs over 48 KiB. Check the
   debug log for `preview` and `queue`. If conversion fails the original is
