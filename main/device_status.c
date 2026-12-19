@@ -141,6 +141,11 @@ bool device_status_metadata(rtsp_metadata_t *out, uint32_t *art_seq) {
 
 bool device_status_copy_artwork(uint8_t **out_buf, size_t *out_len,
                                 int *out_format) {
+  return device_status_copy_artwork_seq(out_buf, out_len, out_format, 0);
+}
+
+bool device_status_copy_artwork_seq(uint8_t **out_buf, size_t *out_len,
+                                    int *out_format, uint32_t seq) {
   if (!out_buf || !out_len || !out_format || !s_lock) {
     return false;
   }
@@ -149,7 +154,7 @@ bool device_status_copy_artwork(uint8_t **out_buf, size_t *out_len,
   *out_format = 0;
   bool copied = false;
   xSemaphoreTake(s_lock, portMAX_DELAY);
-  if (s_artwork && s_artwork_len > 0) {
+  if (s_artwork && s_artwork_len > 0 && (!seq || seq == s_artwork_seq)) {
     uint8_t *copy =
         heap_caps_malloc(s_artwork_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (copy) {

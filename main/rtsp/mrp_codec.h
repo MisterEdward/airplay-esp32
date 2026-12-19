@@ -32,6 +32,7 @@ typedef struct {
   bool now_playing, volume_updates, output_updates;
   char queue_id[65];
   bool include_metadata;
+  int artwork_width, artwork_height;
   const uint8_t *request;
   size_t request_len;
 } mrp_request_t;

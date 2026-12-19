@@ -39,6 +39,7 @@ struct mrp_local {
   uint32_t owner, revision, art_seq, test_peer;
   char name[64], group[64], output[37], item[40], endpoint[37];
   char sender_group[64], art_id[37];
+  bool waiting_for_cover;
   rtsp_metadata_t meta;
   mrp_state_t state;
   local_stream_t streams[LOCAL_STREAMS];
@@ -102,6 +103,14 @@ static bool snapshot(struct mrp_local *l) {
               strcmp(meta.album, l->meta.album);
   if (item)
     uuid(l->item);
+  // Music may send a new title before replacing the old image. Do not
+  // publish the previous track's cover under the new item identifier.
+  if (seq != l->art_seq)
+    l->waiting_for_cover = false;
+  else if (item && l->revision && meta.has_artwork)
+    l->waiting_for_cover = true;
+  if (l->waiting_for_cover)
+    meta.has_artwork = false;
   if (meta.has_artwork && (!s->has_art || seq != l->art_seq))
     uuid(l->art_id);
   // Music resends the cover on resume. A pending queue request must
@@ -136,10 +145,12 @@ static bool send_frame(rtsp_conn_t *conn, local_stream_t *slot, unsigned type,
   mrp_state_t state = conn->rc_local->state;
   int format;
   uint8_t *art = NULL;
-  if (type == MRP_STATE && req && req->type == MRP_QUEUE && state.has_art) {
-    device_status_copy_artwork(&art, &state.art_len, &format);
-    ESP_LOGD(TAG, "sid=%u queue id=%d requestId=%d metadata=%d artwork=%u",
-             (unsigned)conn->sid, !!req->id[0], !!req->queue_id[0],
+  if (type == MRP_STATE && req && req->type == MRP_QUEUE) {
+    if (state.has_art && (req->artwork_width || req->artwork_height))
+      device_status_copy_artwork_seq(&art, &state.art_len, &format,
+                                     conn->rc_local->art_seq);
+    ESP_LOGD(TAG, "sid=%u queue %dx%d metadata=%d artwork=%u",
+             (unsigned)conn->sid, req->artwork_width, req->artwork_height,
              req->include_metadata, (unsigned)state.art_len);
     state.art = art;
   }

@@ -123,6 +123,17 @@ bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req) {
         req->output_updates = f.value != 0;
     } else if (req->type == MRP_QUEUE && f.number == 3 && !f.wire) {
       req->include_metadata = f.value != 0;
+    } else if (req->type == MRP_QUEUE && (f.number == 4 || f.number == 5)) {
+      if (f.wire != 1)
+        return false;
+      double size;
+      memcpy(&size, f.data.p, sizeof(size));
+      if (!isfinite(size) || size < -1 || size > 65535)
+        return false;
+      if (f.number == 4)
+        req->artwork_width = (int)size;
+      else
+        req->artwork_height = (int)size;
     } else if (req->type == MRP_QUEUE && f.number == 11) {
       if (!copy_id(req->queue_id, &f))
         return false;
@@ -229,13 +240,15 @@ static void client(writer_t *w, unsigned key, bool details) {
     text(w, 7, "Music");
   end(w, c);
 }
-static void path(writer_t *w, unsigned key) {
+static void path(writer_t *w, unsigned key, bool resolved) {
   size_t p = begin(w, key);
   size_t o = begin(w, 1);
   text(w, 2, "Local");
   number(w, 3, 1280262988); // LOCL
+  if (resolved)
+    number(w, 5, 1); // locally hosted on this endpoint
   end(w, o);
-  client(w, 2, false);
+  client(w, 2, resolved);
   size_t player = begin(w, 3);
   text(w, 1, "Music");
   text(w, 2, "Music");
@@ -394,7 +407,7 @@ static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
   end(w, item);
   if (req) {
     text(w, 4, req->queue_id[0] ? req->queue_id : req->id);
-    path(w, 5);
+    path(w, 5, true);
   }
   text(w, 7, "Fable");
   end(w, queue);
@@ -407,9 +420,26 @@ static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
   if (!req)
     number(w, 1, 1); // requestByRange, queue contains just the current track
   end(w, caps);
-  path(w, 9);
-  if (req)
-    bytes(w, 10, req->request, req->request_len);
+  path(w, 9, false);
+  if (req) {
+    // iOS sets returnContentItemAssetsInUserCompletion on the completed
+    // request even when the controller omitted it or sent false. Preserve
+    // the other fields, including the controller's original player path.
+    size_t completion = begin(w, 10);
+    view_t body = {req->request, req->request_len};
+    while (body.n) {
+      const uint8_t *start = body.p;
+      field_t f;
+      if (!field(&body, &f)) {
+        w->failed = true;
+        return;
+      }
+      if (f.number != 13)
+        put(w, start, body.p - start);
+    }
+    number(w, 13, 1);
+    end(w, completion);
+  }
   end(w, m);
 }
 
@@ -441,7 +471,7 @@ size_t mrp_encode(uint8_t *buf, size_t cap, unsigned type, const char *uuid,
     break;
   case MRP_PLAYER:
     m = begin(w, 51);
-    path(w, 1);
+    path(w, 1, false);
     end(w, m);
     break;
   case MRP_RESULT:
@@ -450,7 +480,7 @@ size_t mrp_encode(uint8_t *buf, size_t cap, unsigned type, const char *uuid,
     number(w, 2, ok ? 0 : 2);
     if (req)
       text(w, 4, req->id);
-    path(w, 5);
+    path(w, 5, false);
     end(w, m);
     break;
   case MRP_AVAILABLE:

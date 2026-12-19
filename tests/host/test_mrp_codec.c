@@ -60,6 +60,13 @@ int main(void) {
   art[5] = 0;
   assert(!mrp_art_size(art, sizeof(art), &width, &height));
   art[5] = 4;
+  const uint8_t want_cover[] = {25, 8, 32, 170, 2,   20, 33,  0, 0,
+                                0,  0, 0,  0,   116, 64, 41,  0, 0,
+                                0,  0, 0,  0,   116, 64, 104, 0};
+  const uint8_t *input = want_cover;
+  size_t remaining = sizeof(want_cover);
+  assert(mrp_next(&input, &remaining, &r) && !remaining);
+  assert(r.artwork_width == 320 && r.artwork_height == 320);
   s.art = art;
   s.art_len = sizeof(art);
   size_t n = mrp_encode(buf, sizeof(buf), 4, uuid, &r, &s, true);
@@ -90,6 +97,7 @@ int main(void) {
   left = sizeof(request);
   assert(mrp_next(&p, &left, &r) && !left && r.include_metadata &&
          !strcmp(r.queue_id, "qid"));
+  assert(!r.artwork_width && !r.artwork_height);
   uint8_t vol[] = {10, 8, 51, 186, 3, 5, 13, 0, 0, 0, 63};
   p = vol;
   left = sizeof(vol);

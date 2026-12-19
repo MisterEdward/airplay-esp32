@@ -28,5 +28,9 @@ cJSON *device_status_build_json(void);
 bool device_status_copy_artwork(uint8_t **out_buf, size_t *out_len,
                                 int *out_format);
 
+// Only return the artwork matching the metadata snapshot.
+bool device_status_copy_artwork_seq(uint8_t **out_buf, size_t *out_len,
+                                    int *out_format, uint32_t seq);
+
 /** Mark the running image valid (OTA rollback) once the device is healthy. */
 void device_status_ota_mark_valid_if_pending(const char *reason);
