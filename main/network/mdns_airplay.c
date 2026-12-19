@@ -1,6 +1,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "mdns.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -28,6 +29,17 @@ static const char *TAG = "mdns_airplay";
 #endif
 static volatile bool s_raop_classic = true;
 static char pk_str[65];
+#define STATUS_SUPPORTS_RELAY (1U << 11)
+static bool s_relay;
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+// RTSP, Home access updates and the web profile switches all publish the
+// same record. Serialize the state change and the complete TXT replacement.
+static pthread_mutex_t s_publish_lock = PTHREAD_MUTEX_INITIALIZER;
+static char s_device_id[18];
+static char s_psi[37];
+static char s_group[64];
+static bool s_group_leader;
+#endif
 
 bool mdns_airplay_get_raop_classic(void) {
   return s_raop_classic;
@@ -46,7 +58,9 @@ static unsigned published_flags(hap_access_t a) {
   return hap_access_flags(a);
 }
 unsigned mdns_status_flags(void) {
-  return published_flags(hap_access_get());
+  return published_flags(hap_access_get()) |
+         (__atomic_load_n(&s_relay, __ATOMIC_ACQUIRE) ? STATUS_SUPPORTS_RELAY
+                                                      : 0);
 }
 esp_err_t mdns_set_fast_verify(bool enable) {
   bool previous = mdns_fast_verify();
@@ -62,31 +76,10 @@ esp_err_t mdns_set_fast_verify(bool enable) {
 }
 
 #ifndef CONFIG_AIRPLAY_FORCE_V1
-static const char *access_flags(hap_access_t access) {
-  return published_flags(access) == 0x404 ? "0x404" : "0x4";
-}
 static const char *access_level(hap_access_t access) {
   return !access.enabled || !access.level ? "0" : access.level == 1 ? "1" : "2";
 }
 #endif
-
-esp_err_t mdns_airplay_publish_access(void) {
-#ifdef CONFIG_AIRPLAY_FORCE_V1
-  return ESP_ERR_NOT_SUPPORTED;
-#else
-  hap_access_t access = hap_access_get();
-  const char *flags = access_flags(access);
-  esp_err_t err = mdns_service_txt_item_set("_airplay", "_tcp", "acl",
-                                            access_level(access));
-  if (err == ESP_OK)
-    err = mdns_service_txt_item_set("_airplay", "_tcp", "flags", flags);
-  if (err == ESP_OK && !s_raop_classic)
-    err = mdns_service_txt_item_set("_raop", "_tcp", "sf", flags);
-  ESP_LOGI(TAG, "Home acl=%s flags=%s sf=%s -> %s", access_level(access), flags,
-           flags, esp_err_to_name(err));
-  return err;
-#endif
-}
 
 // Metadata types advertised in the "md" txt record:
 //   0 = text (track title/artist/album), 1 = artwork (cover art images),
@@ -168,6 +161,8 @@ static esp_err_t publish_raop(const char *name,
                               const airplay_profile_t *profile, bool classic) {
 #ifndef CONFIG_AIRPLAY_FORCE_V1
   if (!classic) {
+    char flags[16];
+    snprintf(flags, sizeof(flags), "0x%X", mdns_status_flags());
     char features_str[32];
     airplay_profile_features_str(profile->features, features_str,
                                  sizeof(features_str));
@@ -184,9 +179,9 @@ static esp_err_t publish_raop(const char *name,
         {"ft", features_str},           // Features (same as airplay)
         {"md", AIRPLAY_METADATA_TYPES}, // Metadata types
         {"pk", pk_str},                 // Public key
-        {"sf", access_flags(hap_access_get())}, // Status flags
-        {"tp", "UDP"},                          // Transport protocol
-        {"vn", "65537"},                        // Version number
+        {"sf", flags},                  // Status flags
+        {"tp", "UDP"},                  // Transport protocol
+        {"vn", "65537"},                // Version number
         {"vs", profile->srcvers},
         {"vv", AIRPLAY_PROTOCOL_VERSION},
     };
@@ -215,54 +210,101 @@ static esp_err_t publish_raop(const char *name,
 }
 
 #ifndef CONFIG_AIRPLAY_FORCE_V1
-static esp_err_t publish_profile(int mode, bool classic) {
-  airplay_profile_t profile;
-  if (airplay_profile_build(mode, AIRPLAY_STOCK_FEATURES, &profile)) {
-    return ESP_ERR_INVALID_ARG;
-  }
-  char features_str[32];
-  char fex[32];
-  airplay_profile_features_str(airplay_txt_features(profile.features, classic),
-                               features_str, sizeof(features_str));
-  size_t fex_len = airplay_profile_fex(&profile, fex, sizeof(fex));
-  esp_err_t err =
-      mdns_service_txt_item_set("_airplay", "_tcp", "features", features_str);
-  if (err == ESP_OK) {
-    err = publish_raop(NULL, &profile, classic);
-  }
-  if (err == ESP_OK) {
-    err = mdns_service_txt_item_set("_airplay", "_tcp", "srcvers",
-                                    profile.srcvers);
-  }
-  if (err == ESP_OK) {
-    if (fex_len > 0) {
-      err = mdns_service_txt_item_set("_airplay", "_tcp", "fex", fex);
-    } else {
-      // Absent on the stock profile; a missing key is not an error.
-      (void)mdns_service_txt_item_remove("_airplay", "_tcp", "fex");
-    }
-  }
-  ESP_LOGW(TAG, "probe profile %d: features=%s fex=%s srcvers=%s -> %s", mode,
-           features_str, fex_len ? fex : "-", profile.srcvers,
-           esp_err_to_name(err));
-  return err;
+static esp_err_t publish_airplay(const char *name,
+                                 const airplay_profile_t *profile) {
+  hap_access_t access = hap_access_get();
+  char features[32], fex[32], flags[16];
+  airplay_profile_features_str(
+      airplay_txt_features(profile->features, s_raop_classic), features,
+      sizeof(features));
+  bool extended = airplay_profile_fex(profile, fex, sizeof(fex)) > 0;
+  bool relay = __atomic_load_n(&s_relay, __ATOMIC_ACQUIRE);
+  snprintf(flags, sizeof(flags), "0x%X",
+           published_flags(access) | (relay ? STATUS_SUPPORTS_RELAY : 0));
+  const char *pi = mdns_airplay_pairing_id();
+  mdns_txt_item_t txt[] = {
+      {"deviceid", s_device_id},
+      {"features", features},
+      {"flags", flags},
+      {"model", mdns_airplay_model()},
+      {"pk", pk_str},
+      {"pi", pi},
+      {"psi", s_psi},
+      {"protovers", "1.1"},
+      {"srcvers", profile->srcvers},
+      {"vv", AIRPLAY_PROTOCOL_VERSION},
+      {"acl", access_level(access)},
+      {"gid", s_group[0] ? s_group : pi},
+      {"gcgl", s_group_leader ? "1" : "0"},
+      {0},
+      {0}, // optional isGroupLeader and fex
+  };
+  size_t n = sizeof(txt) / sizeof(txt[0]) - 2;
+  if (relay)
+    txt[n++] = (mdns_txt_item_t){"isGroupLeader", "0"};
+  if (extended)
+    txt[n++] = (mdns_txt_item_t){"fex", fex};
+  if (name)
+    return mdns_service_add(name, "_airplay", "_tcp", 7000, txt, n);
+  return mdns_service_txt_set("_airplay", "_tcp", txt, n);
 }
 
+// Caller holds s_publish_lock. Classic RAOP only depends on the model.
+static esp_err_t refresh(bool model_changed) {
+  airplay_profile_t profile;
+  mdns_airplay_get_profile(&profile);
+  esp_err_t err = publish_airplay(NULL, &profile);
+  if (err == ESP_OK && (model_changed || !s_raop_classic))
+    err = publish_raop(NULL, &profile, s_raop_classic);
+  if (err != ESP_OK)
+    ESP_LOGW(TAG, "TXT update failed: %s", esp_err_to_name(err));
+  return err;
+}
 #endif
+
+esp_err_t mdns_airplay_publish_access(void) {
+#ifdef CONFIG_AIRPLAY_FORCE_V1
+  return ESP_ERR_NOT_SUPPORTED;
+#else
+  pthread_mutex_lock(&s_publish_lock);
+  esp_err_t err = refresh(false);
+  pthread_mutex_unlock(&s_publish_lock);
+  return err;
+#endif
+}
+
+void mdns_airplay_set_relay(bool offered, const char *group, bool has_leader) {
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+  pthread_mutex_lock(&s_publish_lock);
+  const char *gid = offered && group ? group : "";
+  bool leader = offered && has_leader;
+  if (offered != __atomic_load_n(&s_relay, __ATOMIC_ACQUIRE) ||
+      strcmp(s_group, gid) || leader != s_group_leader) {
+    strlcpy(s_group, gid, sizeof(s_group));
+    s_group_leader = leader;
+    __atomic_store_n(&s_relay, offered, __ATOMIC_RELEASE);
+    refresh(false);
+  }
+  pthread_mutex_unlock(&s_publish_lock);
+#endif
+}
 
 esp_err_t mdns_airplay_set_raop_classic(bool on) {
 #ifdef CONFIG_AIRPLAY_FORCE_V1
   return on ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
 #else
-  if (on == s_raop_classic)
-    return ESP_OK;
-  esp_err_t err = publish_profile(s_probe_mode, on);
-  if (err != ESP_OK) {
-    (void)publish_profile(s_probe_mode, s_raop_classic);
-    return err;
+  pthread_mutex_lock(&s_publish_lock);
+  esp_err_t err = ESP_OK;
+  if (on != s_raop_classic) {
+    s_raop_classic = on;
+    err = refresh(true);
+    if (err != ESP_OK) {
+      s_raop_classic = !on;
+      refresh(true);
+    }
   }
-  s_raop_classic = on;
-  return ESP_OK;
+  pthread_mutex_unlock(&s_publish_lock);
+  return err;
 #endif
 }
 
@@ -271,47 +313,41 @@ esp_err_t mdns_airplay_set_probe(int mode) {
   (void)mode;
   return ESP_ERR_NOT_SUPPORTED;
 #else
-  if (mode < 0 || mode >= AIRPLAY_PROFILE_COUNT) {
+  if (mode < 0 || mode >= AIRPLAY_PROFILE_COUNT)
     return ESP_ERR_INVALID_ARG;
-  }
-  esp_err_t err = publish_profile(mode, s_raop_classic);
-  if (err != ESP_OK) {
-    // Never leave a half-published profile behind.
-    (void)publish_profile(AIRPLAY_PROFILE_STOCK, s_raop_classic);
-    s_probe_mode = AIRPLAY_PROFILE_STOCK;
-    return err;
-  }
+  pthread_mutex_lock(&s_publish_lock);
   s_probe_mode = mode;
-  return ESP_OK;
+  esp_err_t err = refresh(false);
+  if (err != ESP_OK) {
+    s_probe_mode = AIRPLAY_PROFILE_STOCK;
+    refresh(false);
+  }
+  pthread_mutex_unlock(&s_publish_lock);
+  return err;
 #endif
 }
 
-esp_err_t mdns_airplay_set_home_ident(int on) {
+esp_err_t mdns_airplay_set_home_ident(int mode) {
 #ifdef CONFIG_AIRPLAY_FORCE_V1
-  (void)on;
+  (void)mode;
   return ESP_ERR_NOT_SUPPORTED;
 #else
-  s_home_ident = on;
-  esp_err_t err = mdns_service_txt_item_set("_airplay", "_tcp", "model",
-                                            mdns_airplay_model());
-  if (err == ESP_OK) {
-    err = mdns_service_txt_item_set("_airplay", "_tcp", "pi",
-                                    mdns_airplay_pairing_id());
+  if (mode < 0 || mode > 2)
+    return ESP_ERR_INVALID_ARG;
+  pthread_mutex_lock(&s_publish_lock);
+  int previous = s_home_ident;
+  s_home_ident = mode;
+  esp_err_t err = refresh(true);
+  if (err != ESP_OK) {
+    s_home_ident = previous;
+    refresh(true);
   }
-  if (err == ESP_OK) {
-    err =
-        mdns_service_txt_item_set("_raop", "_tcp", "am", mdns_airplay_model());
-  }
-  ESP_LOGW(TAG, "home identity %d: model=%s pi=%s -> %s", on,
-           mdns_airplay_model(), mdns_airplay_pairing_id(),
-           esp_err_to_name(err));
+  pthread_mutex_unlock(&s_publish_lock);
   return err;
 #endif
 }
 
 void mdns_airplay_init(void) {
-  char mac_str[18];
-  char device_id[18];
   char service_name[80];
   char device_name[65];
   char hostname[MDNS_HOSTNAME_MAX_LEN + 1];
@@ -321,10 +357,6 @@ void mdns_airplay_init(void) {
   // restricted to ASCII.
   settings_get_device_name(device_name, sizeof(device_name));
   settings_device_name_to_hostname(device_name, hostname, sizeof(hostname));
-
-  // Get MAC address
-  wifi_get_mac_str(mac_str, sizeof(mac_str));
-  strncpy(device_id, mac_str, sizeof(device_id));
 
   // Get real Ed25519 public key from HAP module
   const uint8_t *pk = hap_get_public_key();
@@ -363,28 +395,13 @@ void mdns_airplay_init(void) {
   // _airplay._tcp service (port 7000)
   // Only registered for AirPlay 2 mode
   // ========================================
-  hap_access_t access = hap_access_get();
-  char features_str[32], fex[32];
-  airplay_profile_features_str(
-      airplay_txt_features(profile.features, s_raop_classic), features_str,
-      sizeof(features_str));
-  size_t fex_len = airplay_profile_fex(&profile, fex, sizeof(fex));
-  mdns_txt_item_t airplay_txt[] = {
-      {"deviceid", device_id},
-      {"features", features_str},
-      {"flags", access_flags(access)},
-      {"model", mdns_airplay_model()},
-      {"pk", pk_str},
-      {"pi", mdns_airplay_pairing_id()}, // Pairing identity UUID
-      {"srcvers", profile.srcvers},
-      {"vv", AIRPLAY_PROTOCOL_VERSION},
-      {"acl", access_level(access)},
-      {"fex", fex}, // Optional, keep last.
-  };
-
-  esp_err_t err = mdns_service_add(
-      device_name, "_airplay", "_tcp", 7000, airplay_txt,
-      sizeof(airplay_txt) / sizeof(airplay_txt[0]) - (fex_len == 0));
+  wifi_get_mac_str(s_device_id, sizeof(s_device_id));
+  // Shairport Sync 55cd3832: Home matches psi case-sensitively. Keep a
+  // separate MAC-derived UUID even when home=0 hides the pairing identity.
+  snprintf(s_psi, sizeof(s_psi),
+           "F4B1E001-0000-4000-8000-%02X%02X%02X%02X%02X%02X", mac[0], mac[1],
+           mac[2], mac[3], mac[4], mac[5]);
+  esp_err_t err = publish_airplay(device_name, &profile);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "Failed to add _airplay._tcp service: %s",
              esp_err_to_name(err));

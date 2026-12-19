@@ -375,6 +375,21 @@ accepts `kb` for the next SETUP and the following volatile switches.
   Add Accessory with `home=1` (model `Fable1,1`): use that to add it, then
   go back to 2 for the HomePod icon.  `home=0` is the old identity, hidden
   from Home.
+- MediaRemote relay (airplay-esp32 PR #252, protocol from Shairport Sync).
+  Home matches the new uppercase `psi` case-sensitively (Shairport Sync
+  55cd3832). Home may see a new speaker. If the tile stays stale, the owner
+  may need to remove it in Home, open
+  `http://192.168.68.104/api/debug/seek_mode?home=1` and add Bedroom Speakers
+  again via Add Accessory → More Options. Switch back to `home=2` to test
+  the HomePod icon. Neither switch changes the stored identity.
+  In all modes the sender must offer `senderSupportsRelay` for flag 0x800,
+  `isGroupLeader=0` and its group to appear. Otherwise `gid` falls back to
+  the advertised `pi` and `gcgl=0`. Check with
+  `dns-sd -L "Bedroom Speakers" _airplay._tcp local.`
+  Set just `mrp_relay` to DEBUG before connecting Music. Watch `/ws/logs`
+  for sender SETUP, `isRemoteControlOnly=true`, a session opening and both
+  stream directions while testing Home and Control Center. Verify artwork
+  separately on each device. The web card uses a different path.
 - `mdclog=1` dumps every SETUP plist and MDC message.  Off by default: it
   fills the journal within a few sessions.
 - `seq=1` (default) uses the **latest** immediate `flushUntilSeq`, modulo

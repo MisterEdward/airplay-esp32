@@ -40,3 +40,6 @@ void mdns_airplay_get_profile(airplay_profile_t *profile);
 const char *mdns_airplay_source_version(void);
 
 esp_err_t mdns_airplay_publish_access(void);
+
+// Called at initial sender SETUP and cleared on disconnect or replacement.
+void mdns_airplay_set_relay(bool offered, const char *group, bool has_leader);
