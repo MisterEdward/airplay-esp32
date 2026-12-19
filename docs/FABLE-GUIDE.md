@@ -863,3 +863,13 @@ choice determines whether pair-verify replaces pair-setup. Compare cold
 connections from a Home member and an unrelated guest, using the RTSP
 journal. Disable the hint if either sender has difficulty discovering or
 joining. It does not enroll anyone or change the Home access setting.
+
+### iPhone volume range
+
+With Fine volume off, the first iPhone button step reproduces the selected
+minimum (Q15 128, previously 6.25%). The last step reproduces the selected
+maximum (Q15 17090, previously 72.22%). A touch below the first step holds
+the minimum until mute. The 15 intervals are linear in the original slider
+coordinate. The speaker still uses its existing squared gain law after that
+mapping. Keep stored and reported volume in sender coordinates to avoid
+mapping twice at reconnect. Other senders retain the full original range.

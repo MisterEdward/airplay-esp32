@@ -17,6 +17,9 @@ $CC $FLAGS -I main/audio tests/host/test_fade_start.c main/audio/audio_envelope.
 $CC $FLAGS -I main/audio tests/host/test_peq.c main/audio/audio_peq.c -lm \
   -o "$out/test_peq"
 "$out/test_peq"
+$CC $FLAGS -DCONFIG_FABLE_HIFI -I main/rtsp tests/host/test_airplay_volume.c \
+  -lm -o "$out/test_airplay_volume"
+"$out/test_airplay_volume"
 $CC $FLAGS -DCONFIG_FABLE_HIFI -I main/audio -I components/audio-resampler \
   tests/host/test_listening.c main/audio/audio_peq.c main/audio/audio_envelope.c \
   -lm -o "$out/test_listening"
