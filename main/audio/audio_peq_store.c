@@ -31,6 +31,12 @@ static SemaphoreHandle_t s_mutex;
 static peq_config_t s_cfg;
 static peq_design_t s_design;
 static bool s_dirty;
+#ifdef CONFIG_FABLE_HIFI
+static unsigned s_tone;
+unsigned audio_peq_tone(void) {
+  return __atomic_load_n(&s_tone, __ATOMIC_ACQUIRE);
+}
+#endif
 static TaskHandle_t s_persist_task;
 
 uint32_t audio_peq_store_rate(void) {
@@ -66,6 +72,10 @@ static esp_err_t save_locked(void) {
     return err;
   }
   err = nvs_set_blob(nvs, NVS_KEY, &s_cfg, sizeof(s_cfg));
+#ifdef CONFIG_FABLE_HIFI
+  if (err == ESP_OK)
+    err = nvs_set_u8(nvs, "tone_v1", audio_peq_tone());
+#endif
   if (err == ESP_OK) {
     err = nvs_commit(nvs);
   }
@@ -82,8 +92,8 @@ static bool output_quiet(void) {
   audio_arbiter_get_state(&arb);
   audio_output_stats_t st;
   audio_output_get_stats(&st);
-  return !arb.airplay_playing && st.envelope_state == ENVELOPE_SILENT &&
-         !st.pause_pending;
+  return !arb.airplay_connected && !arb.airplay_playing &&
+         st.envelope_state == ENVELOPE_SILENT && !st.pause_pending;
 }
 
 // Its own task: an NVS write overflows the timer service task's 2 KB stack
@@ -115,6 +125,17 @@ static esp_err_t mark_dirty_locked(void) {
   return ESP_OK;
 }
 
+#ifdef CONFIG_FABLE_HIFI
+void audio_peq_change_tone(unsigned flags) {
+  xSemaphoreTake(s_mutex, portMAX_DELAY);
+  if (flags != audio_peq_tone()) {
+    __atomic_store_n(&s_tone, flags, __ATOMIC_RELEASE);
+    audio_output_set_tone(flags);
+    mark_dirty_locked();
+  }
+  xSemaphoreGive(s_mutex);
+}
+#endif
 esp_err_t audio_peq_store_init(void) {
   if (s_mutex) {
     return ESP_OK;
@@ -127,6 +148,13 @@ esp_err_t audio_peq_store_init(void) {
   peq_config_default(&s_cfg);
   nvs_handle_t nvs;
   if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
+#ifdef CONFIG_FABLE_HIFI
+    uint8_t tone = 0;
+    if (nvs_get_u8(nvs, "tone_v1", &tone) == ESP_OK && tone <= 3) {
+      __atomic_store_n(&s_tone, tone, __ATOMIC_RELEASE);
+      audio_output_set_tone(tone);
+    }
+#endif
     size_t size = sizeof(s_cfg);
     esp_err_t err = nvs_get_blob(nvs, NVS_KEY, &s_cfg, &size);
     if (err != ESP_OK || size != sizeof(s_cfg) ||

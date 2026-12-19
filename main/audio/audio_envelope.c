@@ -81,8 +81,9 @@ void audio_envelope_fade_in(audio_envelope_t *env) {
   env->state = ENVELOPE_FADING_IN;
 }
 
-bool audio_envelope_start_media(audio_envelope_t *env, const int16_t *pcm,
-                                size_t frames, bool wait_for_pcm) {
+bool audio_envelope_start_media(audio_envelope_t *env,
+                                const render_sample_t *pcm, size_t frames,
+                                bool wait_for_pcm) {
   if (env->state == ENVELOPE_OPEN || env->state == ENVELOPE_FADING_IN) {
     return false;
   }
@@ -134,8 +135,8 @@ void audio_envelope_set_volume_now(audio_envelope_t *env, int32_t volume_q15) {
   env->volume_q15 = volume_q15;
 }
 
-bool audio_envelope_apply(audio_envelope_t *env, int16_t *pcm, size_t frames,
-                          int32_t volume_target_q15) {
+bool audio_envelope_apply(audio_envelope_t *env, render_sample_t *pcm,
+                          size_t frames, int32_t volume_target_q15) {
   if (volume_target_q15 < 0) {
     volume_target_q15 = 0;
   }
@@ -148,7 +149,7 @@ bool audio_envelope_apply(audio_envelope_t *env, int16_t *pcm, size_t frames,
 
   // Fast path: fully closed and staying closed.
   if (env->state == ENVELOPE_SILENT) {
-    memset(pcm, 0, frames * 2 * sizeof(int16_t));
+    memset(pcm, 0, frames * 2 * sizeof(*pcm));
     return false;
   }
 
@@ -196,6 +197,12 @@ bool audio_envelope_apply(audio_envelope_t *env, int16_t *pcm, size_t frames,
       pcm[2 * i + 1] = 0;
       continue;
     }
+#ifdef CONFIG_FABLE_HIFI
+    float scale = (float)gain / Q15_ONE;
+    pcm[2 * i] *= scale;
+    pcm[2 * i + 1] *= scale;
+    audible |= pcm[2 * i] != 0 || pcm[2 * i + 1] != 0;
+#else
     // Divide rather than shift: division truncates toward zero, so a
     // symmetric waveform stays symmetric after gain (an arithmetic shift
     // rounds negatives toward -inf and adds a tiny DC offset).
@@ -206,6 +213,7 @@ bool audio_envelope_apply(audio_envelope_t *env, int16_t *pcm, size_t frames,
     if (l != 0 || r != 0) {
       audible = true;
     }
+#endif
   }
   return audible;
 }

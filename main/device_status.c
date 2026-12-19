@@ -1,4 +1,7 @@
 #include "device_status.h"
+#include "mdns_airplay.h"
+#include "esp_heap_caps.h"
+#include "stereo_lanes.h"
 
 #include "audio_arbiter.h"
 #include "audio_output.h"
@@ -169,7 +172,8 @@ cJSON *device_status_build_json(void) {
     hap_access_t access = hap_access_get();
     cJSON_AddBoolToObject(hk, "enabled", access.enabled);
     cJSON_AddNumberToObject(hk, "level", access.level);
-    cJSON_AddNumberToObject(hk, "status_flags", hap_access_flags(access));
+    cJSON_AddNumberToObject(hk, "status_flags", mdns_status_flags());
+    cJSON_AddBoolToObject(hk, "prefer_verify", mdns_fast_verify());
     cJSON_AddNumberToObject(hk, "count", n);
     cJSON_AddBoolToObject(hk, "dirty", dirty);
     cJSON *list = cJSON_AddArrayToObject(hk, "controllers");
@@ -250,6 +254,20 @@ cJSON *device_status_build_json(void) {
     cJSON_AddNumberToObject(history, "served_frames", h->served_frames);
   }
   cJSON_AddItemToObject(root, "timing", timing);
+  cJSON *memory = cJSON_AddObjectToObject(root, "memory");
+  if (memory) {
+#ifdef FABLE_PIE
+    cJSON_AddBoolToObject(memory, "stereo_simd", fable_pie_ready);
+#endif
+    const unsigned ram = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    cJSON_AddNumberToObject(memory, "ram_free", heap_caps_get_free_size(ram));
+    cJSON_AddNumberToObject(memory, "ram_min",
+                            heap_caps_get_minimum_free_size(ram));
+    cJSON_AddNumberToObject(memory, "ram_largest",
+                            heap_caps_get_largest_free_block(ram));
+    cJSON_AddNumberToObject(memory, "psram_free",
+                            heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+  }
 
   ptp_stats_t ps;
   ptp_clock_get_stats(&ps);

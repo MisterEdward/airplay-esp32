@@ -830,3 +830,36 @@ jump).  Watch for `Master timescale stepped` right *after* an `Anchor:`.
   worked but late and popping.  The brownout was found the same day.
 - 2026-09-23: root cause measured from the sender's side; the six fixes
   of §4, each verified on the iPhone.
+
+## 48 kHz listening controls and reconnection experiment
+
+The Fable S3 build enables CONFIG_FABLE_HIFI with the external PCM5102A.
+AirPlay and USB input remain 16-bit. Resampling, PEQ, listening compensation,
+the envelope and channel mapping share floating-point samples. I2S uses
+32-bit stereo slots at 48 kHz (3.072 MHz bit clock). The LED and capture tap
+use a 16-bit monitor. Keep the 256-frame DMA descriptor length and count
+frames in eight-byte units in both the DMA callback and writer.
+
+Under Sound, Fine volume applies (g + g²)/2 to linear gain g. The sender
+still displays its original volume. Dynamic Loudness blends two gentle
+shelves according to effective gain, strongest at -24 dB and below, flat by
+-9 dB. Both default off and persist with the deferred EQ save. They are
+independent of PEQ bypass. Use the same volume and disable both for sweeps.
+See scripts/fable/measure/README.md for multi-position measurements.
+
+The component uses S3 PIE for aligned stereo separation in the FIR input
+and PEQ path after a channel-order check. Filter arithmetic stays on the
+scalar FPU. The FIR bank and conversion scratch use PSRAM. Delay lines use
+internal RAM. The Wi-Fi receive aggregation window grows from 6 to 10,
+matching the static RX count. TCP stays at 24 KiB. Check Activity for
+memory headroom, SIMD status, underruns, clock errors and interruptions.
+Measure comparable warm playback sessions before drawing speed conclusions.
+
+Device shows Prefer fast verification when Home has a saved controller.
+This experimental switch is off on boot. It advertises the configured
+status bit in discovery and /info while preserving the actual ACL, the
+classic Windows record and the existing authentication paths. Sender
+choice determines whether pair-verify replaces pair-setup. Compare cold
+connections from a Home member and an unrelated guest, using the RTSP
+journal. Disable the hint if either sender has difficulty discovering or
+joining. It does not enroll anyone or change the Home access setting.

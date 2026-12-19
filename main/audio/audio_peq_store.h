@@ -2,6 +2,10 @@
 
 #include "audio_peq.h"
 #include "esp_err.h"
+#ifdef CONFIG_FABLE_HIFI
+unsigned audio_peq_tone(void);
+void audio_peq_change_tone(unsigned flags);
+#endif
 
 /**
  * The speaker's parametric EQ as a setting: owns the configuration, keeps it

@@ -205,9 +205,14 @@ menu "Airplay ESP Configuration"
             and low pass), loaded from a Room EQ Wizard filter list or edited
             in the web UI (/peq).  Runs in float on the block that leaves the
             resampler, before volume, with an automatic clip-proof preamp and
-            TPDF dither back to 16 bits.  Needs an FPU: ~5 % of a core for
+            TPDF dither on 16-bit outputs.  Needs an FPU: ~5 % of a core for
             10 bands per channel on the ESP32-S3.  Stored in NVS; bypass is
             bit-exact.
+
+    config FABLE_HIFI
+        bool "Fable 48 kHz floating point render and 32-bit I2S"
+        depends on IDF_TARGET_ESP32S3 && AUDIO_PEQ && USB_AUDIO_SOURCE && !DAC_TAS57XX && !DAC_TAS58XX
+        default n
 
     config USB_AUDIO_CAPTURE
         bool "USB capture of the rendered audio (debug)"

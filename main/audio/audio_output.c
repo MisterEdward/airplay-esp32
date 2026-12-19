@@ -33,6 +33,9 @@
 #include "rtsp_server.h"
 
 #include "audio_envelope.h"
+#include "listening.h"
+#include "stereo_lanes.h"
+#include "esp_heap_caps.h"
 #include "audio_receiver.h"
 #include "audio_resample.h"
 #include "dac.h"
@@ -54,6 +57,17 @@
 #endif
 #ifdef CONFIG_DAC_TAS57XX
 #include "dac_tas57xx.h"
+#endif
+
+#ifdef CONFIG_FABLE_HIFI
+static listening_t tone;
+static unsigned tone_flags;
+void audio_output_set_tone(unsigned flags) {
+  __atomic_store_n(&tone_flags, flags, __ATOMIC_RELEASE);
+}
+#define WIRE_WIDTH I2S_DATA_BIT_WIDTH_32BIT
+#else
+#define WIRE_WIDTH I2S_DATA_BIT_WIDTH_16BIT
 #endif
 
 // SIDE NOTE; providing power from GPIO pins is capped ~20mA.
@@ -164,7 +178,7 @@ static bool IRAM_ATTR audio_output_on_sent(i2s_chan_handle_t handle,
   (void)user_ctx;
   if (event && event->size > 0) {
     portENTER_CRITICAL_ISR(&output_cursor_mux);
-    output_sent_frames += event->size / (2U * sizeof(int16_t));
+    output_sent_frames += event->size / (2U * sizeof(wire_sample_t));
     output_last_sent_us = esp_timer_get_time();
     portEXIT_CRITICAL_ISR(&output_cursor_mux);
   }
@@ -223,14 +237,14 @@ static volatile audio_output_tap_fn s_tap;
 static volatile bool s_dac_mute;
 // Zeros written instead of a block while the DAC mute test mode is on.
 #define MUTE_CHUNK_FRAMES 256
-static int16_t s_mute_zeros[MUTE_CHUNK_FRAMES * 2];
+static wire_sample_t s_mute_zeros[MUTE_CHUNK_FRAMES * 2];
 
-static void i2s_submit(const int16_t *pcm, size_t frames) {
+static void i2s_submit(const wire_sample_t *pcm, size_t frames) {
   size_t written = 0;
-  if (i2s_channel_write(tx_handle, pcm, frames * 2 * sizeof(int16_t), &written,
+  if (i2s_channel_write(tx_handle, pcm, frames * 2 * sizeof(*pcm), &written,
                         portMAX_DELAY) == ESP_OK) {
     portENTER_CRITICAL(&output_cursor_mux);
-    output_submitted_frames += written / (2U * sizeof(int16_t));
+    output_submitted_frames += written / (2U * sizeof(wire_sample_t));
     portEXIT_CRITICAL(&output_cursor_mux);
   }
 }
@@ -238,20 +252,40 @@ static void i2s_submit(const int16_t *pcm, size_t frames) {
 /* Every block the DAC gets goes through here.  The tap sees it first; the
  * mute test mode then swaps the samples for zeros of the same length, so
  * the DMA ring, the cursor and the loop's pacing are exactly as unmuted. */
-static void dma_write(const int16_t *pcm, size_t frames) {
+static void dma_write(const render_sample_t *pcm, size_t frames) {
   audio_output_tap_fn tap = s_tap;
-  if (tap) {
-    tap(pcm, frames);
+  bool mute = s_dac_mute;
+#ifdef CONFIG_FABLE_HIFI
+  // Only the LED meter and the debug tap need a 16-bit view.
+  static int32_t wire[256 * 2];
+  static int16_t meter[256 * 2];
+  while (frames) {
+    size_t n = frames > 256 ? 256 : frames;
+    for (size_t i = 0; i < 2 * n; i++) {
+      wire[i] = listening_pack(pcm[i]);
+      meter[i] = (int16_t)(wire[i] / 65536);
+    }
+    led_audio_feed(meter, n);
+    if (tap)
+      tap(meter, n);
+    i2s_submit(mute ? s_mute_zeros : wire, n);
+    pcm += 2 * n;
+    frames -= n;
   }
-  if (!s_dac_mute) {
+#else
+  led_audio_feed(pcm, frames);
+  if (tap)
+    tap(pcm, frames);
+  if (!mute) {
     i2s_submit(pcm, frames);
     return;
   }
-  while (frames > 0) {
+  while (frames) {
     size_t n = frames < MUTE_CHUNK_FRAMES ? frames : MUTE_CHUNK_FRAMES;
     i2s_submit(s_mute_zeros, n);
     frames -= n;
   }
+#endif
 }
 
 /* A bi-amp hybrid flow drives one output per crossover way, so there is no
@@ -277,7 +311,7 @@ static void push_channel_mode_to_dsp(audio_channel_mode_t mode) {
 }
 
 // Apply the selected channel mode to an interleaved stereo buffer (L,R,...).
-static void apply_channel_mode(int16_t *buf, size_t frames) {
+static void apply_channel_mode(render_sample_t *buf, size_t frames) {
   if (audio_output_channel_mode_in_dsp()) {
     return;
   }
@@ -287,7 +321,7 @@ static void apply_channel_mode(int16_t *buf, size_t frames) {
   }
   if (mode == AUDIO_CHANNEL_MONO) {
     for (size_t i = 0; i < frames; i++) {
-      int16_t m = (int16_t)(((int32_t)buf[i * 2] + buf[i * 2 + 1]) / 2);
+      render_sample_t m = (buf[i * 2] + buf[i * 2 + 1]) / 2;
       buf[i * 2] = m;
       buf[i * 2 + 1] = m;
     }
@@ -295,7 +329,7 @@ static void apply_channel_mode(int16_t *buf, size_t frames) {
   }
   size_t src = (mode == AUDIO_CHANNEL_RIGHT) ? 1 : 0;
   for (size_t i = 0; i < frames; i++) {
-    int16_t s = buf[i * 2 + src];
+    render_sample_t s = buf[i * 2 + src];
     buf[i * 2] = s;
     buf[i * 2 + 1] = s;
   }
@@ -305,7 +339,7 @@ static void apply_channel_mode(int16_t *buf, size_t frames) {
  * holding when a flush arrives: the content after it is gone, so this is the
  * last ~8 ms of the old material.  A linear ramp is fine here — the block
  * is short and the alternative is a hard cut. */
-static void fade_tail(int16_t *pcm, size_t frames) {
+static void fade_tail(render_sample_t *pcm, size_t frames) {
   if (frames < 2) {
     if (frames == 1) {
       pcm[0] = pcm[1] = 0;
@@ -315,8 +349,13 @@ static void fade_tail(int16_t *pcm, size_t frames) {
   for (size_t i = 0; i < frames; i++) {
     int32_t gain =
         (int32_t)(((uint64_t)(frames - 1 - i) * 32768ULL) / (frames - 1));
+#ifdef CONFIG_FABLE_HIFI
+    pcm[2 * i] *= gain / 32768.f;
+    pcm[2 * i + 1] *= gain / 32768.f;
+#else
     pcm[2 * i] = (int16_t)(((int32_t)pcm[2 * i] * gain) / 32768);
     pcm[2 * i + 1] = (int16_t)(((int32_t)pcm[2 * i + 1] * gain) / 32768);
+#endif
   }
 }
 
@@ -325,12 +364,17 @@ static int32_t current_volume_target(audio_source_t src) {
   (void)src;
   return 32768;
 #else
+#ifdef CONFIG_FABLE_HIFI
+  return listening_gain(s_volume_q15[src],
+                        __atomic_load_n(&tone_flags, __ATOMIC_ACQUIRE));
+#else
   return s_volume_q15[src];
+#endif
 #endif
 }
 
 #ifdef CONFIG_AUDIO_PEQ
-static void peq_render(int16_t *pcm, size_t frames) {
+static void peq_render(render_sample_t *pcm, size_t frames) {
   const peq_design_t *next = NULL;
   if (s_peq_seq != s_peq_seen) {
     portENTER_CRITICAL(&s_peq_mux);
@@ -344,6 +388,9 @@ static void peq_render(int16_t *pcm, size_t frames) {
 
 static void peq_reset(void) {
   peq_runtime_reset(&s_peq);
+#ifdef CONFIG_FABLE_HIFI
+  tone = (listening_t){0};
+#endif
 }
 
 void audio_output_set_peq(const peq_design_t *design) {
@@ -353,7 +400,7 @@ void audio_output_set_peq(const peq_design_t *design) {
   portEXIT_CRITICAL(&s_peq_mux);
 }
 #else
-static inline void peq_render(int16_t *pcm, size_t frames) {
+static inline void peq_render(render_sample_t *pcm, size_t frames) {
   (void)pcm;
   (void)frames;
 }
@@ -363,7 +410,8 @@ static inline void peq_reset(void) {
 
 // Both polls consume the same generation. A flush that invalidates a
 // pull must still ramp the previous block, which has not reached DMA yet.
-static bool consume_flush(uint32_t *seen, int16_t *held, bool *held_media) {
+static bool consume_flush(uint32_t *seen, render_sample_t *held,
+                          bool *held_media) {
   uint32_t epoch = __atomic_load_n(&s_flush_epoch, __ATOMIC_ACQUIRE);
   if (epoch == *seen)
     return false;
@@ -393,7 +441,7 @@ static void select_ramp(bool airplay_edge) {
 }
 
 static bool start_media(audio_source_t active, bool handover,
-                        const int16_t *pcm, size_t frames) {
+                        const render_sample_t *pcm, size_t frames) {
   envelope_state_t state = audio_envelope_state(&s_env);
   if (state != ENVELOPE_SILENT && state != ENVELOPE_FADING_OUT)
     return false;
@@ -406,8 +454,19 @@ static bool start_media(audio_source_t active, bool handover,
 static void playback_task(void *arg) {
   (void)arg;
   int16_t *pcm = malloc((size_t)READ_CAPACITY_FRAMES * 2 * sizeof(int16_t));
-  int16_t *resample_buf = malloc(MAX_RESAMPLE_FRAMES * 2 * sizeof(int16_t));
-  int16_t *held = malloc(MAX_RESAMPLE_FRAMES * 2 * sizeof(int16_t));
+#ifdef FABLE_PIE
+  fable_pie_ready = stereo_lanes_test();
+  ESP_LOGI(TAG, "Stereo SIMD self-test: %s",
+           fable_pie_ready ? "passed" : "scalar fallback");
+  render_sample_t *resample_buf = heap_caps_aligned_alloc(
+      16, MAX_RESAMPLE_FRAMES * 2 * sizeof(render_sample_t),
+      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+  render_sample_t *resample_buf =
+      malloc(MAX_RESAMPLE_FRAMES * 2 * sizeof(render_sample_t));
+#endif
+  render_sample_t *held =
+      malloc(MAX_RESAMPLE_FRAMES * 2 * sizeof(render_sample_t));
   if (!pcm || !resample_buf || !held) {
     ESP_LOGE(TAG, "Failed to allocate render buffers");
     free(pcm);
@@ -496,7 +555,7 @@ static void playback_task(void *arg) {
     /* ---- pull one block from the active source ---------------------- */
     size_t frames = 0;
     bool media = false;
-    int16_t *play = pcm;
+    render_sample_t *play = NULL;
     if (active == AUDIO_SOURCE_AIRPLAY) {
       frames = audio_receiver_read_ex(pcm, READ_CAPACITY_FRAMES, &media);
       if (frames > 0 && audio_resample_is_active()) {
@@ -516,8 +575,16 @@ static void playback_task(void *arg) {
       }
       frames = FRAME_SAMPLES;
       memset(pcm, 0, frames * 2 * sizeof(int16_t));
-      play = pcm;
       media = false;
+    }
+    if (!play) {
+#ifdef CONFIG_FABLE_HIFI
+      play = resample_buf;
+      for (size_t i = 0; i < frames * 2; i++)
+        play[i] = pcm[i];
+#else
+      play = pcm;
+#endif
     }
 
     /* ---- speaker EQ ------------------------------------------------ */
@@ -546,7 +613,12 @@ static void playback_task(void *arg) {
         s_stats.fades_in++;
         ESP_LOGD(TAG, "Media after silence: fading in (src=%d)", active);
       }
-      audio_envelope_apply(&s_env, play, frames, current_volume_target(active));
+      int32_t target = current_volume_target(active);
+#ifdef CONFIG_FABLE_HIFI
+      listening_process(&tone, play, frames, target,
+                        __atomic_load_n(&tone_flags, __ATOMIC_ACQUIRE));
+#endif
+      audio_envelope_apply(&s_env, play, frames, target);
       apply_channel_mode(play, frames);
       s_stats.frames_rendered += frames;
     } else if (!audio_envelope_is_silent(&s_env)) {
@@ -571,7 +643,7 @@ static void playback_task(void *arg) {
       // Envelope shut and no media: nothing may be audible.  The block is
       // not guaranteed to be zeros: scheduled silence goes through the
       // resampler, whose filter can still hold music from before the fade.
-      memset(play, 0, frames * 2 * sizeof(int16_t));
+      memset(play, 0, frames * 2 * sizeof(*play));
     }
 
     // Let the receiver snapshot its cursor after the last pull of the
@@ -592,10 +664,9 @@ static void playback_task(void *arg) {
 
     /* ---- write the previously held block, hold this one -------------- */
     if (s_held_frames) {
-      led_audio_feed(held, s_held_frames);
       dma_write(held, s_held_frames);
     }
-    memcpy(held, play, frames * 2 * sizeof(int16_t));
+    memcpy(held, play, frames * 2 * sizeof(*play));
     s_held_frames = frames;
     held_media = media;
 
@@ -649,8 +720,8 @@ esp_err_t audio_output_init(void) {
 
   i2s_std_config_t std_cfg = {
       .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(OUTPUT_RATE),
-      .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
-                                                      I2S_SLOT_MODE_STEREO),
+      .slot_cfg =
+          I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(WIRE_WIDTH, I2S_SLOT_MODE_STEREO),
       .gpio_cfg =
           {
               .mclk = I2S_SCK_PIN,
@@ -740,7 +811,7 @@ esp_err_t audio_output_write(const void *data, size_t bytes, TickType_t wait) {
   size_t written = 0;
   esp_err_t err = i2s_channel_write(tx_handle, data, bytes, &written, wait);
   portENTER_CRITICAL(&output_cursor_mux);
-  output_submitted_frames += written / (2U * sizeof(int16_t));
+  output_submitted_frames += written / (2U * sizeof(wire_sample_t));
   portEXIT_CRITICAL(&output_cursor_mux);
   return err;
 }

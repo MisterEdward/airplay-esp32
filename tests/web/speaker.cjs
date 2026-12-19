@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '../../data/www');
 const shotDir = process.env.FABLE_SCREENSHOTS;
 const status = {
+  homekit:{count:1,prefer_verify:false},
   success:true,
   output:{source:'idle',envelope:'silent',dma_underruns:0},
   arbiter:{airplay_connected:false,airplay_playing:false,release_pending:false},
@@ -27,7 +28,7 @@ const events=[
 ].map(([cause,duration_ms],i)=>({id:3-i,start_ms:880000-i*145321,cause,duration_ms,ongoing:false,
   resumed:i<2,sid:30-i,epoch:3,blocks:4,packet_ms:15,ptp_ms:3210,decode_ms:12,transport:'TCP',
   attempts:i===0?1:0,retry:'ptp'}));
-let peq = {enabled:true,active:false,rate:48000,max_bands:16,grid:[20,100,1000,10000,20000],
+let peq = {output_bits:32,loudness:false,fine_volume:false,enabled:true,active:false,rate:48000,max_bands:16,grid:[20,100,1000,10000,20000],
   channels:[0,1].map(()=>({preamp_db:0,bands:[],response:[0,0,0,0,0]}))};
 (async()=>{
   const browser=await chromium.launch({headless:true});
@@ -63,6 +64,10 @@ let peq = {enabled:true,active:false,rate:48000,max_bands:16,grid:[20,100,1000,1
       const pages={'/':'index','/peq':'peq','/eq':'eq','/logs':'logs','/speedtest':'speedtest'};
       if(pages[p])return route.fulfill({path:path.join(root,pages[p]+'.html'),contentType:'text/html'});
       gets.push(p);
+      if(p==='/api/debug/seek_mode'){
+        status.homekit.prefer_verify=url.searchParams.get('verify')==='1';
+        return route.fulfill({json:{verify:status.homekit.prefer_verify}});
+      }
       if(p==='/api/status' && failStatus)return route.fulfill({status:503,body:'offline'});
       if(p==='/api/speedtest/download')return route.fulfill({body:Buffer.alloc(Number(url.searchParams.get('bytes')))});
       if(p==='/api/speedtest/ping')return route.fulfill({body:'pong'});
@@ -131,6 +136,9 @@ let peq = {enabled:true,active:false,rate:48000,max_bands:16,grid:[20,100,1000,1
     assert.match(await page.locator('#events').innerText(),/Saved/);
     await page.locator('#filter').selectOption('now');assert.equal(await page.locator('.event').count(),0);
     await go('Device');await page.locator('#light-form').waitFor();
+    await page.locator('#verify').check();
+    await page.locator('#verify:enabled').waitFor();
+    assert.equal(status.homekit.prefer_verify,true);
     await page.locator('#scan').click();
     await page.getByRole('button',{name:'<i>example</i> · -60 dBm'}).click();
     assert.equal(await page.locator('#ssid').inputValue(),'<i>example</i>');
@@ -154,6 +162,11 @@ let peq = {enabled:true,active:false,rate:48000,max_bands:16,grid:[20,100,1000,1
     assert.equal(await page.locator('#track').innerText(),'Playback unavailable');
     failStatus=false;
     await page.goto('http://fable.test/peq');await page.locator('#bypass:enabled').waitFor();
+    for (const key of ['loudness','fine_volume']) {
+      await page.locator('#'+key).check();
+      await page.locator('#'+key+':enabled').waitFor();
+      assert.deepEqual(JSON.parse(posts.at(-1).body),{[key]:true});
+    }
     await page.locator('#add').click();await page.locator('#bands input').first().fill('500');
     await page.locator('#filters button.primary').click();
     await page.waitForFunction(()=>document.querySelector('#filter-msg').textContent.includes('saved'));

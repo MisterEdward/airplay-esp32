@@ -1,4 +1,5 @@
 #pragma once
+#include "render_sample.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -20,12 +21,13 @@ bool audio_resample_init(uint32_t input_rate, uint32_t output_rate,
  *
  * @param in           Input samples (interleaved stereo int16)
  * @param in_frames    Number of input frames (samples per channel)
- * @param out          Output buffer (int16, must hold max_output_frames)
+ * @param out          Output buffer (render_sample_t, must hold
+ * max_output_frames)
  * @param out_capacity Maximum output frames the buffer can hold
  * @return Number of output frames written
  */
-size_t audio_resample_process(const int16_t *in, size_t in_frames, int16_t *out,
-                              size_t out_capacity);
+size_t audio_resample_process(const int16_t *in, size_t in_frames,
+                              render_sample_t *out, size_t out_capacity);
 
 /**
  * @return true if resampling is active (rates differ)

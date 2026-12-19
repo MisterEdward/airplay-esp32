@@ -5,6 +5,10 @@
 #if CONFIG_OUTPUT_SAMPLE_RATE_HZ != 44100
 
 #include "resampler.h"
+#include "stereo_lanes.h"
+#ifdef FABLE_PIE
+#include "esp_heap_caps.h"
+#endif
 
 #include "esp_log.h"
 #include <stdlib.h>
@@ -32,13 +36,26 @@ static void ensure_float_bufs(size_t in_samples, size_t out_samples) {
   if (in_samples > float_in_cap) {
     free(float_in);
     float_in_cap = in_samples;
+#ifdef FABLE_PIE
+    float_in = heap_caps_aligned_alloc(16, float_in_cap * sizeof(float),
+                                       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
     float_in = malloc(float_in_cap * sizeof(float));
+#endif
+    if (!float_in)
+      float_in_cap = 0;
   }
+#ifdef CONFIG_FABLE_HIFI
+  (void)out_samples;
+#else
   if (out_samples > float_out_cap) {
     free(float_out);
     float_out_cap = out_samples;
     float_out = malloc(float_out_cap * sizeof(float));
+    if (!float_out)
+      float_out_cap = 0;
   }
+#endif
 }
 
 bool audio_resample_init(uint32_t input_rate, uint32_t output_rate,
@@ -84,12 +101,20 @@ bool audio_resample_init(uint32_t input_rate, uint32_t output_rate,
     return false;
   }
 
-  /* Pre-allocate float buffers for typical frame size (352 + margin) */
+  // Reserve the largest supported AirPlay pull before entering the loop.
+#ifdef CONFIG_FABLE_HIFI
+  size_t typical_in = 1025 * (size_t)channels;
+#else
   size_t typical_in = 400 * (size_t)channels;
+#endif
   size_t typical_out = (size_t)(400.0 * fixed_ratio + 16) * (size_t)channels;
   ensure_float_bufs(typical_in, typical_out);
 
-  if (!float_in || !float_out) {
+  if (!float_in
+#ifndef CONFIG_FABLE_HIFI
+      || !float_out
+#endif
+  ) {
     ESP_LOGE(TAG, "Failed to allocate conversion buffers");
     audio_resample_destroy();
     return false;
@@ -103,8 +128,8 @@ bool audio_resample_init(uint32_t input_rate, uint32_t output_rate,
   return true;
 }
 
-size_t audio_resample_process(const int16_t *in, size_t in_frames, int16_t *out,
-                              size_t out_capacity) {
+size_t audio_resample_process(const int16_t *in, size_t in_frames,
+                              render_sample_t *out, size_t out_capacity) {
   if (!resampler || !active) {
     return 0;
   }
@@ -113,6 +138,19 @@ size_t audio_resample_process(const int16_t *in, size_t in_frames, int16_t *out,
   size_t out_samples = out_capacity * (size_t)current_channels;
   ensure_float_bufs(in_samples, out_samples);
 
+  if (!float_in)
+    return 0;
+#ifdef CONFIG_FABLE_HIFI
+  // Write into the render buffer itself. A power-of-two scale commutes
+  // with the FIR, so no extra conversion or rounding pass is needed.
+  for (size_t i = 0; i < in_samples; i++)
+    float_in[i] = in[i];
+  return resampleProcessInterleaved(resampler, float_in, (int)in_frames, out,
+                                    (int)out_capacity, fixed_ratio)
+      .output_generated;
+#else
+  if (!float_out)
+    return 0;
   /* int16 → float [-1.0, 1.0) */
   for (size_t i = 0; i < in_samples; i++) {
     float_in[i] = (float)in[i] * (1.0f / 32768.0f);
@@ -135,6 +173,7 @@ size_t audio_resample_process(const int16_t *in, size_t in_frames, int16_t *out,
   }
 
   return result.output_generated;
+#endif
 }
 
 bool audio_resample_is_active(void) {
@@ -179,8 +218,8 @@ bool audio_resample_init(uint32_t input_rate, uint32_t output_rate,
   return true;
 }
 
-size_t audio_resample_process(const int16_t *in, size_t in_frames, int16_t *out,
-                              size_t out_capacity) {
+size_t audio_resample_process(const int16_t *in, size_t in_frames,
+                              render_sample_t *out, size_t out_capacity) {
   (void)in;
   (void)out;
   (void)out_capacity;

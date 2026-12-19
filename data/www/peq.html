@@ -124,6 +124,14 @@ th,td { padding:9px 7px; border-bottom:1px solid var(--line) }
 <div class="plot"><canvas id="response" aria-label="Applied left and right frequency response"></canvas></div>
 <div class="line"><span class="note"><i class="legend-left"></i> Left &nbsp; <i class="legend-right"></i> Right</span><span id="response-info" class="note"></span></div>
 <p id="peq-msg" class="message" role="status"></p></section>
+<section id="listening" class="section" hidden>
+<div class="line"><h2>Listening at low volume</h2><span class="pill">32-bit I²S</span></div>
+<p class="note">Applies to AirPlay and USB, independently of room EQ.</p>
+<label class="line">Dynamic Loudness <input type="checkbox" id="loudness"></label>
+<p class="note">Gently lift bass and treble at quiet levels. The effect fades out as volume rises.</p>
+<label class="line">Fine volume <input type="checkbox" id="fine_volume"></label>
+<p class="note">Softer steps at the low end. Full volume stays the same.</p>
+<p id="tone-msg" role="status" class="message"></p></section>
 <section class="section"><h2>Listening profiles</h2><p class="note">Apply a starting profile to both channels.</p><div id="profiles" class="profile-list"></div></section>
 <section class="section"><h2>Treble adjustment</h2><form id="treble-form" class="stack">
 <div class="fields"><div class="field"><label for="treble-freq">Shelf frequency</label><select id="treble-freq"><option>3000</option><option>5000</option><option selected>8000</option><option>10000</option></select></div>
@@ -206,11 +214,23 @@ async function applySound(payload, message) {
     return true;
   } catch(e) { notice(message,e.message,true); return false; }
 }
+for(const key of ['loudness','fine_volume']) el(key).onchange=async e=>{
+ const box=e.target;
+ box.disabled=true;
+ try {
+  const result=await write('/api/peq',{[key]:box.checked});
+  if(!result.success)throw Error('Setting rejected');
+  notice('tone-msg','Applied. Saved when playback is idle.');
+ }catch(error){box.checked=!box.checked;notice('tone-msg',error.message,true)}
+ finally{box.disabled=false}
+};
 async function loadSound() {
   try {
     const j = await read('/api/peq');
     if (!Array.isArray(j.channels) || j.channels.length !== 2) throw Error('Invalid response');
     applied = j;
+    el('listening').hidden=j.output_bits!==32;
+    for(const key of ['loudness','fine_volume']) el(key).checked=!!j[key];
     draft = j.channels.map(c=>({preamp_db:c.preamp_db,bands:copyConfig(c.bands)}));
     el('bypass').disabled = false; put('bypass',j.enabled ? 'Bypass EQ' : 'Enable EQ');
     put('response-info',(j.enabled ? 'Enabled' : 'Bypassed')+' · '+j.rate+' Hz');

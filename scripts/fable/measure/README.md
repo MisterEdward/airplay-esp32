@@ -73,3 +73,23 @@ the fit:
   +12 dB), so a fit can under-correct them.  The second measurement shows it.
 - `192.168.68.x` is also used by other networks: check you are home first
   (`mac` in `/api/system/info` is `A4:CB:8F:F8:2F:14`).
+
+## Several listening positions
+
+Keep the same source level, microphone orientation and EQ bypassed. Turn
+off Dynamic Loudness and Fine volume during measurement. Run the existing
+sweep and analysis separately at ear height at the centre, then about
+30–50 cm to either side. Use a fresh directory for each fit since the
+filter names are fixed.
+
+```bash
+python3 ../positions.py resp-centre.npz resp-left.npz resp-right.npz
+python3 ../fit.py resp-room.npz
+```
+
+The position combiner shares a level reference across L and R, caps each
+seat's deviation at 6 dB from the median per frequency, then averages
+power. The grey range in the fit plot shows raw seat variation after level
+matching. Avoid boosting narrow dips found at only one seat. Import L.txt
+and R.txt separately under Sound, then compare with bypass. Never apply
+the synthetic test data as a real profile.

@@ -148,6 +148,10 @@ if __name__ == "__main__":
         for fc, g, q in sorted(filters, key=lambda x: x[0]):
             print(f"   PK {fc:7.1f} Hz {g:+6.2f} dB Q {q:.2f}")
         ref = np.nanmean(resp[(grid >= 300) & (grid <= HI)])
+        if "seats_db" in d:
+            seats = d["seats_db"][:, int(ch == "R"), :]
+            ax.fill_between(grid, seats.min(axis=0)-ref, seats.max(axis=0)-ref,
+                            color="0.75", alpha=.35, label="seat range")
         ax.semilogx(grid, resp - ref, label="measured", color="0.6")
         ax.semilogx(grid, resp - ref + corr, label="predicted with EQ", color="C0")
         ax.semilogx(grid, target - ref, "--", label="target", color="C3")

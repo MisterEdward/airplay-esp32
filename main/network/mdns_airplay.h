@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <stdbool.h>
 
 #include "airplay_profile.h"
 #include "esp_err.h"
@@ -31,6 +32,9 @@ const char *mdns_airplay_model(void);
 const char *mdns_airplay_pairing_id(void);
 esp_err_t mdns_airplay_set_home_ident(int mode);
 int mdns_airplay_get_home_ident(void);
+bool mdns_fast_verify(void);
+unsigned mdns_status_flags(void);
+esp_err_t mdns_set_fast_verify(bool enable);
 int mdns_airplay_probe_mode(void);
 void mdns_airplay_get_profile(airplay_profile_t *profile);
 const char *mdns_airplay_source_version(void);

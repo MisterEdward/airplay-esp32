@@ -59,7 +59,7 @@ typedef size_t (*audio_output_pull_fn)(int16_t *pcm, size_t max_frames,
                                        void *ctx);
 
 /**
- * Output tap: called by the render task with every block exactly as it is
+ * Output tap: a 16-bit monitor of the post-gain signal before DAC mute, as
  * handed to the DAC (post envelope, volume and channel mode), interleaved
  * stereo int16 at the output rate.  Runs in the real-time render task: it
  * must copy and return, never block.
@@ -157,6 +157,9 @@ void audio_output_set_tap(audio_output_tap_fn fn);
 void audio_output_set_dac_mute(bool mute);
 bool audio_output_get_dac_mute(void);
 
+#ifdef CONFIG_FABLE_HIFI
+void audio_output_set_tone(unsigned flags);
+#endif
 #ifdef CONFIG_AUDIO_PEQ
 #include "audio_peq.h"
 /**

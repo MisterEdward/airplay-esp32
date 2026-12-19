@@ -48,6 +48,7 @@
 
 #ifdef CONFIG_AUDIO_PEQ
 #include "audio_peq_store.h"
+#include "listening.h"
 #include <math.h>
 #endif
 
@@ -1435,6 +1436,16 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     if (httpd_query_key_value(query, "lead", value, sizeof(value)) == ESP_OK) {
       mdc_apap_set_local_lead_ms((uint32_t)atoi(value));
     }
+    if (httpd_query_key_value(query, "verify", value, sizeof(value)) ==
+        ESP_OK) {
+      if (strcmp(value, "0") && strcmp(value, "1"))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "verify must be 0 or 1");
+      if (mdns_set_fast_verify(value[0] == '1') != ESP_OK)
+        return httpd_resp_send_err(
+            req, HTTPD_400_BAD_REQUEST,
+            "Verify hint unavailable. Check Home pairing and mDNS.");
+    }
     if (httpd_query_key_value(query, "raop", value, sizeof(value)) == ESP_OK) {
       if (strcmp(value, "0") && strcmp(value, "1")) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
@@ -1475,12 +1486,14 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       }
     }
   }
-  char body[256];
+  char body[320];
   snprintf(body, sizeof(body),
-           "{\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,\"fade\":%s,"
+           "{\"verify\":%s,\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,"
+           "\"fade\":%s,"
            "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,\"blend\":%s,"
            "\"fast\":%s,\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s,"
            "\"home\":%d,\"raop\":%s}",
+           mdns_fast_verify() ? "true" : "false",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
            audio_receiver_get_seq_gate() ? "true" : "false",
@@ -1793,6 +1806,12 @@ static esp_err_t peq_get_handler(httpd_req_t *req) {
   uint32_t rate = audio_peq_store_rate();
 
   cJSON *json = cJSON_CreateObject();
+#ifdef CONFIG_FABLE_HIFI
+  unsigned flags = audio_peq_tone();
+  cJSON_AddNumberToObject(json, "output_bits", 32);
+  cJSON_AddBoolToObject(json, "loudness", flags & LISTEN_LOUDNESS);
+  cJSON_AddBoolToObject(json, "fine_volume", flags & LISTEN_FINE);
+#endif
   cJSON_AddBoolToObject(json, "enabled", cfg->enabled);
   cJSON_AddBoolToObject(json, "active", d->active);
   cJSON_AddNumberToObject(json, "rate", rate);
@@ -1884,6 +1903,19 @@ static esp_err_t peq_post_handler(httpd_req_t *req) {
   audio_peq_store_get(cfg);
 
   bool ok = true;
+#ifdef CONFIG_FABLE_HIFI
+  const cJSON *loud = cJSON_GetObjectItem(json, "loudness");
+  const cJSON *fine = cJSON_GetObjectItem(json, "fine_volume");
+  bool change_tone = loud || fine;
+  unsigned flags = audio_peq_tone();
+  if (loud)
+    flags =
+        (flags & ~LISTEN_LOUDNESS) | (cJSON_IsTrue(loud) ? LISTEN_LOUDNESS : 0);
+  if (fine)
+    flags = (flags & ~LISTEN_FINE) | (cJSON_IsTrue(fine) ? LISTEN_FINE : 0);
+  if ((loud && !cJSON_IsBool(loud)) || (fine && !cJSON_IsBool(fine)))
+    ok = false;
+#endif
   const cJSON *en = cJSON_GetObjectItem(json, "enabled");
   if (cJSON_IsBool(en)) {
     cfg->enabled = cJSON_IsTrue(en);
@@ -1900,11 +1932,16 @@ static esp_err_t peq_post_handler(httpd_req_t *req) {
       ok = false;
     }
   }
+  bool change_eq = en || chans;
   cJSON_Delete(json);
 
   cJSON *resp = cJSON_CreateObject();
   if (ok) {
-    esp_err_t err = audio_peq_store_set(cfg);
+#ifdef CONFIG_FABLE_HIFI
+    if (change_tone)
+      audio_peq_change_tone(flags);
+#endif
+    esp_err_t err = change_eq ? audio_peq_store_set(cfg) : ESP_OK;
     cJSON_AddBoolToObject(resp, "success", true);
     cJSON_AddBoolToObject(resp, "saved", err == ESP_OK);
   } else {

@@ -9,6 +9,11 @@
 // resampler.c
 
 #include "resampler.h"
+#include "stereo_lanes.h"
+#ifdef FABLE_PIE
+#include "esp_heap_caps.h"
+bool fable_pie_ready;
+#endif
 
 #ifdef ENABLE_EXTRAPOLATION
 #include "extrapolator.h"
@@ -152,7 +157,11 @@ static unsigned long gcd(unsigned long a, unsigned long b);
 
 Resample *resampleInit(int numChannels, int numTaps, int numFilters,
                        double lowpassRatio, int flags) {
+  if (numChannels <= 0)
+    return NULL;
   Resample *cxt = calloc(1, sizeof(Resample));
+  if (!cxt)
+    return NULL;
   int i;
 
   if (lowpassRatio > 0.0 && lowpassRatio < 1.0) {
@@ -164,11 +173,13 @@ Resample *resampleInit(int numChannels, int numTaps, int numFilters,
 
   if ((numTaps & 3) || numTaps <= 0 || numTaps > 1024) {
     fprintf(stderr, "must 4-1024 filter taps, and a multiple of 4!\n");
+    free(cxt);
     return NULL;
   }
 
   if (numFilters < 1 || numFilters > 1024) {
     fprintf(stderr, "must be 1-1024 filters!\n");
+    free(cxt);
     return NULL;
   }
 
@@ -184,11 +195,34 @@ Resample *resampleInit(int numChannels, int numTaps, int numFilters,
   cxt->filters =
       (artsample_t **)calloc(cxt->numFilters + 1, sizeof(artsample_t *));
   cxt->tempFilter = malloc(numTaps * sizeof(double));
+  if (!cxt->tempFilter || !cxt->filters) {
+    resampleFree(cxt);
+    return NULL;
+  }
+#ifdef FABLE_PIE
+  // One aligned PSRAM bank replaces 161 small internal allocations for
+  // 44.1 -> 48 kHz. Keep the two hot delay lines in internal SRAM.
+  cxt->filters[0] = heap_caps_aligned_calloc(
+      16, (numFilters + 1) * numTaps, sizeof(artsample_t),
+      MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+  if (!cxt->filters[0]) {
+    resampleFree(cxt);
+    return NULL;
+  }
+#endif
 
   for (i = 0; i <= cxt->numFilters; ++i) {
     int j;
 
+#ifdef FABLE_PIE
+    cxt->filters[i] = cxt->filters[0] + i * numTaps;
+#else
     cxt->filters[i] = calloc(cxt->numTaps, sizeof(artsample_t));
+    if (!cxt->filters[i]) {
+      resampleFree(cxt);
+      return NULL;
+    }
+#endif
 
     if (i < cxt->numFilters) {
       init_filter(cxt, cxt->filters[i], (double)i / cxt->numFilters);
@@ -214,9 +248,23 @@ Resample *resampleInit(int numChannels, int numTaps, int numFilters,
   free(cxt->tempFilter);
   cxt->tempFilter = NULL;
   cxt->buffers = (artsample_t **)calloc(numChannels, sizeof(artsample_t *));
+  if (!cxt->buffers) {
+    resampleFree(cxt);
+    return NULL;
+  }
 
   for (i = 0; i < numChannels; ++i) {
+#ifdef FABLE_PIE
+    cxt->buffers[i] =
+        heap_caps_aligned_calloc(16, cxt->numSamples, sizeof(artsample_t),
+                                 MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+#else
     cxt->buffers[i] = calloc(cxt->numSamples, sizeof(artsample_t));
+#endif
+    if (!cxt->buffers[i]) {
+      resampleFree(cxt);
+      return NULL;
+    }
   }
 
   cxt->outputOffset = numTaps / 2.0;
@@ -767,6 +815,23 @@ ResampleResult resampleProcessInterleaved(Resample *cxt,
             cxt->inputIndex -= cxt->numSamples - cxt->numTaps;
           }
 
+#ifdef FABLE_PIE
+          // Only batch when all four frames would have been consumed
+          // before the output limit. Keep the scalar path at ring edges.
+          if (fable_pie_ready && cxt->numChannels == 2 && numInputFrames >= 4 &&
+              numOutputFrames >= 8 && ratio >= 1.0 && ratio <= 1.5 &&
+              !(cxt->inputIndex & 3) &&
+              cxt->inputIndex + 4 <= cxt->numSamples &&
+              !((uintptr_t)input & 15)) {
+            split_four(input, cxt->buffers[0] + cxt->inputIndex,
+                       cxt->buffers[1] + cxt->inputIndex);
+            input += 8;
+            cxt->inputIndex += 4;
+            res.input_used += 4;
+            numInputFrames -= 4;
+            continue;
+          }
+#endif
           for (i = 0; i < cxt->numChannels; ++i) {
             cxt->buffers[i][cxt->inputIndex] = *input++;
           }
@@ -1176,13 +1241,19 @@ void resampleFree(Resample *cxt) {
   if (cxt) {
     int i;
 
-    for (i = 0; i <= cxt->numFilters; ++i) {
-      free(cxt->filters[i]);
+    free(cxt->tempFilter);
+    if (cxt->filters) {
+#ifdef FABLE_PIE
+      free(cxt->filters[0]);
+#else
+      for (i = 0; i <= cxt->numFilters; i++)
+        free(cxt->filters[i]);
+#endif
     }
 
     free((void *)cxt->filters);
 
-    for (i = 0; i < cxt->numChannels; ++i) {
+    for (i = 0; cxt->buffers && i < cxt->numChannels; ++i) {
       free(cxt->buffers[i]);
     }
 

@@ -33,9 +33,37 @@ bool mdns_airplay_get_raop_classic(void) {
   return s_raop_classic;
 }
 
+// Only signal that a known controller can use the existing authenticated
+// verify path. The actual Home access policy and guest setup stay unchanged.
+static bool prefer_verify;
+bool mdns_fast_verify(void) {
+  return __atomic_load_n(&prefer_verify, __ATOMIC_ACQUIRE);
+}
+static unsigned published_flags(hap_access_t a) {
+  if (mdns_fast_verify() && mdns_airplay_get_home_ident() &&
+      hap_pairings_count())
+    return 0x404;
+  return hap_access_flags(a);
+}
+unsigned mdns_status_flags(void) {
+  return published_flags(hap_access_get());
+}
+esp_err_t mdns_set_fast_verify(bool enable) {
+  bool previous = mdns_fast_verify();
+  if (enable && (!mdns_airplay_get_home_ident() || !hap_pairings_count()))
+    return ESP_ERR_INVALID_STATE;
+  __atomic_store_n(&prefer_verify, enable, __ATOMIC_RELEASE);
+  esp_err_t err = mdns_airplay_publish_access();
+  if (err != ESP_OK) {
+    __atomic_store_n(&prefer_verify, previous, __ATOMIC_RELEASE);
+    mdns_airplay_publish_access();
+  }
+  return err;
+}
+
 #ifndef CONFIG_AIRPLAY_FORCE_V1
 static const char *access_flags(hap_access_t access) {
-  return hap_access_flags(access) == 0x404 ? "0x404" : "0x4";
+  return published_flags(access) == 0x404 ? "0x404" : "0x4";
 }
 static const char *access_level(hap_access_t access) {
   return !access.enabled || !access.level ? "0" : access.level == 1 ? "1" : "2";

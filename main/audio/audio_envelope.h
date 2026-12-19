@@ -1,4 +1,5 @@
 #pragma once
+#include "render_sample.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -68,8 +69,9 @@ void audio_envelope_fade_in(audio_envelope_t *env);
  * With wait_for_pcm, a closed envelope waits for the first block with a
  * nonzero sample in either channel or 50 ms of silent media, whichever
  * comes first. A cancelled fade-out reverses as usual. */
-bool audio_envelope_start_media(audio_envelope_t *env, const int16_t *pcm,
-                                size_t frames, bool wait_for_pcm);
+bool audio_envelope_start_media(audio_envelope_t *env,
+                                const render_sample_t *pcm, size_t frames,
+                                bool wait_for_pcm);
 
 /** Start a fade-out from the current level towards silence. */
 void audio_envelope_fade_out(audio_envelope_t *env);
@@ -89,8 +91,8 @@ void audio_envelope_set_volume_now(audio_envelope_t *env, int32_t volume_q15);
  * @return true if any sample in the block is non-silent after gain (i.e. the
  *         envelope was not fully closed for the whole block)
  */
-bool audio_envelope_apply(audio_envelope_t *env, int16_t *pcm, size_t frames,
-                          int32_t volume_target_q15);
+bool audio_envelope_apply(audio_envelope_t *env, render_sample_t *pcm,
+                          size_t frames, int32_t volume_target_q15);
 
 /** Current fade state. */
 envelope_state_t audio_envelope_state(const audio_envelope_t *env);

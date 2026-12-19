@@ -1,4 +1,7 @@
 #include "audio_peq.h"
+#ifdef CONFIG_FABLE_HIFI
+#include "stereo_lanes.h"
+#endif
 
 #include <ctype.h>
 #include <math.h>
@@ -437,6 +440,7 @@ static void run_cascade(const peq_design_t *d, int ch, peq_state_t *st,
   }
 }
 
+#ifndef CONFIG_FABLE_HIFI
 static inline uint32_t xorshift(uint32_t *s) {
   uint32_t x = *s;
   x ^= x << 13;
@@ -452,8 +456,9 @@ static inline float tpdf(uint32_t *s) {
   return ((float)xorshift(s) - (float)xorshift(s)) * k;
 }
 
-void peq_process(peq_runtime_t *rt, const peq_design_t *next, int16_t *pcm,
-                 size_t frames) {
+#endif
+void peq_process(peq_runtime_t *rt, const peq_design_t *next,
+                 render_sample_t *pcm, size_t frames) {
   if (next && !next->active && !rt->cur.active) {
     rt->cur = *next; // bypass to bypass: nothing to fade
     next = NULL;
@@ -477,8 +482,18 @@ void peq_process(peq_runtime_t *rt, const peq_design_t *next, int16_t *pcm,
     for (size_t base = 0; base < frames; base += PEQ_CHUNK) {
       int n = (int)(frames - base < PEQ_CHUNK ? frames - base : PEQ_CHUNK);
       bool signal = false;
-      for (int k = 0; k < n; k++) {
-        int16_t s = pcm[(base + (size_t)k) * 2 + (size_t)ch];
+      int offset = 0;
+#ifdef FABLE_PIE
+      if (fable_pie_ready && !((uintptr_t)pcm & 15)) {
+        for (; offset + 4 <= n; offset += 4) {
+          float *left = (ch ? wet : in) + offset;
+          float *right = (ch ? in : wet) + offset;
+          split_four(pcm + 2 * (base + offset), left, right);
+        }
+      }
+#endif
+      for (int k = offset; k < n; k++) {
+        render_sample_t s = pcm[(base + (size_t)k) * 2 + (size_t)ch];
         in[k] = (float)s;
         signal |= s != 0;
       }
@@ -496,6 +511,10 @@ void peq_process(peq_runtime_t *rt, const peq_design_t *next, int16_t *pcm,
       }
       for (int k = 0; k < n; k++) {
         float y = wet[k];
+#ifdef CONFIG_FABLE_HIFI
+        (void)signal;
+        pcm[(base + (size_t)k) * 2 + (size_t)ch] = y;
+#else
         // Silence in, silence out: a ringing tail below half an LSB, on a
         // zero input, is not worth turning into dither noise.
         if (signal || fabsf(y) >= 0.5f) {
@@ -509,6 +528,7 @@ void peq_process(peq_runtime_t *rt, const peq_design_t *next, int16_t *pcm,
           q = -32768;
         }
         pcm[(base + (size_t)k) * 2 + (size_t)ch] = (int16_t)q;
+#endif
       }
     }
   }

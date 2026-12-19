@@ -17,6 +17,14 @@ $CC $FLAGS -I main/audio tests/host/test_fade_start.c main/audio/audio_envelope.
 $CC $FLAGS -I main/audio tests/host/test_peq.c main/audio/audio_peq.c -lm \
   -o "$out/test_peq"
 "$out/test_peq"
+$CC $FLAGS -DCONFIG_FABLE_HIFI -I main/audio -I components/audio-resampler \
+  tests/host/test_listening.c main/audio/audio_peq.c main/audio/audio_envelope.c \
+  -lm -o "$out/test_listening"
+"$out/test_listening"
+$CC $FLAGS -D_DEFAULT_SOURCE -Wno-sign-compare -I components/audio-resampler \
+  tests/host/test_resample_hifi.c components/audio-resampler/resampler.c \
+  -lm -o "$out/test_resample_hifi"
+"$out/test_resample_hifi"
 if [ -f tests/host/test_timing.c ]; then
   $CC $FLAGS -I main -I main/audio -I main/network -I tests/host/fakes \
     tests/host/test_timing.c -lm -o "$out/test_timing"

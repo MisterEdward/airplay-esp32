@@ -1,4 +1,5 @@
 #pragma once
+#include "render_sample.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,8 +17,8 @@
  * Runs in the render task on the block that leaves the resampler, before the
  * envelope applies volume and fades.  The filters are processed in float
  * (Direct Form I: the state is the real signal history, so a coefficient
- * change does not upset it), and the result is requantised to 16 bits with
- * TPDF dither.
+ * change does not upset it), and Fable keeps the result in float through gain.
+ * Narrow builds use TPDF dither at the 16-bit boundary.
  *
  * A new design never replaces the old one mid-signal: the render task picks
  * it up at a block boundary and crossfades the old cascade's output into
@@ -91,7 +92,11 @@ typedef struct {
   peq_state_t st[PEQ_CHANNELS][PEQ_MAX_BANDS];
   uint32_t rng; // dither noise
   // Scratch, here rather than on the render task's stack.
-  float in[PEQ_CHUNK], wet[PEQ_CHUNK], dry[PEQ_CHUNK];
+#ifdef CONFIG_FABLE_HIFI
+  _Alignas(16)
+#endif
+      float in[PEQ_CHUNK],
+      wet[PEQ_CHUNK], dry[PEQ_CHUNK];
 } peq_runtime_t;
 
 /** Fill a flat, enabled-but-empty configuration. */
@@ -141,10 +146,10 @@ void peq_runtime_init(peq_runtime_t *rt);
 void peq_runtime_reset(peq_runtime_t *rt);
 
 /**
- * Process interleaved stereo int16 in place.
+ * Process interleaved stereo in render_sample_t units in place.
  *
  * @param next  a new design to switch to during this block (crossfaded from
  *              the current one), or NULL to keep the current one
  */
-void peq_process(peq_runtime_t *rt, const peq_design_t *next, int16_t *pcm,
-                 size_t frames);
+void peq_process(peq_runtime_t *rt, const peq_design_t *next,
+                 render_sample_t *pcm, size_t frames);

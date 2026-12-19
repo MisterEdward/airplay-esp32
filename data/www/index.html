@@ -224,6 +224,10 @@ body:not(.listening) .mast { border-bottom:1px solid var(--line); background:#fa
 <section class="section" id="pc-section" hidden><h2>PC audio</h2><div class="stack"><p id="pc-state" class="muted"></p><div><button id="wake">Wake PC</button></div><p id="wake-msg" class="message" role="status"></p>
 <form id="pc-form" class="stack"><div class="fields"><div class="field"><label for="wol">Wake-on-LAN MAC</label><input id="wol" placeholder="aa:bb:cc:dd:ee:ff"></div><div class="field"><label for="feedback">USB feedback</label><select id="feedback"><option value="auto">Automatic</option><option value="windows">Windows (16.16)</option><option value="mac">macOS / Linux (10.14)</option></select></div></div>
 <small>Feedback changes take effect when the PC next starts audio.</small><div><button>Save PC settings</button></div><p class="message" id="pc-msg"></p></form></div></section>
+<section class="section" id="pairing-lab" hidden><h2>AirPlay reconnection</h2>
+<label class="line">Prefer fast verification <input id="verify" type="checkbox"></label>
+<p class="note">Experimental, until restart. Invite paired Home devices to reconnect faster. Guest access stays enabled when allowed by Home. Switch off if a device cannot connect.</p>
+<p id="verify-msg" class="message" role="status"></p></section>
 <section class="section"><h2>Maintenance</h2><div class="stack">
 <form id="ota-form" class="stack"><div class="field"><label for="firmware">Firmware image (.bin)</label><input type="file" id="firmware" accept=".bin,application/octet-stream" required></div>
 <small>Updating interrupts AirPlay and restarts the speaker. Use a firmware image built for this board.</small>
@@ -354,11 +358,29 @@ function showPlayback(d) {
     }
   } else el('pc-section').hidden = true;
 }
+el('verify').onchange=async e=>{
+ const box=e.target;
+ box.disabled=true;
+ try{
+  const result=await read('/api/debug/seek_mode?verify='+(box.checked?'1':'0'));
+  if(result.verify!==box.checked) throw Error('Unsupported firmware');
+  put('verify-msg','Discovery updated. Reconnect to test.');
+ }catch(err){box.checked=!box.checked;put('verify-msg','Could not update discovery.');}
+ finally{box.disabled=false}
+};
 async function refreshStatus() {
   if (statusBusy || document.hidden) return;
   statusBusy = true;
   try {
     const d = await read('/api/status');
+    const box=el('verify');
+    el('pairing-lab').hidden=!(d.homekit?.count && typeof d.homekit.prefer_verify==='boolean');
+    if(!box.disabled){
+      box.checked=!!d.homekit?.prefer_verify;
+      box.parentElement.hidden=!!d.arbiter?.airplay_connected;
+      if(d.arbiter?.airplay_connected) put('verify-msg','Disconnect AirPlay before changing this option.');
+      else if(el('verify-msg').textContent.startsWith('Disconnect')) put('verify-msg','');
+    }
     if (!d.success || !d.output) throw Error('Invalid status');
     snapshot = d; statusOkay = true; showPlayback(d);
     if (pageName === 'activity') updateActivity(d);
@@ -593,7 +615,8 @@ async function collectHistory() {
 function updateActivity(d) {
   if (document.hidden || pageName !== 'activity') return;
   const t = d.timing || {}, p = d.ptp || {}, f = d.firmware || {};
-  activityReport = {firmware:f.commit,uptime_s:f.uptime_s,timing:t,
+  const kb=n=>n==null?'—':Math.round(n/1024)+' KiB';
+  activityReport = {memory:d.memory,firmware:f.commit,uptime_s:f.uptime_s,timing:t,
     ptp:{locked:p.locked,rejoins:p.rejoins,outliers:p.outliers,last_sync_age_ms:p.last_sync_age_ms},
     dma_underruns:d.output?.dma_underruns};
   displayFields('totals',[['Since boot',t.dropout_count],['Time lost',spanText(t.dropout_ms)],
@@ -602,6 +625,9 @@ function updateActivity(d) {
     ['Clock error',t.scheduled ? t.err_us+' µs' : '—'],['PTP clock',p.locked ? 'Locked' : 'Unlocked'],
     ['Last sync',spanText(p.last_sync_age_ms)],['PTP rejoins',p.rejoins],['Last packet',spanText(t.last_packet_age_ms)],
     ['Last decoded audio',spanText(t.last_pcm_age_ms)],['Packet drops',t.packets_dropped],['Concealed',spanText(t.concealed_ms)],
+    ['Free internal RAM',kb(d.memory?.ram_free)],['Minimum RAM',kb(d.memory?.ram_min)],
+    ['Largest RAM block',kb(d.memory?.ram_largest)],['Free PSRAM',kb(d.memory?.psram_free)],
+    ['Stereo processing',d.memory?.stereo_simd?'SIMD':'Scalar'],
     ['DMA underruns',d.output?.dma_underruns],['Missed log entries',t.trace_lost]]);
   if (deviceInfo) {
     const i = deviceInfo;
