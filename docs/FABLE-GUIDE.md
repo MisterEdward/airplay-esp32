@@ -403,10 +403,79 @@ accepts `kb` for the next SETUP and the following volatile switches.
   A successful command response alone cannot confirm the jump. Check
   `/api/dropouts` for gaps after the seek. A native reply takes priority
   before the fallback starts. Other senders always use the native relay.
-  On the S3 HiFi build the controller task makes one 320 px preview per
-  controller and artwork sequence for 512 px JPEGs over 48 KiB. Check the
-  debug log for `preview` and `queue`. If conversion fails the original is
-  sent. The web card and native relay always keep the original.
+  On the S3 HiFi build the controller tasks share one 320 px preview per
+  artwork sequence for 512 px JPEGs over 48 KiB. Check the debug log for
+  one `preview seq=` line and multiple `queue` replies with the same size
+  across controllers. The cache validates against the current artwork
+  even on hits. A clear or a sequence change during conversion invalidates
+  the result. Unsupported formats and failed conversions use the original.
+  The web card and native relay always keep the original.
+
+  **Catalog experiment.** Only a DMAP `aeSI` tag supplies a store song ID.
+  Do not reinterpret `mper` or the item's generated UUID as a catalog ID.
+  To replay a verified Apple Music subscription item from a native trace,
+  POST JSON to `/api/now-playing/catalog` with the current `artwork_seq`,
+  `title`, `artist`, `album` from `/api/status` → `now_playing`, a positive
+  numeric `store_id`, and the boolean `lyrics_available`. Use true only for
+  a confirmed subscription track with lyrics. This optional LAN test
+  endpoint is unauthenticated like the rest of the web API. It refuses
+  stale artwork sequences, mismatched text and conflicting IDs. The hint
+  is RAM-only and is cleared when title, artist or album changes or on
+  disconnect. No background search, downloads or song-specific mappings.
+  In the Mac fallback verify fields 24, 54, 55 and 104 on a metadata reply.
+  On macOS 27.2.1 the MediaRemote encoder and decoder identify field 104
+  as lyricsAdamID (int64). Using the song ID there is experimental. The
+  older pyatv schema does not expose this field.
+  An artwork-only completion must still have empty metadata. With
+  `mrp_relay` at DEBUG look for `requested lyrics` on a type 32 request
+  with field 6 set. The test only supplies metadata. It does not supply
+  lyrics text or timed data. Neither the three-field test nor the
+  four-field test enabled the native Lyrics button on this iPhone.
+  A macOS MediaPlayer check reported hasLyrics=1. A separate local
+  synthetic text in ContentItem field 7 did not survive MRContentItem
+  conversion on this Mac. This does not establish an iOS restriction.
+  Queue requests can also specify repeated contentItemIdentifiers
+  (field 12). Send the current item once if selected. Return an empty
+  completion when a request arrives after a skip for an old identifier.
+  In DEBUG logs check by_id, match, lyrics_available and requested lyrics
+  independently. A positive flag is not proof of an iOS UI result.
+
+  The by-ID build also left Lyrics disabled. The iPhone requested the
+  cover by ID and metadata by range. Full lyrics were accessible from
+  the album. No request had includeLyrics. Do not infer this is a
+  permanent platform restriction. Recheck on a known working remote
+  session before adding fields or advertising queue editing support.
+
+  **Music vs Control Center.** For a short test set both rtsp_handlers
+  and mrp_relay to DEBUG. Keep one controller session open. Match each
+  sid and request number for POST /command with local type 1 (transport)
+  or 32 (queue). Exclude periodic /feedback and restore both to INFO
+  afterwards. In the iPhone Music test all three /command POSTs were
+  metadata lookups, even after pressing pause. Control Center sent
+  commands 2 and 1 and both were reflected in set_playing. Command 58
+  (PrepareForSetQueue) at launch is unsupported. Whether that affects
+  controls or lyrics is unknown. A response to it must not falsely
+  claim the Mac can accept a new playback queue.
+
+  **Listening room lyrics.** Tap Lyrics below the progress bar on the
+  speaker web page. Only while the panel is open and visible, the browser
+  sends artist, title, album and duration to LRCLIB for each song. An
+  alternate edition search uses artist and title and checks duration.
+  Text and timestamps stay in the browser. Closing the panel cancels
+  requests and stops extra polling. One result is reused in memory.
+  Timed lines follow now_playing.playhead_s (seconds including fractional
+  RTP position and elapsed playback, excluding pauses). The browser
+  interpolates locally and checks status about once a second. Scroll to
+  read ahead, tap Follow lyrics to return. Minus delays, plus advances in
+  0.5 s steps. Tap the number to reset. Plain lyrics have no timing.
+  Test acoustic alignment separately from UI clock and recording
+  timestamp accuracy. Run tests/web/lyrics.cjs
+  with Node and Playwright Chromium against synthetic data. For updates,
+  back up the installed page and use /api/fs/upload with the path
+  /spiffs/www/index.html while idle. Compare the GET / response to
+  data/www/index.html after upload. Firmware OTA alone leaves SPIFFS
+  unchanged.
+
   Open `http://192.168.68.104/api/debug/seek_mode?mrp=0` to turn off
   local replies for this boot. Active local controllers disconnect,
   audio keeps playing. Use `mrp=1` to enable it for new controller
