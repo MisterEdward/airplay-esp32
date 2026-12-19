@@ -2448,6 +2448,8 @@ static void parse_progress(const char *progress_str, uint32_t sample_rate,
     }
 
     meta->position_secs = (uint32_t)((current - start) / sample_rate);
+    meta->position_fraction_ms =
+        (uint16_t)(((current - start) % sample_rate) * 1000 / sample_rate);
     meta->duration_secs = (uint32_t)((end - start) / sample_rate);
 
     char pos_str[16], dur_str[16];

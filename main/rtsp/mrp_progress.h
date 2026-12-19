@@ -29,7 +29,7 @@ static inline void mrp_progress_pause(mrp_progress_t *p, int64_t now,
 }
 
 static inline double mrp_progress_position(mrp_progress_t p, int64_t now,
-                                           uint32_t seconds,
+                                           double seconds,
                                            uint32_t duration) {
   int64_t until = p.paused_us ? p.paused_us : now;
   double value = seconds;

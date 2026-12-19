@@ -230,8 +230,10 @@ static bool snapshot(struct mrp_local *l) {
       .store_id = meta.store_id,
       .lyrics_available = meta.lyrics_available,
       .duration = meta.duration_secs,
-      .position = mrp_progress_position(progress, esp_timer_get_time(),
-                                        meta.position_secs, meta.duration_secs),
+      .position = mrp_progress_position(
+          progress, esp_timer_get_time(),
+          meta.position_secs + meta.position_fraction_ms / 1000.0,
+          meta.duration_secs),
       .paused = session.stream_paused,
       .has_art = meta.has_artwork,
       .volume = volume};

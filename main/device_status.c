@@ -94,6 +94,7 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
       if (data->metadata.duration_secs) {
         s_meta.duration_secs = data->metadata.duration_secs;
         s_meta.position_secs = data->metadata.position_secs;
+        s_meta.position_fraction_ms = m->position_fraction_ms;
         mrp_progress_set(&s_progress, esp_timer_get_time());
         updated_meta = true;
       }
@@ -346,6 +347,13 @@ cJSON *device_status_build_json(void) {
       cJSON_AddStringToObject(np, "album", s_meta.album);
       cJSON_AddNumberToObject(np, "duration_s", s_meta.duration_secs);
       cJSON_AddNumberToObject(np, "position_s", s_meta.position_secs);
+      if (s_progress.anchor_us && s_meta.duration_secs) {
+        double seconds =
+            s_meta.position_secs + s_meta.position_fraction_ms / 1000.0;
+        double now = mrp_progress_position(s_progress, esp_timer_get_time(),
+                                           seconds, s_meta.duration_secs);
+        cJSON_AddNumberToObject(np, "playhead_s", now);
+      }
       cJSON_AddNumberToObject(
           np, "age_s",
           (double)((esp_timer_get_time() - s_meta_us) / 1000000LL));

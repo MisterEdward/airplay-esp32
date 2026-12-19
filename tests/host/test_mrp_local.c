@@ -18,6 +18,7 @@ typedef struct {
   bool lyrics_available;
   bool has_artwork;
   uint32_t duration_secs, position_secs;
+  uint16_t position_fraction_ms;
 } rtsp_metadata_t;
 typedef struct {
   uint32_t rc_stream_cnt, sid;
@@ -210,6 +211,10 @@ int main(void) {
   assert(handle(seek) && seeks == 2);
   mrp_progress_set(&progress_clock, fake_now);
   metadata.position_secs = 12;
+  metadata.position_fraction_ms = 625;
+  mrp_local_poll(&c);
+  assert(c.rc_local->state.position == 12.625);
+  metadata.position_fraction_ms = 0;
   mrp_local_poll(&c);
   unsigned before = events;
   fake_now += 5250000;

@@ -36,6 +36,7 @@ typedef struct {
   char album[METADATA_STRING_MAX];  // Album name (DMAP asal / bplist albumName)
   char genre[METADATA_STRING_MAX];  // Genre (DMAP asgn)
   uint32_t duration_secs;           // Total track duration in seconds
+  uint16_t position_fraction_ms;    // Fraction from an RTP progress report
   uint32_t position_secs;           // Current playback position in seconds
   uint64_t store_id;
   bool lyrics_available;
