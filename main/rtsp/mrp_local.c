@@ -27,7 +27,8 @@ typedef struct {
   uint32_t stream;
   int64_t deadline;
   char id[65];
-  bool subscribed;
+  bool now_playing, volume_updates;
+  float volume;
   uint32_t revision;
 } local_stream_t;
 
@@ -35,7 +36,7 @@ typedef struct {
 // rather than on the 8 KiB RTSP stack.
 struct mrp_local {
   uint32_t owner, revision, art_seq;
-  char name[64], group[64], output[37], item[40];
+  char name[64], group[64], output[37], item[40], endpoint[37];
   rtsp_metadata_t meta;
   mrp_state_t state;
   local_stream_t streams[LOCAL_STREAMS];
@@ -65,7 +66,7 @@ static bool snapshot(struct mrp_local *l) {
       strcmp(meta.artist, l->meta.artist) || strcmp(meta.album, l->meta.album);
   if (item)
     uuid(l->item);
-  if (item || session.stream_paused != s->paused || volume != s->volume ||
+  if (item || session.stream_paused != s->paused ||
       meta.has_artwork != s->has_art || meta.duration_secs != s->duration ||
       meta.position_secs != s->position)
     ++l->revision;
@@ -75,6 +76,7 @@ static bool snapshot(struct mrp_local *l) {
                      .model = mdns_airplay_model(),
                      .group = l->group,
                      .output = l->output,
+                     .endpoint = l->endpoint,
                      .item = l->item,
                      .title = l->meta.title,
                      .artist = l->meta.artist,
@@ -109,17 +111,59 @@ static bool send_frame(rtsp_conn_t *conn, local_stream_t *slot, unsigned type,
   return sent;
 }
 
+// A native subscription gets one event containing a run of framed
+// protobufs. Publish a consistent snapshot so the player, queue and
+// volume belong to the same subscription, even during a track change.
 static void publish(rtsp_conn_t *conn, local_stream_t *slot, bool initial) {
-  if (initial) {
-    static const unsigned types[] = {MRP_AVAILABLE, MRP_CAPABILITIES,
-                                     MRP_CLIENT, MRP_PLAYER};
-    for (size_t i = 0; i < sizeof(types) / sizeof(*types); ++i)
-      if (!send_frame(conn, slot, types[i], NULL, true))
-        return;
+  struct mrp_local *l = conn->rc_local;
+  bool volume =
+      slot->volume_updates && (initial || l->state.volume != slot->volume);
+  bool track = slot->now_playing && l->meta.title[0] &&
+               (initial || l->revision != slot->revision);
+  if (!volume && !track)
+    return;
+  unsigned types[6];
+  size_t count = 0;
+  if (initial && volume) {
+    types[count++] = MRP_AVAILABLE;
+    types[count++] = MRP_CAPABILITIES;
   }
-  if (send_frame(conn, slot, MRP_VOLUME, NULL, true) &&
-      send_frame(conn, slot, MRP_STATE, NULL, true))
-    slot->revision = conn->rc_local->revision;
+  if (track && (initial || !slot->revision))
+    types[count++] = MRP_CLIENT;
+  if (volume)
+    types[count++] = MRP_VOLUME;
+  if (track) {
+    if (initial || !slot->revision)
+      types[count++] = MRP_PLAYER;
+    types[count++] = MRP_STATE;
+  }
+  const size_t cap = 4096;
+  uint8_t *buf = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!buf)
+    return;
+  size_t used = 0;
+  for (size_t i = 0; i < count; ++i) {
+    char id[37];
+    uuid(id);
+    size_t n =
+        mrp_encode(buf + used, cap - used, types[i], id, NULL, &l->state, true);
+    if (!n) {
+      free(buf);
+      return;
+    }
+    used += n;
+  }
+  bool sent = rtsp_relay_write_local(conn, slot->stream, buf, used);
+  free(buf);
+  if (sent) {
+    if (volume)
+      slot->volume = l->state.volume;
+    if (track)
+      slot->revision = l->revision;
+  }
+  ESP_LOGD(TAG, "sid=%u update track=%d volume=%d frames=%u bytes=%u sent=%d",
+           (unsigned)conn->sid, track, volume, (unsigned)count, (unsigned)used,
+           sent);
 }
 
 void mrp_local_poll(rtsp_conn_t *conn) {
@@ -143,7 +187,7 @@ void mrp_local_poll(rtsp_conn_t *conn) {
                (unsigned)slot->stream);
       send_frame(conn, slot, MRP_DEVICE, &req, true);
     }
-    if (slot->subscribed && slot->revision != l->revision)
+    if (slot->now_playing || slot->volume_updates)
       publish(conn, slot, false);
   }
 }
@@ -161,7 +205,12 @@ static void process(rtsp_conn_t *conn, local_stream_t *slot,
     send_frame(conn, slot, MRP_DEVICE, r, true);
     break;
   case MRP_SUBSCRIBE:
-    slot->subscribed = true;
+    ESP_LOGD(TAG, "sid=%u subscribe player=%d volume=%d", (unsigned)conn->sid,
+             r->now_playing, r->volume_updates);
+    slot->now_playing = r->now_playing;
+    slot->volume_updates = r->volume_updates;
+    if (!slot->now_playing)
+      slot->revision = 0;
     publish(conn, slot, true);
     if (r->id[0])
       send_frame(conn, slot, 0, r, true);
@@ -216,6 +265,7 @@ bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
       return false;
     }
     l->owner = session.sid;
+    uuid(l->endpoint);
     conn->rc_local = l;
   }
   local_stream_t *slot = NULL, *empty = NULL;

@@ -19,6 +19,7 @@ int main(void) {
   mrp_state_t s = {.name = "Bedroom",
                    .model = "Fable1,1",
                    .output = "output",
+                   .endpoint = "device",
                    .group = "endpoint",
                    .title = "Piesă",
                    .artist = "Artist",
@@ -53,6 +54,15 @@ int main(void) {
   const uint8_t *p = cmd;
   size_t left = sizeof(cmd);
   assert(mrp_next(&p, &left, &r) && r.command == 5 && !strcmp(r.id, "abc"));
+  const uint8_t sub[] = {9, 8, 16, 170, 1, 4, 16, 1, 24, 0};
+  p = sub;
+  left = sizeof(sub);
+  assert(mrp_next(&p, &left, &r) && !left && r.now_playing &&
+         !r.volume_updates);
+  const uint8_t request[] = {10, 8, 32, 170, 2, 5, 90, 3, 'q', 'i', 'd'};
+  p = request;
+  left = sizeof(request);
+  assert(mrp_next(&p, &left, &r) && !left && !strcmp(r.queue_id, "qid"));
   uint8_t vol[] = {10, 8, 51, 186, 3, 5, 13, 0, 0, 0, 63};
   p = vol;
   left = sizeof(vol);

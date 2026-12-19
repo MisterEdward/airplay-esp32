@@ -111,7 +111,15 @@ bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req) {
   while (body.n) {
     if (!field(&body, &f))
       return false;
-    if (req->type == MRP_COMMAND && f.number == 1) {
+    if (req->type == MRP_SUBSCRIBE && !f.wire) {
+      if (f.number == 2)
+        req->now_playing = f.value != 0;
+      if (f.number == 3)
+        req->volume_updates = f.value != 0;
+    } else if (req->type == MRP_QUEUE && f.number == 11) {
+      if (!copy_id(req->queue_id, &f))
+        return false;
+    } else if (req->type == MRP_COMMAND && f.number == 1) {
       if (has_value || f.wire || f.value > UINT32_MAX)
         return false;
       req->command = f.value;
@@ -207,6 +215,8 @@ static void end(writer_t *w, size_t pos) {
 
 static void client(writer_t *w, unsigned key) {
   size_t c = begin(w, key);
+  // A single logical player. Use the same client key in every path.
+  number(w, 1, 1);
   text(w, 2, "com.apple.Music");
   text(w, 7, "Music");
   end(w, c);
@@ -221,16 +231,19 @@ static void path(writer_t *w, unsigned key) {
   size_t player = begin(w, 3);
   text(w, 1, "Music");
   text(w, 2, "Music");
+  number(w, 6, 0);
   end(w, player);
   end(w, p);
 }
 
 static void device(writer_t *w, const mrp_state_t *s) {
   size_t d = begin(w, 20);
-  text(w, 1, s->group);
+  // The endpoint, the AirPlay group and the physical output have
+  // separate identities in a native DEVICE_INFO.
+  text(w, 1, s->endpoint);
   text(w, 2, s->name);
   text(w, 3, "Mac");
-  text(w, 5, "com.apple.Music");
+  text(w, 5, "com.apple.mediaremoted");
   number(w, 7, 1);
   number(w, 8, 64);
   text(w, 12, "com.apple.Music");
@@ -249,9 +262,12 @@ static void device(writer_t *w, const mrp_state_t *s) {
   end(w, rx);
   number(w, 29, 1);
   text(w, 32, s->group);
+  number(w, 38, 1);
   text(w, 42, s->group);
   number(w, 45, 1);
   number(w, 46, 1);
+  number(w, 47, 2);
+  text(w, 50, s->name);
   end(w, d);
 }
 
@@ -281,6 +297,7 @@ static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
   number(w, 19, s->has_art);
   real64(w, 35, s->position);
   real32(w, 39, s->paused ? 0 : 1);
+  real32(w, 59, 1);
   number(w, 64, 1);
   number(w, 65, 1);
   if (s->has_art)
@@ -290,13 +307,21 @@ static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
     bytes(w, 3, s->art, s->art_len);
   text(w, 11, s->item);
   end(w, item);
-  if (req)
-    text(w, 4, req->id);
-  path(w, 5);
+  if (req) {
+    text(w, 4, req->queue_id[0] ? req->queue_id : req->id);
+    path(w, 5);
+  }
   text(w, 7, "Fable");
   end(w, queue);
-  text(w, 5, "Music");
-  number(w, 6, s->paused ? 2 : 1);
+  // Artwork replies complete a queue request, not a new player update.
+  if (!req) {
+    text(w, 5, "Music");
+    number(w, 6, s->paused ? 2 : 1);
+  }
+  size_t caps = begin(w, 8);
+  if (!req)
+    number(w, 1, 1); // requestByRange, queue contains just the current track
+  end(w, caps);
   path(w, 9);
   if (req)
     bytes(w, 10, req->request, req->request_len);
@@ -334,6 +359,9 @@ size_t mrp_encode(uint8_t *buf, size_t cap, unsigned type, const char *uuid,
     m = begin(w, 7);
     number(w, 1, ok ? 0 : 10);
     number(w, 2, ok ? 0 : 2);
+    if (req)
+      text(w, 4, req->id);
+    path(w, 5);
     end(w, m);
     break;
   case MRP_AVAILABLE:

@@ -27,13 +27,15 @@ typedef struct {
   uint32_t type, command;
   char id[65], output[65];
   float volume;
+  bool now_playing, volume_updates;
+  char queue_id[65];
   const uint8_t *request;
   size_t request_len;
 } mrp_request_t;
 
 typedef struct {
   const char *name, *model, *group, *output, *title, *artist, *album;
-  const char *item;
+  const char *item, *endpoint;
   float volume;
   uint32_t duration, position;
   bool paused, has_art;
