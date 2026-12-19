@@ -1,6 +1,7 @@
 #include "mrp_codec.h"
 #include <assert.h>
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 
 static void check(const uint8_t *p, size_t n, unsigned type) {
@@ -84,6 +85,23 @@ int main(void) {
   const uint8_t *p = cmd;
   size_t left = sizeof(cmd);
   assert(mrp_next(&p, &left, &r) && r.command == 5 && !strcmp(r.id, "abc"));
+  // SendCommandMessage.options.playbackPosition precedes the command.
+  uint8_t seek[] = {17, 8, 1, 50, 13, 18, 9, 73, 0, 0, 0, 0, 0, 0, 0, 0, 8, 45};
+  check(seek, sizeof(seek), MRP_COMMAND);
+  double positions[] = {0, 71.25, -1, NAN, INFINITY};
+  for (size_t i = 0; i < sizeof(positions) / sizeof(*positions); ++i) {
+    memcpy(seek + 8, &positions[i], sizeof(double));
+    p = seek;
+    left = sizeof(seek);
+    assert(mrp_next(&p, &left, &r) == (i < 2));
+    if (i < 2)
+      assert(!left && r.command == MRP_SEEK_TO_POSITION && r.has_seek &&
+             r.seek_seconds == positions[i]);
+  }
+  seek[7] = 77; // fixed32, not a double
+  p = seek;
+  left = sizeof(seek);
+  assert(!mrp_next(&p, &left, &r));
   // Verify the subscriptions independently, including AirPort's 101010.
   uint8_t sub[] = {17, 8,  16, 170, 1, 12, 8, 0,  16,
                    0,  24, 0,  32,  0, 40, 0, 48, 0};

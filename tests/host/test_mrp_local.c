@@ -26,6 +26,13 @@ static rtsp_session_info_t test_session = {1, "MacBookPro17,1", -18, false};
 static unsigned events, frames, commands, covers;
 static int64_t fake_now;
 static bool native;
+static int seeks;
+static double last_seek;
+static bool rtsp_remote_seek(double seconds) {
+  ++seeks;
+  last_seek = seconds;
+  return true;
+}
 #define esp_fill_random(a, n) memset(a, 42, n)
 #define esp_timer_get_time()  fake_now
 static rtsp_metadata_t metadata = {.title = "Song", .has_artwork = true};
@@ -156,6 +163,18 @@ int main(void) {
   metadata.has_artwork = false;
   mrp_local_poll(&c);
   assert(!c.rc_local->state.has_art);
+  uint8_t seek[] = {17, 8, 1, 50, 13, 8, 45, 18, 9, 73, 0, 0, 0, 0, 0, 0, 0, 0};
+  const uint8_t missing[] = {6, 8, 1, 50, 2, 8, 45};
+  assert(handle(seek) && seeks == 0); // unknown duration
+  metadata.duration_secs = 120;
+  assert(handle(missing) && seeks == 0);
+  assert(handle(seek) && seeks == 1 && last_seek == 0);
+  double t = 71.25;
+  memcpy(seek + 10, &t, sizeof(t));
+  assert(handle(seek) && seeks == 2 && last_seek == t);
+  assert(c.rc_local->state.position == 0);
+  metadata.duration_secs = 60;
+  assert(handle(seek) && seeks == 2);
   mrp_local_set_enabled(false);
   assert(mrp_local_should_close(&c));
   assert(handle(cmd) && commands == 1);

@@ -26,8 +26,13 @@ enum {
   MRP_OUTPUT = 65
 };
 
+// SendCommandMessage uses different numbers from the AirPlay event plist.
+enum { MRP_SEEK_TO_POSITION = 45 };
+
 typedef struct {
   uint32_t type, command;
+  double seek_seconds;
+  bool has_seek;
   char id[65], output[65];
   float volume;
   bool now_playing, volume_updates, output_updates;

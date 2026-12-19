@@ -108,6 +108,7 @@ bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req) {
     req->request_len = body.n;
   }
   bool has_value = false;
+  view_t options = {0};
   while (body.n) {
     if (!field(&body, &f))
       return false;
@@ -137,6 +138,10 @@ bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req) {
     } else if (req->type == MRP_QUEUE && f.number == 11) {
       if (!copy_id(req->queue_id, &f))
         return false;
+    } else if (req->type == MRP_COMMAND && f.number == 2) {
+      if (f.wire != 2 || options.p)
+        return false;
+      options = f.data;
     } else if (req->type == MRP_COMMAND && f.number == 1) {
       if (has_value || f.wire || f.value > UINT32_MAX)
         return false;
@@ -155,6 +160,22 @@ bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req) {
   }
   if ((req->type == MRP_COMMAND || req->type == MRP_SET_VOLUME) && !has_value)
     return false;
+  // Options may precede the command. A missing position must not
+  // accidentally seek to zero. Report it as an unsupported request.
+  if (req->command == MRP_SEEK_TO_POSITION) {
+    while (options.n) {
+      if (!field(&options, &f))
+        return false;
+      if (f.number != 9)
+        continue;
+      if (f.wire != 1 || req->has_seek)
+        return false;
+      memcpy(&req->seek_seconds, f.data.p, sizeof(double));
+      if (!isfinite(req->seek_seconds) || req->seek_seconds < 0)
+        return false;
+      req->has_seek = true;
+    }
+  }
   *data = input.p;
   *len = input.n;
   return true;
@@ -404,6 +425,13 @@ static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
       number(w, 1, i);
       number(w, 2, 1);
       end(w, cmd);
+    }
+    if (s->duration) {
+      size_t seek = begin(w, 1);
+      number(w, 1, MRP_SEEK_TO_POSITION);
+      number(w, 2, 1);
+      number(w, 16, 1); // canScrub
+      end(w, seek);
     }
     end(w, commands);
   }

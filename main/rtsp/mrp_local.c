@@ -362,6 +362,13 @@ static void process(rtsp_conn_t *conn, local_stream_t *slot,
     // MRP 1..6 (play through previous) maps to AirPlay commands 0..5.
     bool ok = r->command >= 1 && r->command <= 6 &&
               rtsp_remote_send_command(r->command - 1);
+    if (r->command == MRP_SEEK_TO_POSITION && r->has_seek &&
+        l->state.duration && r->seek_seconds <= l->state.duration) {
+      // Only a new progress report from Music moves the published clock.
+      ok = rtsp_remote_seek(r->seek_seconds);
+      ESP_LOGD(TAG, "sid=%u seek %.3f s accepted=%d", (unsigned)conn->sid,
+               r->seek_seconds, ok);
+    }
     send_frame(conn, slot, MRP_RESULT, r, ok);
     break;
   }
