@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head>
+<!DOCTYPE html><html lang="en"><head>
 <meta charset='UTF-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>WiFi Speedtest</title>
@@ -7,22 +7,40 @@
 body{font-family:-apple-system,system-ui,sans-serif;background:linear-gradient(135deg,#1a1a2e,#16213e);min-height:100vh;padding:20px;color:#fff}
 .wrap{max-width:560px;margin:0 auto}
 h1{font-size:24px;margin-bottom:8px}
-.sub{color:#888;font-size:13px;margin-bottom:20px}
+.sub{color:#4d6079;font-size:13px;margin-bottom:20px}
 .card{background:rgba(255,255,255,0.05);border-radius:12px;padding:18px;margin-bottom:14px;border:1px solid rgba(255,255,255,0.1)}
-.card h2{font-size:15px;color:#e94560;margin-bottom:12px}
+.card h2{font-size:15px;color:#0866ce;margin-bottom:12px}
 .row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:13px}
-.row .lbl{color:#888}
+.row .lbl{color:#4d6079}
 .row .val{font-weight:600;font-family:ui-monospace,monospace}
-.btn{padding:10px 16px;border:none;border-radius:8px;font-size:14px;font-weight:500;cursor:pointer;background:#e94560;color:#fff;width:100%;margin-top:10px}
+.btn{padding:10px 16px;border:none;border-radius:8px;font-size:14px;font-weight:500;cursor:pointer;background:#0866ce;color:#fff;width:100%;margin-top:10px}
 .btn:disabled{opacity:0.5;cursor:not-allowed}
 .btn.sec{background:rgba(255,255,255,0.1)}
 select,input{width:100%;padding:10px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);border-radius:6px;color:#fff;font-size:13px;margin-bottom:8px}
 .bar{height:6px;background:rgba(0,0,0,0.3);border-radius:3px;overflow:hidden;margin-top:8px}
-.bar>div{height:100%;background:#e94560;width:0%;transition:width 0.1s}
-.big{font-size:28px;font-weight:700;color:#e94560}
-.unit{font-size:14px;color:#888;margin-left:4px}
-.log{font-family:ui-monospace,monospace;font-size:11px;color:#888;max-height:140px;overflow-y:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:6px;white-space:pre-wrap}
-a{color:#e94560}
+.bar>div{height:100%;background:#0866ce;width:0%;transition:width 0.1s}
+.big{font-size:28px;font-weight:700;color:#0866ce}
+.unit{font-size:14px;color:#4d6079;margin-left:4px}
+.log{font-family:ui-monospace,monospace;font-size:11px;color:#4d6079;max-height:140px;overflow-y:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:6px;white-space:pre-wrap}
+a{color:#0866ce}
+
+body{background:radial-gradient(ellipse at 92% 10%,#ffded3,transparent 56%),radial-gradient(ellipse at 0% 40%,#c4e7ff,transparent 55%),linear-gradient(142deg,#eef5ff,#dddfff);background-attachment:fixed;color:#152849;min-height:100vh;padding:clamp(12px,4vw,36px)}
+.header h1,h1{font-size:34px;letter-spacing:-.045em}
+.card{background:#ffffff89;backdrop-filter:blur(20px);border:1px solid #fffc;box-shadow:0 12px 40px #2551870c,inset 0 1px 3px #fff8;border-radius:25px;padding:clamp(14px,3vw,24px)}
+.card h2{color:#172845;font-size:19px;letter-spacing:-.025em}
+.header p,.hint,.legend,.sub,th,.x,.eq-band .freq,.eq-scale span,.unit,.stat{color:#4d6079}
+.btn,.tab,.preset,select{border-radius:24px;padding:10px 15px;font-weight:550;min-height:40px}
+.btn-secondary,.tab,.preset,select,input[type=number],select option{background:#fffd;color:#234877;border:1px solid #dfeaf9}
+.preset,.tab{border-radius:16px}
+.btn-secondary:hover,.preset:not(.on):hover{background:white}
+.msg.ok{background:#cbf5e1;color:#19533f}.msg.err{background:#ffdee2;color:#8f142b}
+canvas{background:#182842;border-radius:16px}
+input[type=range]{min-width:0}
+.eq-band input[type=range]::-webkit-slider-runnable-track{background:#bdd0e7}
+.eq-band input[type=range]::-moz-range-track{background:#bdd0e7}
+.legend,.tabs,.slider-row{flex-wrap:wrap}
+.nav a,a{color:#135eb3;font-size:15px;font-weight:500}
+@media(max-width:600px){.eq-container{overflow:auto;justify-content:start}.eq-band{min-width:31px}.card{overflow-x:auto}.slider-row input[type=range]{min-width:80px}}
 </style></head><body>
 <div class='wrap'>
 <h1>WiFi Speedtest</h1>
@@ -44,7 +62,7 @@ a{color:#e94560}
 <div class='row'><span class='lbl'>Bytes</span><span class='val' id='dl-bytes'>—</span></div>
 <div class='row'><span class='lbl'>Elapsed</span><span class='val' id='dl-time'>—</span></div>
 <div class='bar'><div id='dl-bar'></div></div>
-<label style='font-size:12px;color:#888;margin-top:10px;display:block'>Payload size</label>
+<label style='font-size:12px;color:#4d6079;margin-top:10px;display:block'>Payload size</label>
 <select id='dl-size'>
   <option value='262144'>256 KB</option>
   <option value='1048576' selected>1 MB</option>
@@ -60,7 +78,7 @@ a{color:#e94560}
 <div class='row'><span class='lbl'>Bytes</span><span class='val' id='ul-bytes'>—</span></div>
 <div class='row'><span class='lbl'>Elapsed</span><span class='val' id='ul-time'>—</span></div>
 <div class='bar'><div id='ul-bar'></div></div>
-<label style='font-size:12px;color:#888;margin-top:10px;display:block'>Payload size</label>
+<label style='font-size:12px;color:#4d6079;margin-top:10px;display:block'>Payload size</label>
 <select id='ul-size'>
   <option value='262144'>256 KB</option>
   <option value='1048576' selected>1 MB</option>
@@ -74,7 +92,7 @@ a{color:#e94560}
 <div class='log' id='log'></div>
 </div>
 
-<p style='text-align:center;margin-top:10px'><a href='/'>← Back to main</a></p>
+<p style='text-align:center;margin-top:10px'><a href='/#diagnostics'>← Back to Diagnostics</a></p>
 </div>
 
 <script>

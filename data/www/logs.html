@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head>
+<!DOCTYPE html><html lang="en"><head>
 <meta charset='UTF-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>System Logs</title>
@@ -20,9 +20,16 @@ input[type=text]{cursor:text;width:150px}
 .a90{color:#6e7681}.a91{color:#ff7b72}.a92{color:#56d364}.a93{color:#e3b341}.a94{color:#79c0ff}.a95{color:#d2a8ff}.a96{color:#56d4dd}.a97{color:#f0f6fc}
 .hl{background:rgba(210,153,34,0.18)}
 .hid{display:none}
+
+body{background:#101b30}
+.toolbar{background:linear-gradient(112deg,#d9e8ff,#f6f1ff 64%,#ffe8df);color:#152849;padding:16px;gap:10px;border:none}
+.toolbar a{color:#1458af}
+.btn-sm,select,input[type=text]{min-height:34px;background:#ffffffa8;color:#152849;border:1px solid #fff;border-radius:20px;padding:7px 12px}
+.btn-sm:hover{background:#ffffff}
+.toolbar h1{font-size:19px;letter-spacing:-.03em}
 </style></head><body>
 <div class='toolbar'>
-<a href='/'>&larr; Back</a>
+<a href='/#diagnostics'>&larr; Back</a>
 <h1>System Logs</h1>
 <span id='dot' class='dot' title='live stream'></span>
 <input type='text' id='filter' placeholder='filter (regex)' oninput='apply_filter()'>

@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head>
+<!DOCTYPE html><html lang="en"><head>
 <meta charset='UTF-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>Speaker EQ - AirPlay Receiver</title>
@@ -8,18 +8,18 @@ body{font-family:-apple-system,system-ui,sans-serif;background:linear-gradient(1
 .wrap{max-width:760px;margin:0 auto}
 .header{text-align:center;padding:20px 0}
 .header h1{font-size:24px;font-weight:600;margin-bottom:4px}
-.header p{color:#888;font-size:13px}
+.header p{color:#4d6079;font-size:13px}
 .nav{text-align:center;margin-bottom:16px}
-.nav a{color:#e94560;text-decoration:none;font-size:13px}
+.nav a{color:#0866ce;text-decoration:none;font-size:13px}
 .card{background:rgba(255,255,255,0.05);border-radius:16px;padding:20px;margin-bottom:16px;border:1px solid rgba(255,255,255,0.1)}
-.card h2{font-size:16px;font-weight:600;margin-bottom:12px;color:#e94560}
+.card h2{font-size:16px;font-weight:600;margin-bottom:12px;color:#0866ce}
 .btn{display:inline-block;padding:10px 16px;border:none;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer}
-.btn-primary{background:#e94560;color:#fff}
+.btn-primary{background:#0866ce;color:#fff}
 .btn-secondary{background:rgba(255,255,255,0.1);color:#fff}
 .btn-big{font-size:16px;padding:14px 22px;min-width:160px}
 .btn.off{background:#555}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.hint{color:#888;font-size:12px;margin-top:8px;line-height:1.5}
+.hint{color:#4d6079;font-size:12px;margin-top:8px;line-height:1.5}
 .msg{padding:8px;border-radius:6px;margin-top:10px;font-size:13px}
 .msg.ok{background:rgba(27,67,50,0.5)}
 .msg.err{background:rgba(92,26,26,0.5)}
@@ -30,22 +30,40 @@ select,input[type=number]{background:rgba(0,0,0,0.3);border:1px solid rgba(255,2
 select option{background:#16213e}
 input[type=number]{width:84px}
 table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
-th{color:#888;font-weight:500;text-align:left;padding:4px}
+th{color:#4d6079;font-weight:500;text-align:left;padding:4px}
 td{padding:3px 4px}
 .tabs{display:flex;gap:6px;margin-bottom:10px}
 .tab{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#aaa;padding:7px 14px;font-size:13px;cursor:pointer}
-.tab.on{background:#e94560;border-color:#e94560;color:#fff}
+.tab.on{background:#0866ce;border-color:#0866ce;color:#fff}
 .slider-row{display:flex;align-items:center;gap:12px;margin-top:6px}
-.slider-row input[type=range]{flex:1;accent-color:#e94560}
+.slider-row input[type=range]{flex:1;accent-color:#0866ce}
 .slider-row span{font-size:14px;min-width:64px;text-align:right}
-.x{background:none;border:none;color:#888;font-size:16px;cursor:pointer}
+.x{background:none;border:none;color:#4d6079;font-size:16px;cursor:pointer}
 .presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
 .preset{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);border-radius:10px;color:#ddd;padding:12px 8px;font-size:14px;font-weight:500;cursor:pointer}
-.preset.on{background:#e94560;border-color:#e94560;color:#fff}
+.preset.on{background:#0866ce;border-color:#0866ce;color:#fff}
+
+body{background:radial-gradient(ellipse at 92% 10%,#ffded3,transparent 56%),radial-gradient(ellipse at 0% 40%,#c4e7ff,transparent 55%),linear-gradient(142deg,#eef5ff,#dddfff);background-attachment:fixed;color:#152849;min-height:100vh;padding:clamp(12px,4vw,36px)}
+.header h1,h1{font-size:34px;letter-spacing:-.045em}
+.card{background:#ffffff89;backdrop-filter:blur(20px);border:1px solid #fffc;box-shadow:0 12px 40px #2551870c,inset 0 1px 3px #fff8;border-radius:25px;padding:clamp(14px,3vw,24px)}
+.card h2{color:#172845;font-size:19px;letter-spacing:-.025em}
+.header p,.hint,.legend,.sub,th,.x,.eq-band .freq,.eq-scale span,.unit,.stat{color:#4d6079}
+.btn,.tab,.preset,select{border-radius:24px;padding:10px 15px;font-weight:550;min-height:40px}
+.btn-secondary,.tab,.preset,select,input[type=number],select option{background:#fffd;color:#234877;border:1px solid #dfeaf9}
+.preset,.tab{border-radius:16px}
+.btn-secondary:hover,.preset:not(.on):hover{background:white}
+.msg.ok{background:#cbf5e1;color:#19533f}.msg.err{background:#ffdee2;color:#8f142b}
+canvas{background:#182842;border-radius:16px}
+input[type=range]{min-width:0}
+.eq-band input[type=range]::-webkit-slider-runnable-track{background:#bdd0e7}
+.eq-band input[type=range]::-moz-range-track{background:#bdd0e7}
+.legend,.tabs,.slider-row{flex-wrap:wrap}
+.nav a,a{color:#135eb3;font-size:15px;font-weight:500}
+@media(max-width:600px){.eq-container{overflow:auto;justify-content:start}.eq-band{min-width:31px}.card{overflow-x:auto}.slider-row input[type=range]{min-width:80px}}
 </style></head><body>
 <div class='wrap'>
 <div class='header'><h1>Speaker EQ</h1><p>Parametric correction, per channel, applied before volume</p></div>
-<div class='nav'><a href='/'>&larr; Back to settings</a></div>
+<div class='nav'><a href='/#settings'>&larr; Back to settings</a></div>
 
 <div class='card'><h2>Presets</h2>
 <div class='presets' id='presets'></div>
@@ -61,14 +79,14 @@ td{padding:3px 4px}
 
 <div class='card'><h2>Response</h2>
 <canvas id='plot'></canvas>
-<div class='legend'><span><i style='background:#e94560'></i>Left</span><span><i style='background:#4cc9f0'></i>Right</span><span>includes the preamp</span></div>
+<div class='legend'><span><i style='background:#0866ce'></i>Left</span><span><i style='background:#4cc9f0'></i>Right</span><span>includes the preamp</span></div>
 </div>
 
 <div class='card'><h2>Treble (by ear)</h2>
 <p class='hint'>A high shelf on both channels, on top of the measured correction.  The MacBook's microphone is not reliable up here, so this one is for your ears.</p>
-<div class='slider-row'><label style='font-size:13px;color:#888;min-width:70px'>Corner</label>
+<div class='slider-row'><label style='font-size:13px;color:#4d6079;min-width:70px'>Corner</label>
 <select id='tr-fc' onchange='trebleChanged()'><option>3000</option><option>5000</option><option selected>8000</option><option>10000</option></select><span></span></div>
-<div class='slider-row'><label style='font-size:13px;color:#888;min-width:70px'>Gain</label>
+<div class='slider-row'><label style='font-size:13px;color:#4d6079;min-width:70px'>Gain</label>
 <input type='range' id='tr-gain' min='-6' max='9' step='0.5' value='0' oninput='trebleShow()' onchange='trebleChanged()'><span id='tr-val'>0.0 dB</span></div>
 </div>
 
@@ -112,7 +130,7 @@ function renderPresets(){
 async function applyPreset(i){await post(PRESETS[i].cfg);load()}
 let st=null,cur=0,trTimer=null;
 function $(i){return document.getElementById(i)}
-function msg(id,ok,t){$(id).innerHTML="<div class='msg "+(ok?'ok':'err')+"'>"+t+"</div>"}
+function msg(id,ok,t){const box=document.createElement('div');box.className='msg '+(ok?'ok':'err');box.textContent=t;$(id).replaceChildren(box)}
 async function load(){
   const r=await fetch('/api/peq');st=await r.json();
   $('ab').textContent=st.enabled?'EQ ON':'BYPASS';$('ab').className='btn btn-big '+(st.enabled?'btn-primary':'off');
@@ -127,7 +145,7 @@ function draw(){
   g.font='10px system-ui';g.fillStyle='#777';g.strokeStyle='rgba(255,255,255,0.08)';
   [20,50,100,200,500,1000,2000,5000,10000,20000].forEach(f=>{g.beginPath();g.moveTo(X(f),8);g.lineTo(X(f),h-20);g.stroke();g.fillText(f>=1000?f/1000+'k':f,X(f)-8,h-6)});
   for(let d=ymin;d<=ymax;d+=6){g.beginPath();g.moveTo(36,Y(d));g.lineTo(w-8,Y(d));g.strokeStyle=d==0?'rgba(255,255,255,0.25)':'rgba(255,255,255,0.08)';g.stroke();g.fillText((d>0?'+':'')+d,6,Y(d)+3)}
-  ['#e94560','#4cc9f0'].forEach((col,ch)=>{g.strokeStyle=col;g.lineWidth=2;g.beginPath();
+  ['#0866ce','#4cc9f0'].forEach((col,ch)=>{g.strokeStyle=col;g.lineWidth=2;g.beginPath();
     st.grid.forEach((f,i)=>{const y=Y(Math.max(ymin,Math.min(ymax,st.channels[ch].response[i])));i?g.lineTo(X(f),y):g.moveTo(X(f),y)});g.stroke()});
 }
 function table(){

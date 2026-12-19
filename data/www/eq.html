@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head>
+<!DOCTYPE html><html lang="en"><head>
 <meta charset='UTF-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>EQ - AirPlay Receiver</title>
@@ -8,26 +8,26 @@ body{font-family:-apple-system,system-ui,sans-serif;background:linear-gradient(1
 .wrap{max-width:720px;margin:0 auto}
 .header{text-align:center;padding:20px 0}
 .header h1{font-size:24px;font-weight:600;margin-bottom:4px}
-.header p{color:#888;font-size:13px}
+.header p{color:#4d6079;font-size:13px}
 .nav{text-align:center;margin-bottom:16px}
-.nav a{color:#e94560;text-decoration:none;font-size:13px}
+.nav a{color:#0866ce;text-decoration:none;font-size:13px}
 .card{background:rgba(255,255,255,0.05);backdrop-filter:blur(10px);border-radius:16px;padding:20px;margin-bottom:16px;border:1px solid rgba(255,255,255,0.1)}
-.card h2{font-size:16px;font-weight:600;margin-bottom:16px;color:#e94560}
+.card h2{font-size:16px;font-weight:600;margin-bottom:16px;color:#0866ce}
 .eq-container{display:flex;gap:4px;justify-content:center;align-items:flex-end;height:280px;padding:10px 0}
 .eq-band{display:flex;flex-direction:column;align-items:center;flex:1;min-width:0}
-.eq-band .val{font-size:11px;color:#e94560;font-weight:600;margin-bottom:4px;min-height:16px;text-align:center}
+.eq-band .val{font-size:11px;color:#0866ce;font-weight:600;margin-bottom:4px;min-height:16px;text-align:center}
 .eq-band input[type=range]{-webkit-appearance:none;appearance:none;writing-mode:vertical-lr;direction:rtl;width:28px;height:200px;background:transparent;cursor:pointer}
 .eq-band input[type=range]::-webkit-slider-runnable-track{width:4px;background:rgba(255,255,255,0.15);border-radius:2px}
-.eq-band input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#e94560;margin-left:-6px;cursor:pointer}
+.eq-band input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#0866ce;margin-left:-6px;cursor:pointer}
 .eq-band input[type=range]::-moz-range-track{width:4px;background:rgba(255,255,255,0.15);border-radius:2px}
-.eq-band input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#e94560;border:none;cursor:pointer}
-.eq-band .freq{font-size:10px;color:#888;margin-top:6px;text-align:center;white-space:nowrap}
+.eq-band input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#0866ce;border:none;cursor:pointer}
+.eq-band .freq{font-size:10px;color:#4d6079;margin-top:6px;text-align:center;white-space:nowrap}
 .eq-scale{display:flex;flex-direction:column;justify-content:space-between;margin:48px 6px 25px 0;padding:0}
 .eq-scale span{font-size:10px;color:#555;text-align:right;min-width:28px}
 .eq-actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
 .btn{display:inline-block;padding:10px 16px;border:none;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;transition:all 0.2s}
-.btn-primary{background:#e94560;color:#fff}
-.btn-primary:hover{background:#d63850}
+.btn-primary{background:#0866ce;color:#fff}
+.btn-primary:hover{background:#06499f}
 .btn-secondary{background:rgba(255,255,255,0.1);color:#fff}
 .btn-secondary:hover{background:rgba(255,255,255,0.2)}
 .btn:disabled{opacity:0.5;cursor:not-allowed}
@@ -39,20 +39,38 @@ body{font-family:-apple-system,system-ui,sans-serif;background:linear-gradient(1
 .msg.err{background:rgba(92,26,26,0.5)}
 .msg.info{background:rgba(15,52,96,0.5)}
 .form-group{margin-bottom:14px}
-.form-group label{display:block;font-size:12px;color:#888;margin-bottom:6px}
+.form-group label{display:block;font-size:12px;color:#4d6079;margin-bottom:6px}
 .slider-row{display:flex;align-items:center;gap:12px}
-.slider-row input[type=range]{flex:1;accent-color:#e94560}
-.slider-row span{font-size:13px;color:#888;min-width:60px;text-align:right}
-.hint{color:#888;font-size:12px;margin-top:6px}
+.slider-row input[type=range]{flex:1;accent-color:#0866ce}
+.slider-row span{font-size:13px;color:#4d6079;min-width:60px;text-align:right}
+.hint{color:#4d6079;font-size:12px;margin-top:6px}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .tab{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#aaa;padding:8px 12px;font-size:12px;cursor:pointer}
-.tab.on{background:#e94560;border-color:#e94560;color:#fff}
+.tab.on{background:#0866ce;border-color:#0866ce;color:#fff}
 .form-group select{width:100%;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#fff;padding:10px 12px;font-size:13px;cursor:pointer}
 .form-group select option{background:#16213e}
+
+body{background:radial-gradient(ellipse at 92% 10%,#ffded3,transparent 56%),radial-gradient(ellipse at 0% 40%,#c4e7ff,transparent 55%),linear-gradient(142deg,#eef5ff,#dddfff);background-attachment:fixed;color:#152849;min-height:100vh;padding:clamp(12px,4vw,36px)}
+.header h1,h1{font-size:34px;letter-spacing:-.045em}
+.card{background:#ffffff89;backdrop-filter:blur(20px);border:1px solid #fffc;box-shadow:0 12px 40px #2551870c,inset 0 1px 3px #fff8;border-radius:25px;padding:clamp(14px,3vw,24px)}
+.card h2{color:#172845;font-size:19px;letter-spacing:-.025em}
+.header p,.hint,.legend,.sub,th,.x,.eq-band .freq,.eq-scale span,.unit,.stat{color:#4d6079}
+.btn,.tab,.preset,select{border-radius:24px;padding:10px 15px;font-weight:550;min-height:40px}
+.btn-secondary,.tab,.preset,select,input[type=number],select option{background:#fffd;color:#234877;border:1px solid #dfeaf9}
+.preset,.tab{border-radius:16px}
+.btn-secondary:hover,.preset:not(.on):hover{background:white}
+.msg.ok{background:#cbf5e1;color:#19533f}.msg.err{background:#ffdee2;color:#8f142b}
+canvas{background:#182842;border-radius:16px}
+input[type=range]{min-width:0}
+.eq-band input[type=range]::-webkit-slider-runnable-track{background:#bdd0e7}
+.eq-band input[type=range]::-moz-range-track{background:#bdd0e7}
+.legend,.tabs,.slider-row{flex-wrap:wrap}
+.nav a,a{color:#135eb3;font-size:15px;font-weight:500}
+@media(max-width:600px){.eq-container{overflow:auto;justify-content:start}.eq-band{min-width:31px}.card{overflow-x:auto}.slider-row input[type=range]{min-width:80px}}
 </style></head><body>
 <div class='wrap'>
 <div class='header'><h1>Equalizer</h1><p id='eq-subtitle'>15-Band Parametric EQ</p></div>
-<div class='nav'><a href='/'>&#8592; Back to Settings</a></div>
+<div class='nav'><a href='/#settings'>&#8592; Back to Settings</a></div>
 <div class='card' id='eq-card'><h2>EQ Bands</h2>
 <div style='display:flex'>
 <div class='eq-scale'><span>+15</span><span>+7</span><span>0</span><span>-7</span><span>-15</span></div>
@@ -278,12 +296,12 @@ function updateSliders(){
 }
 function msg(txt,type){
   var e=document.getElementById('eq-msg');
-  e.innerHTML='<div class="msg '+type+'">'+txt+'</div>';
+  var alertBox=document.createElement('div');alertBox.className='msg '+type;alertBox.textContent=txt;e.replaceChildren(alertBox);
   setTimeout(function(){e.innerHTML='';},3000);
 }
 function submsg(txt,type){
   var e=document.getElementById('sub-msg');
-  e.innerHTML='<div class="msg '+type+'">'+txt+'</div>';
+  var alertBox=document.createElement('div');alertBox.className='msg '+type;alertBox.textContent=txt;e.replaceChildren(alertBox);
   setTimeout(function(){e.innerHTML='';},3000);
 }
 async function loadEQ(){
@@ -349,7 +367,7 @@ function baRender(){
 }
 function bamsg(id,txt,type){
   var e=document.getElementById(id);
-  e.innerHTML='<div class="msg '+type+'">'+txt+'</div>';
+  var alertBox=document.createElement('div');alertBox.className='msg '+type;alertBox.textContent=txt;e.replaceChildren(alertBox);
   setTimeout(function(){e.innerHTML='';},3000);
 }
 async function loadBiamp(){

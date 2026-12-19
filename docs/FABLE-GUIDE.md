@@ -506,6 +506,37 @@ page estimates local time from the browser clock and the response's
 `uptime_ms`. The ring survives journal wrap and lost trace lines. Save
 it before restarting or flashing the speaker. No NVS writes are involved.
 
+The default web view is **Listen**. Use **Settings** for configuration
+and **Diagnostics** for interruptions, timing, task samples, logs and network
+tests. Expanding an event shows its session, epoch, transport, buffered
+blocks and packet, decode and PTP ages at detection. Ages saturate at
+32767 ms and -1 means unavailable. These are clues to the likely cause.
+A silent recording still counts as media. `resumed` means media actually
+returned before the session paused, reset or ended. It does not establish
+that a particular retry fixed the problem.
+
+The random `boot` token distinguishes reused IDs. Diagnostics saves up to
+600 observed events locally in this browser, expiring old records on reads
+after seven days. It can only save events fetched while the page is open.
+An archived open event has an unknown outcome and a lower bound for its
+duration. Export JSON includes the selected rows, playback counters and a
+small clock summary. Device identity, track metadata and network settings
+are excluded. Storage denial leaves the live RAM view usable.
+
+**Clock recovery.** A valid local `strt` repeatedly waiting for PTP, or a
+playing stream blocked on an unusable clock without holdover, can request
+recovery after 3 s. The clock task refreshes multicast membership for PTP
+or schedules three rapid NTP probes. Requests are at least 10 s apart,
+with at most three per gap. The pre-existing PTP silence check still
+operates separately. A healthy clock can suppress a queued retry.
+Repeated attempts share one history record (`attempts`, `retry`).
+`ptp_wait` and `ntp_wait` distinguish clock waits from missing packets.
+The scheduler retains buffered audio and the sender's anchor. A missing
+sender, an intentional pause or an idle connection never authorizes a
+forced play command. Test an idle transition with
+`scripts/fable/test_raop_handoff.py` and simulated clock loss with
+`tests/host/run.sh`.
+
 `track_phase` means the next decoded AAC packet matched a deferred
 `flushFromTS` and was blocked by the outgoing track's 1024-sample grid.
 Only a gap at the end of the last published block qualifies. This evidence
@@ -516,7 +547,7 @@ A `START STALL` while playing with a mapped anchor and no acquisition
 for 3 s opens a single `start_stall` event. Its start time includes the
 initial wait from the anchor. Packet and decoder ages are sampled at
 detection. Repeated watchdog reports do not count again. The event ends
-at scheduled media, pause or a new epoch. Waiting without an anchor,
+at scheduled media, pause or a new epoch. Idle waiting without a play request,
 normal preroll below 3 s and silence encoded in music do not count.
 
 `GET /api/debug/stall?ms=N` stops buffered reads for 0–60000 ms (0 cancels).

@@ -1,108 +1,228 @@
-<!DOCTYPE html><html><head>
-<meta charset='UTF-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'>
-<title>AirPlay Receiver</title>
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fable</title>
 <style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,system-ui,sans-serif;background:linear-gradient(135deg,#1a1a2e 0%,#16213e 100%);min-height:100vh;padding:20px;color:#fff}
-.wrap{max-width:480px;margin:0 auto}
-.header{text-align:center;padding:30px 0}
-.header h1{font-size:28px;font-weight:600;margin-bottom:8px}
-.header p{color:#888;font-size:14px}
-.status-bar{background:#0f3460;border-radius:12px;padding:16px;margin-bottom:20px;text-align:center}
-.status-bar.ok{background:#1b4332}
-.status-bar.err{background:#5c1a1a}
-.card{background:rgba(255,255,255,0.05);backdrop-filter:blur(10px);border-radius:16px;padding:20px;margin-bottom:16px;border:1px solid rgba(255,255,255,0.1)}
-.card h2{font-size:16px;font-weight:600;margin-bottom:16px;color:#e94560}
+html{min-height:100%;background:#e8effc}
+body{margin:0;font:16px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:#14203c;min-height:100vh;background:radial-gradient(ellipse at 86% 28%,#ffcab19e,transparent 36%),radial-gradient(ellipse at 60% 19%,#f7d8ff,transparent 42%),radial-gradient(ellipse at 10% 45%,#acd8ff,transparent 49%),linear-gradient(160deg,#e1f3ff 14%,#d1d2ff 61%,#e7f2ff);background-attachment:fixed}
+header,#listen{max-width:1070px;width:88%;margin:auto}
+header,header nav,header a,.brand,.deck,.gain,#tune,.cover{display:flex;align-items:center}
+header{padding-top:36px;justify-content:space-between}
+.brand{font-weight:680;letter-spacing:-.05em;font-size:28px;gap:10px}
+.brand svg{height:31px}
+header nav,#listen-state,.deck,#tune{border:1px solid #fff9;border-top-color:#fff;box-shadow:inset 0 1px 5px #fff9,0 12px 32px #2636650c;background:#ffffff4d;backdrop-filter:blur(30px) saturate(130%);-webkit-backdrop-filter:blur(30px) saturate(130%)}
+header nav{border-radius:40px;padding:5px}
+header a,#tune{padding:12px 20px;gap:8px;color:#243450;font-size:15px;text-decoration:none;font-weight:550;border-radius:26px}
+header a[aria-current=page]{background:#ffffffda;box-shadow:0 3px 7px #48678e1c;color:#101f3c}
+header a:hover,#tune:hover{background:#fffa}
+header a svg,#tune svg,.gain svg{height:20px;width:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#listen{padding:4vh 0 7vh}
+.hero{display:grid;grid-template-columns:1fr 1fr;align-items:center;min-height:clamp(430px,62vh,700px)}
+.intro{padding-left:4%;min-width:0}
+#listen-state{display:inline-flex;align-items:center;padding:8px 15px;gap:8px;font-size:14px;font-weight:550;border-radius:30px}
+#listen-state:before{content:'';height:8px;width:8px;background:#16ae76;border-radius:100%}
+#speaker-name{font-size:clamp(54px,7vw,92px);font-weight:650;letter-spacing:-.068em;line-height:.98;margin:24px 0 22px;overflow-wrap:anywhere}
+#listen-note{font-size:clamp(17px,1.56vw,21px);line-height:1.4;letter-spacing:-.025em;color:#41516d;max-width:325px;margin:0}
+#speaker-art svg{width:100%;height:auto;display:block}
+.deck{gap:20px;background:#ffffff65;border-radius:36px;padding:24px 30px}
+.cover{background:linear-gradient(138deg,#5b87ff,#907bf8 52%,#ffa395);color:white;box-shadow:0 7px 20px #523ca41c,inset 0 2px 6px #ffffff5e;width:76px;height:76px;justify-content:center;border-radius:21px;flex-shrink:0}
+.cover svg{width:43px}
+.song{flex:1;min-width:0}
+#np-src{font-size:13px;font-weight:550;color:#485b79;margin-bottom:4px}
+#np-title{font-size:23px;letter-spacing:-.035em;font-weight:620}
+#np-title,#np-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#np-sub{color:#405573;font-size:15px}
+#progress-box{display:flex;gap:12px;align-items:center;margin-top:8px}
+#track{height:6px;max-width:300px;width:64%;accent-color:#213459}
+#np-meta{font-size:12px;white-space:nowrap}
+.gain{gap:9px;color:#31486c;padding:0 22px;font-size:16px;font-weight:500}
+#tune{background:#ffffff80}
+@media(max-width:780px){
+ header,#listen{width:92%}header{flex-direction:column;gap:17px;padding-top:24px}
+ header a{padding:11px 12px;font-size:14px;gap:5px}
+ .hero{display:flex;flex-direction:column;min-height:0;text-align:center}
+ #listen{padding:4vh 0}
+ .intro{padding:0;max-width:100%}
+ #speaker-name{font-size:clamp(36px,10.8vw,60px);margin:14px 0}
+ #listen-note{font-size:16px;margin:auto;max-width:300px}
+ #speaker-art{width:min(95%,390px,45vh)}
+ .deck{padding:18px;border-radius:28px;flex-wrap:wrap;gap:15px}
+ .cover{width:58px;height:58px;border-radius:16px}
+ .song{min-width:calc(100% - 77px)}
+ #np-title{font-size:20px}
+ .gain{padding:0 8px}
+ #tune{margin-left:auto;font-size:14px;padding:10px 14px}
+}
+@media(max-width:420px){header nav a svg{display:none}header nav a{padding:11px 3.2vw}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid #1363c6;outline-offset:3px}
+.panel{max-width:1000px;width:92%;margin:38px auto 80px;color:#14243c;font-size:15px;line-height:1.45;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.panel h1{font-size:clamp(34px,5vw,52px);letter-spacing:-.05em;line-height:1.1;margin:0 0 12px}
+.wide,.panel h1{grid-column:1/-1}
+.card{min-width:0;background:#ffffff8a;border:1px solid #ffffffdf;border-radius:28px;box-shadow:0 14px 40px #3757880e,inset 0 2px 3px #ffffff80;backdrop-filter:blur(24px) saturate(135%);-webkit-backdrop-filter:blur(24px) saturate(135%);padding:clamp(18px,3vw,30px);overflow-wrap:anywhere}
+.panel h2{font-size:22px;letter-spacing:-.035em;margin:0 0 16px}
+.panel p,.tools>span,.incident small,.info-item label{display:block;color:#495c76;font-size:14px;line-height:1.5;margin:6px 0 12px}
+.panel p:empty{display:none}
+.panel input,.panel select,.panel button,.panel a{font:inherit;max-width:100%;accent-color:#196ed8}
+.panel select,.panel input:not([type=range]){display:block;min-width:0;border:1px solid #aebed75c;border-radius:14px;background:#ffffffaa;padding:12px;color:#182740;font-size:16px}
 .form-group{margin-bottom:14px}
-.form-group label{display:block;font-size:12px;color:#888;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.5px}
-input[type=text],input[type=password]{width:100%;padding:12px 14px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#fff;font-size:14px}
-input:focus{outline:none;border-color:#e94560}
-.btn{display:inline-block;padding:12px 20px;border:none;border-radius:8px;font-size:14px;font-weight:500;cursor:pointer;transition:all 0.2s}
-.btn-primary{background:#e94560;color:#fff}
-.btn-primary:hover{background:#d63850}
-.btn-secondary{background:rgba(255,255,255,0.1);color:#fff}
-.btn-secondary:hover{background:rgba(255,255,255,0.2)}
-.btn-danger{background:#dc3545;color:#fff}
-.btn-danger:hover{background:#c82333}
-.btn-block{width:100%;margin-top:10px}
-.btn:disabled{opacity:0.5;cursor:not-allowed}
-.wifi-list{max-height:180px;overflow-y:auto;margin:12px 0;border-radius:8px}
-.wifi-item{padding:12px;background:rgba(0,0,0,0.2);margin-bottom:4px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;align-items:center}
-.wifi-item:hover{background:rgba(233,69,96,0.2)}
-.wifi-item.sel{background:rgba(233,69,96,0.3);border:1px solid #e94560}
-.wifi-item .ssid{font-weight:500}
-.wifi-item .rssi{font-size:12px;color:#888}
-.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.info-item{background:rgba(0,0,0,0.2);padding:12px;border-radius:8px}
-.info-item label{font-size:11px;color:#888;display:block;margin-bottom:4px}
-.info-item span{font-size:14px;font-weight:500}
-.msg{padding:10px;border-radius:6px;margin-top:10px;font-size:13px}
-.msg.ok{background:rgba(27,67,50,0.5)}
-.msg.err{background:rgba(92,26,26,0.5)}
-.msg.info{background:rgba(15,52,96,0.5)}
-.file-row{display:flex;gap:10px;align-items:center}
-.file-name{flex:1;font-size:13px;color:#888}
-.actions{display:flex;gap:10px;margin-top:10px}
-.slider-row{display:flex;align-items:center;gap:12px}
-.slider-row input[type=range]{flex:1;accent-color:#e94560}
-.slider-row span{font-size:13px;color:#888;min-width:32px;text-align:right}
-.np{background:rgba(0,0,0,0.2);border-radius:10px;padding:14px}
-.np-src{font-size:11px;color:#e94560;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:6px}
-.np-title{font-size:18px;font-weight:600}
-.np-sub{font-size:14px;color:#bbb;margin-top:2px}
-.np-meta{font-size:12px;color:#888;margin-top:8px}
-.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;background:rgba(255,255,255,0.12);margin-left:6px}
-.gaps{max-height:240px;overflow:auto;margin-top:12px}
-.gaps table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
-.gaps th,.gaps td{padding:7px 3px;text-align:left;border-bottom:1px solid #ffffff20}
-.gaps th{color:#c6cddd;font-weight:500}
-.gaps td:last-child,.gaps th:last-child{text-align:right}
+.form-group label{display:block;margin-bottom:6px;font-size:14px;font-weight:550}
+.form-group input,.form-group select{width:100%}
+.panel .btn{display:inline-block;cursor:pointer;background:#ffffffb8;border:1px solid #fff;box-shadow:0 2px 5px #2046800c;border-radius:24px;color:#145bb0;padding:10px 18px;font-size:14px;font-weight:600;text-decoration:none}
+.panel .btn-primary{background:#0966d3;color:white;border-color:transparent}
+.panel .btn-danger,.panel .err{color:#ac2634}
+.panel .btn:disabled{opacity:.55;cursor:default}
+.panel .btn:hover:not(:disabled){filter:brightness(.95)}
+.tools,.slider-row,.file-row,.wifi-item{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.tools,.file-row{flex-wrap:wrap;margin-bottom:12px}
+.tools h2,.tools>span{margin:0}
+.tools select{padding:9px 13px;font-size:14px}
+.info-grid,.stats{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));margin:15px 0;font-variant-numeric:tabular-nums}
+.info-item label{font-size:12px;margin:0 0 2px}
+.info-item span{font-weight:550;font-size:15px}
+.stats{grid-template-columns:repeat(4,1fr);margin:24px 0}
+.stats span{font-size:clamp(21px,3.8vw,33px);letter-spacing:-.04em}
+.stats label{font-size:14px}
+.panel summary{cursor:pointer;list-style-position:inside;font-weight:550;padding:16px 0}
+.panel details{border-top:1px solid #354d6f20}
+.panel details[open]{padding-bottom:10px}
+.panel details[open] summary{padding-bottom:6px}
+.incident{display:flex;align-items:center;gap:12px;list-style:none}
+.incident::-webkit-details-marker{display:none}
+.incident small{font-weight:400;font-size:13px;margin:2px 0 0}
+.incident b{white-space:nowrap;margin-left:auto;font-variant-numeric:tabular-nums}
+.incident:after{content:'';width:7px;height:7px;border:solid #566980;border-width:2px 2px 0 0;transform:rotate(45deg);margin-right:5px;flex-shrink:0}
+details[open] .incident:after{transform:rotate(135deg)}
+#cpu>div{display:grid;gap:7px;grid-template-columns:2fr 1fr 1fr;font-size:13px;font-variant-numeric:tabular-nums;padding:7px}
+#cpu>div:nth-child(odd),.wifi-item.sel{background:#ffffff80;border-radius:8px}
+.wifi-item{cursor:pointer;padding:12px;width:100%;background:transparent;border:none;text-align:left;color:inherit}
+.rssi{white-space:nowrap}
+.wifi-list{max-height:250px;overflow:auto;margin:12px 0}
+.msg{padding:10px 0}
+.ok{color:#14644d}
+#status-bar{margin-bottom:14px}
+@media(max-width:720px){.panel{grid-template-columns:100%;margin-top:24px}.stats{grid-template-columns:1fr 1fr}.info-grid{grid-template-columns:1fr 1fr}.panel .tools{gap:7px}.incident b{white-space:normal;min-width:54px;text-align:right}.panel .tools .btn{padding:9px 12px}}
+#speaker-name{letter-spacing:-.03em;line-height:1.04;text-wrap:balance}
+.brand,.panel h1,.panel h2,#np-title,.stats span{letter-spacing:-.022em}
+#listen-note{letter-spacing:-.008em;text-wrap:balance}
+#speaker-art{position:relative;isolation:isolate}
+#speaker-art:before,#speaker-art:after{content:'';position:absolute;inset:5% 3% 3%;z-index:-1;border-radius:50%;border:1px solid #fff5;transform:scaleY(.88);background:linear-gradient(140deg,#ffffff06,#fff2);mask-image:linear-gradient(140deg,#000,transparent 58%,#000)}
+#speaker-art:after{inset:-3% -5% -5%;opacity:.65}
+#listen[data-playing=yes] #listen-state:before{box-shadow:0 0 0 4px #11b77e26}
+#listen[data-state=Offline] #listen-state:before,#listen[data-state=Buffering] #listen-state:before{background:#d97518}
+#listen[data-state=Paused] #listen-state:before{background:#7483a9}
+#listen[data-playing=yes] #speaker-art use[href="#fa-waves"]{animation:breathe 3s ease-in-out infinite alternate}
+@keyframes breathe{from{opacity:.55}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){#listen[data-playing=yes] #speaker-art use{animation:none!important}}
+#listen .song,#listen .deck{min-width:0}
+#listen .deck{box-shadow:inset 0 1px 5px #fff9,0 16px 42px #33508014}
+@media(max-width:780px){#speaker-name{font-size:clamp(32px,10.15vw,56px)}#speaker-art{margin:8px 0 14px}#listen .song{width:calc(100% - 77px);flex:auto}}
+@media(max-width:360px){#np-meta{font-size:11px}#track{width:44%}}
 </style></head><body>
-<div class='wrap'>
-<div class='header'><h1>Bedroom Speakers</h1><p>AirPlay 2 · USB · Fable 5.1</p></div>
-<div id='status-bar' class='status-bar'>Loading...</div>
-<div class='card' id='now-card'><h2>Now Playing</h2>
-<div class='np'>
-<div class='np-src' id='np-src'>–</div>
-<div class='np-title' id='np-title'>Nothing playing</div>
-<div class='np-sub' id='np-sub'></div>
-<div class='np-meta' id='np-meta'></div>
-</div>
-<div class='info-grid' style='margin-top:12px'>
-<div class='info-item'><label>Source</label><span id='st-source'>-</span></div>
-<div class='info-item'><label>Sync</label><span id='st-sync'>-</span></div>
-<div class='info-item'><label>Volume</label><span id='st-vol'>-</span></div>
-<div class='info-item'><label>Output</label><span id='st-out'>-</span></div>
+<header><div class="brand"><svg viewBox="0 0 32 32"><path d="M3 13v6M9 8v16M15 3v26M21 7v18M27 12v8" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>Fable</div>
+<nav aria-label="Speaker">
+<a href="#listen" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/></svg>Listen</a>
+<a href="#settings"><svg viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Settings</a>
+<a href="#diagnostics"><svg viewBox="0 0 24 24"><path d="M2 12h5l3-9 4.5 18 2.5-9h5"/></svg>Diagnostics</a></nav></header>
+<main id="listen">
+<div class="hero"><div class="intro"><span aria-live="polite" id="listen-state">Connecting</span>
+<h1 id="speaker-name">Fable</h1><p id="listen-note">Looking for your speaker…</p></div>
+<div id="speaker-art" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="61 54 318 260" width="440" height="360" role="img" aria-label="Fable speaker">
+<defs>
+<radialGradient id="fa-shadow">
+<stop offset="0" stop-color="#233042" stop-opacity=".45"/>
+<stop offset=".55" stop-color="#233042" stop-opacity=".2"/>
+<stop offset="1" stop-color="#233042" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="fa-body" x1="116" x2="324" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#8b96a3"/>
+<stop offset=".08" stop-color="#c7d0d9"/>
+<stop offset=".24" stop-color="#f4f7fa"/>
+<stop offset=".38" stop-color="#fff"/>
+<stop offset=".58" stop-color="#e2e8ee"/>
+<stop offset=".78" stop-color="#b3bec9"/>
+<stop offset=".9" stop-color="#d8dfe6"/>
+<stop offset="1" stop-color="#8a95a2"/>
+</linearGradient>
+<linearGradient id="fa-gloss" x1="116" x2="324" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#fff" stop-opacity="0"/>
+<stop offset=".32" stop-color="#fff" stop-opacity=".58"/>
+<stop offset=".5" stop-color="#fff" stop-opacity=".05"/>
+<stop offset=".85" stop-color="#fff" stop-opacity=".24"/>
+<stop offset="1" stop-color="#fff" stop-opacity="0"/>
+</linearGradient>
+<linearGradient id="fa-v" x2="0" y1="140" y2="290" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#2b3a4c" stop-opacity=".36"/>
+<stop offset=".16" stop-color="#2b3a4c" stop-opacity="0"/>
+<stop offset=".82" stop-color="#2b3a4c" stop-opacity="0"/>
+<stop offset="1" stop-color="#2b3a4c" stop-opacity=".3"/>
+</linearGradient>
+<radialGradient id="fa-rim" cx=".34" cy=".22" r=".88">
+<stop offset="0" stop-color="#fff"/>
+<stop offset=".45" stop-color="#e8edf2"/>
+<stop offset=".8" stop-color="#c1cbd5"/>
+<stop offset="1" stop-color="#97a3b0"/>
+</radialGradient>
+<linearGradient id="fa-face" x2="1" y2="1">
+<stop offset="0" stop-color="#f3f6f9"/>
+<stop offset=".5" stop-color="#d9e0e7"/>
+<stop offset="1" stop-color="#b2bdc8"/>
+</linearGradient>
+<radialGradient id="fa-glass" cx=".36" cy=".18" r="1">
+<stop offset="0" stop-color="#5d6a7a"/>
+<stop offset=".26" stop-color="#242d38"/>
+<stop offset=".62" stop-color="#0b0f15"/>
+<stop offset="1" stop-color="#04060a"/>
+</radialGradient>
+<pattern id="fa-dots" patternTransform="scale(.67)" width="6.4" height="6.4" patternUnits="userSpaceOnUse">
+<circle cx="1.6" cy="1.6" r="1.34" fill="#263345" fill-opacity=".46"/>
+<circle cx="4.8" cy="4.8" r="1.34" fill="#263345" fill-opacity=".46"/>
+</pattern>
+<clipPath id="fa-clip"><ellipse cx="220" cy="138" rx="88" ry="25"/></clipPath>
+<filter id="fa-glow" x="-.25" y="-.7" width="1.5" height="2.4"><feGaussianBlur stdDeviation="3.4"/></filter>
+<linearGradient id="fa-light"><stop stop-color="#4867ff"/><stop offset=".23" stop-color="#33f9ff"/><stop offset=".49" stop-color="#fff"/><stop offset=".72" stop-color="#ff74dd"/><stop offset="1" stop-color="#6b49ef"/></linearGradient>
+<g id="fa-waves" stroke="url(#fa-light)" stroke-width="1.1" fill="none">
+<path d="M149 142 C178 143 185 108 226 137 S264 131 293 137"/>
+<path d="M150 140 C174 148 193 111 226 138 S267 129 292 136"/>
+<path d="M150 137 C182 162 188 130 225 137 S264 125 292 139"/>
+<path d="M150 137 C190 170 201 112 238 135 S277 139 292 141"/>
+<path d="M149 139 Q180 158 213 138 T292 140"/>
+</g>
+<path id="fa-shell" d="M116 140 C111 171 111 217 118 245 C124 270 159 289 220 289 C281 289 316 270 322 245 C329 217 329 171 324 140Z"/>
+</defs>
+<g transform="translate(0,-16)">
+<ellipse cx="222" cy="293" rx="140" ry="24" fill="url(#fa-shadow)"/>
+<ellipse cx="221" cy="288" rx="89" ry="12" fill="url(#fa-shadow)" opacity=".8"/>
+<use href="#fa-shell" fill="url(#fa-body)"/>
+<use href="#fa-shell" fill="url(#fa-dots)"/>
+<use href="#fa-shell" fill="url(#fa-gloss)"/>
+<use href="#fa-shell" fill="url(#fa-v)"/>
+<path d="M121,148A99 34 0 0 0 319 148" fill="none" stroke="#2b3a4c" stroke-opacity=".22" stroke-width="5" filter="url(#fa-glow)"/>
+<ellipse cx="220" cy="140" rx="104" ry="34" fill="url(#fa-rim)" stroke="#fff" stroke-opacity=".7"/>
+<path d="M126,126C144,113 180,106 220,106" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".85"/>
+<ellipse cx="220" cy="139.5" rx="97" ry="30.6" fill="url(#fa-face)" stroke="#fff" stroke-opacity=".65" stroke-width="1.2"/>
+<ellipse cx="220" cy="138" rx="88" ry="25" fill="url(#fa-glass)"/>
+<g clip-path="url(#fa-clip)">
+<g filter="url(#fa-glow)" opacity=".95" stroke-width="4"><ellipse cx="220" cy="139" rx="62" ry="14" fill="#6373ff" opacity=".48"/><use href="#fa-waves"/></g>
+<use href="#fa-waves"/>
+<path d="M154,130C180,116 246,114 284,126" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="2.4" stroke-linecap="round"/>
+<ellipse cx="180" cy="126" rx="18" ry="2.6" fill="#fff" opacity=".16" transform="rotate(-8 180 126)"/>
+</g>
+<ellipse cx="220" cy="138" rx="88" ry="25" fill="none" stroke="#94a2b1" stroke-opacity=".55" stroke-width="1.2"/>
+</g>
+</svg>
 </div></div>
-<div class='card' id='gap-card' hidden><h2>Audio dropouts</h2>
-<p id='gap-summary' style='font-size:14px'></p>
-<div class='gaps' id='gap-list' hidden>
-<table><thead><tr><th>Local time</th><th>Likely cause</th><th>Duration</th></tr></thead>
-<tbody id='gap-body'></tbody></table></div>
-<p id='gap-note' style='font-size:12px;color:#bbb;margin-top:8px'></p></div>
-<div class='card' id='pc-card'><h2>PC (USB)</h2>
-<div class='info-grid'>
-<div class='info-item'><label>PC state</label><span id='pc-state'>-</span></div>
-<div class='info-item'><label>USB audio</label><span id='pc-usb'>-</span></div>
-</div>
-<div class='actions'><button class='btn btn-primary' id='wake-btn' onclick='wakePC()'>Wake PC</button></div>
-<div id='wake-msg'></div>
-<div class='form-group' style='margin-top:14px'><label>Wake-on-LAN MAC (PC Ethernet)</label><input type='text' id='wol-mac' placeholder='aa:bb:cc:dd:ee:ff'></div>
-<button class='btn btn-secondary' onclick='saveWol()'>Save MAC</button>
-<div id='wol-msg'></div>
-<div class='form-group' style='margin-top:14px'><label>USB feedback format (host OS)</label>
-<select id='usb-fb' onchange='saveUsbFb()'><option value='auto'>Auto (Windows detected, else spec/macOS)</option><option value='windows'>Windows (16.16)</option><option value='mac'>macOS / Linux (10.14)</option></select></div>
-<div id='usb-fb-msg'></div></div>
-<div class='card'><h2>WiFi Network</h2>
-<button class='btn btn-secondary' onclick='scanWiFi()'>Scan Networks</button>
-<div id='wifi-list' class='wifi-list'></div>
-<div class='form-group'><label>Network Name (SSID)</label><input type='text' id='wifi-ssid' placeholder='Enter or select network'></div>
-<div class='form-group'><label>Password</label><input type='password' id='wifi-pass' placeholder='Enter password'></div>
-<button class='btn btn-primary btn-block' onclick='saveWiFi()'>Connect to WiFi</button>
-<div id='wifi-msg'></div></div>
+<div class="deck"><div class="cover"><svg viewBox="0 0 42 42"><path d="M5 18v6M11 12v18M17 7v28M23 15v12M29 9v24M35 17v8" stroke="currentColor" stroke-linecap="round" stroke-width="3.5"/></svg></div>
+<div class="song"><div id="np-src">AirPlay</div><div id="np-title">Nothing playing</div><div id="np-sub"></div>
+<div id="progress-box" hidden><progress aria-label="Track progress" id="track"></progress><span id="np-meta"></span></div></div>
+<div class="gain" title="Volume is controlled on the source device"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q6 7 0 14"/></svg><span aria-label="Volume" id="listen-volume">—</span></div>
+<a id="tune" hidden href="/peq"><svg viewBox="0 0 24 24"><path d="M5 3v9m0 5v4M12 3v4m0 5v9M19 3v10m0 5v3"/><circle cx="5" cy="14.5" r="2.5"/><circle cx="12" cy="9.5" r="2.5"/><circle cx="19" cy="15.5" r="2.5"/></svg>Sound EQ</a>
+</div></main>
+<main id="settings" hidden class="panel"><h1>Settings</h1>
 <div class='card'><h2>Device Settings</h2>
-<div class='form-group'><label>AirPlay Device Name</label><input type='text' id='dev-name' placeholder='My Speaker'></div>
+<div class='form-group'><label for="dev-name">AirPlay Device Name</label><input type='text' id='dev-name' placeholder='My Speaker'></div>
 <button class='btn btn-primary' onclick='saveName()'>Save Name</button>
 <div id='name-msg'></div>
 <div class='form-group' style='margin-top:18px'><label for='led-brightness'>LED Brightness</label>
@@ -129,13 +249,363 @@ input:focus{outline:none;border-color:#e94560}
 <div id='eq-link' style='display:none;margin-top:18px'>
 <a href='/eq' class='btn btn-secondary'>EQ Settings</a></div>
 </div>
+<div class='card'><h2>WiFi Network</h2><div id='status-bar' class='status-bar'>Loading...</div>
+
+<button class='btn btn-secondary' onclick='scanWiFi()'>Scan Networks</button>
+<div id='wifi-list' class='wifi-list'></div>
+<div class='form-group'><label for="wifi-ssid">Network Name (SSID)</label><input type='text' id='wifi-ssid' placeholder='Enter or select network'></div>
+<div class='form-group'><label for="wifi-pass">Password</label><input type='password' id='wifi-pass' placeholder='Enter password'></div>
+<button class='btn btn-primary btn-block' onclick='saveWiFi()'>Connect to WiFi</button>
+<div id='wifi-msg'></div></div>
+<div class='card' id='pc-card' hidden><h2>PC (USB)</h2>
+<div class='info-grid'>
+<div class='info-item'><label>PC state</label><span id='pc-state'>-</span></div>
+<div class='info-item'><label>USB audio</label><span id='pc-usb'>-</span></div>
+</div>
+<div class='actions'><button class='btn btn-primary' id='wake-btn' onclick='wakePC()'>Wake PC</button></div>
+<div id='wake-msg'></div>
+<div class='form-group' style='margin-top:14px'><label for="wol-mac">Wake-on-LAN MAC (PC Ethernet)</label><input type='text' id='wol-mac' placeholder='aa:bb:cc:dd:ee:ff'></div>
+<button class='btn btn-secondary' onclick='saveWol()'>Save MAC</button>
+<div id='wol-msg'></div>
+<div class='form-group' style='margin-top:14px'><label for="usb-fb">USB feedback format (host OS)</label>
+<select id='usb-fb' onchange='saveUsbFb()'><option value='auto'>Auto (Windows detected, else spec/macOS)</option><option value='windows'>Windows (16.16)</option><option value='mac'>macOS / Linux (10.14)</option></select></div>
+<div id='usb-fb-msg'></div></div>
+<div class='card' id='peq-card' style='display:none'><h2>Speaker EQ</h2>
+<p  id='peq-state'>Parametric correction from a Room EQ Wizard measurement</p>
+<a href='/peq' class='btn btn-primary'>Open Speaker EQ</a></div>
+<script>
+fetch('/api/peq')
+  .then((r) => (r.ok ? r.json() : null))
+  .then((j) => {
+    if (!j) return;
+    document.getElementById('tune').hidden = false;
+    document.getElementById('peq-card').style.display = '';
+    document.getElementById('peq-state').textContent =
+      'Status: ' +
+      (!j.enabled
+        ? 'bypassed'
+        : j.active
+          ? 'on (' + j.channels.map((c) => c.bands.length).join(' / ') + ' bands)'
+          : 'flat');
+  })
+  .catch(() => {});
+</script>
 <div class='card'><h2>Firmware Update</h2>
 <div class='file-row'><input type='file' id='fw-file' accept='.bin' style='display:none'>
 <button class='btn btn-secondary' onclick='document.getElementById("fw-file").click()'>Choose File</button>
 <span class='file-name' id='fw-name'>No file selected</span></div>
 <button class='btn btn-primary btn-block' id='ota-btn' onclick='startOTA()' disabled>Upload Firmware</button>
 <div id='ota-msg'></div></div>
-<div class='card'><h2>System</h2>
+</main>
+<main id="diagnostics" hidden class="panel"><h1>Diagnostics</h1>
+<div class="card wide" id="diagnostic-history">
+ <div class="tools"><h2>Interruptions</h2><button class="btn" id="export" disabled>Export JSON</button></div>
+ <div class="stats" id="totals"></div>
+ <div class="tools"><select id="filter" aria-label="Filter interruptions">
+ <option value="all">All interruptions</option><option value="now">This boot</option>
+ <option value="retry">Recovery requested</option><option value="long">At least 1 second</option></select>
+ <span id="event-count"></span></div>
+ <div id="events">Reading history…</div>
+ <button class="btn" hidden id="more">Show more</button>
+ <p id="retention"></p><p id="stale" role="status"></p>
+</div>
+<div class="card wide">
+ <h2>Playback details</h2>
+ <div class="info-grid" id="metrics"></div>
+ <details id="tasks"><summary>Processor &amp; stack use</summary>
+ <p>CPU use between samples and minimum free stack per task.</p>
+ <div id="cpu"></div></details>
+</div>
+<script>
+const byId = (id) => document.getElementById(id);
+const reasons = {
+  ptp_wait: [
+    'AirPlay clock unavailable',
+    'Playback waited for a shared clock. Fable can request a fresh multicast connection.',
+  ],
+  ntp_wait: [
+    'Timing reply missing',
+    'The sender’s timing replies were missing. Fable can send another set of probes.',
+  ],
+  start_stall: [
+    'Slow start',
+    'A start time arrived, but the speaker waited at least 3 seconds for playable audio.',
+  ],
+  ptp_jump: ['Clock changed', 'A recent clock correction may have moved the playback position.'],
+  ptp: ['Late clock update', 'The last AirPlay clock sample was missing or at least a second old.'],
+  tcp: [
+    'Buffered stream stalled',
+    'No new data arrived for at least half a second, or the first packet was still missing.',
+  ],
+  udp: [
+    'Real-time packets missing',
+    'No recent audio packet reached the receiver. Check the sender and Wi-Fi signal.',
+  ],
+  decoder: [
+    'Decoding delay',
+    'Packets arrived but no decoded audio was ready in the last quarter second.',
+  ],
+  underrun: ['Buffer ran dry', 'The next block was missing at its playback deadline.'],
+  track_phase: [
+    'Track transition',
+    'The new track overlapped the previous block at a different sample position.',
+  ],
+};
+const duration = (n) =>
+  n == null || n < 0
+    ? '—'
+    : n < 1000
+      ? n + ' ms'
+      : n < 60000
+        ? +(n / 1000).toFixed(3) + ' s'
+        : Math.floor(n / 60000) + ' min ' + Math.floor((n / 1000) % 60) + ' s';
+const age = (n) => (n === 32767 ? '≥32.767 s' : duration(n));
+function node(parent, tag, text, cls) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  parent.append(el);
+  return el;
+}
+function fields(parent, pairs) {
+  parent.replaceChildren();
+  for (const [name, value] of pairs) {
+    const cell = node(parent, 'div', null, 'info-item');
+    node(cell, 'label', name);
+    node(cell, 'span', value ?? '—');
+  }
+}
+let historyRows = [],
+  boot,
+  liveRows = [],
+  report = {},
+  limit = 10,
+  querying = false,
+  lastRead = '';
+function selected() {
+  const f = byId('filter').value;
+  return historyRows.filter(
+    (e) =>
+      f === 'all' ||
+      (f === 'now' && e.boot === boot) ||
+      (f === 'retry' && e.attempts) ||
+      (f === 'long' && e.duration_ms >= 1000),
+  );
+}
+function drawEvents() {
+  const rows = selected(),
+    box = byId('events');
+  byId('event-count').textContent = rows.length + ' ' + (rows.length === 1 ? 'event' : 'events');
+  byId('more').hidden = rows.length <= limit;
+  const expanded = new Set([...box.querySelectorAll('details[open]')].map((e) => e.dataset.key));
+  const focused = box.contains(document.activeElement)
+    ? document.activeElement?.parentElement?.dataset.key
+    : null;
+  box.replaceChildren();
+  if (!rows.length)
+    node(box, 'p', historyRows.length ? 'No matching interruptions.' : 'No interruptions recorded.');
+  for (const e of rows.slice(0, limit)) {
+    const [title, why] = reasons[e.cause] || [
+      'Missing audio',
+      'Audio was unavailable at the scheduled time.',
+    ];
+    const item = node(box, 'details');
+    item.dataset.key = e.boot + '-' + e.id;
+    item.open = expanded.has(item.dataset.key);
+    const summary = node(item, 'summary', null, 'incident');
+    const label = node(summary, 'div');
+    node(label, 'strong', title);
+    const archived = !liveRows.includes(e);
+    const result = e.ongoing
+      ? archived
+        ? 'Outcome unknown'
+        : 'In progress'
+      : e.resumed
+        ? 'Audio resumed'
+        : e.resumed === false
+          ? 'Playback stopped or reset'
+          : 'Ended';
+    node(
+      label,
+      'small',
+      new Date(e.when).toLocaleString() + ' · ' + result + (archived ? ' · Saved' : ''),
+    );
+    node(summary, 'b', (e.ongoing && archived ? '≥ ' : '') + duration(e.duration_ms));
+    node(item, 'p', why);
+    if (e.attempts)
+      node(
+        item,
+        'p',
+        'Recovery requests · ' +
+          e.attempts +
+          ' × ' +
+          (e.retry === 'ptp' ? 'PTP multicast rejoin' : 'NTP timing probes'),
+      );
+    if (e.sid != null)
+      fields(node(item, 'div', null, 'info-grid'), [
+        ['Session / epoch', e.sid + ' / ' + e.epoch],
+        ['Transport', e.transport],
+        ['Buffered blocks', e.blocks],
+        ['Last packet', age(e.packet_ms)],
+        ['Last decoded audio', age(e.decode_ms)],
+        ['Last PTP sample', age(e.ptp_ms)],
+      ]);
+    if (focused === item.dataset.key) summary.focus({ preventScroll: true });
+  }
+}
+byId('filter').onchange = () => {
+  limit = 10;
+  drawEvents();
+};
+byId('more').onclick = () => {
+  limit += 20;
+  drawEvents();
+};
+byId('export').onclick = () => {
+  const link = document.createElement('a');
+  const data = {
+    exported: new Date(),
+    boot,
+    ...report,
+    events: selected().map((e) => ({
+      ...e,
+      observed_start: new Date(e.when),
+      archived: !liveRows.includes(e),
+      explanation: reasons[e.cause]?.[1],
+    })),
+  };
+  link.href = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+  );
+  link.download = 'fable-diagnostics.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 3000);
+};
+async function getJSON(path) {
+  const r = await fetch(path, { cache: 'no-store' });
+  if (!r.ok) throw Error(r.status);
+  return r.json();
+}
+async function readEvents(key) {
+  try {
+    const j = await getJSON('/api/dropouts');
+    boot = j.boot;
+    const now = Date.now(),
+      store = 'fable-events-v1';
+    liveRows = j.events.map((e) => ({ ...e, boot, when: now - j.uptime_ms + e.start_ms }));
+    historyRows = liveRows;
+    let stored = false;
+    if (boot)
+      try {
+        const saved = JSON.parse(localStorage.getItem(store) || '[]');
+        const prior = saved.filter(
+          (e) =>
+            e.when > now - 604800000 &&
+            e.when <= now &&
+            !liveRows.some((x) => x.boot === e.boot && x.id === e.id),
+        );
+        historyRows = liveRows.concat(prior).slice(0, 600);
+        localStorage.setItem(store, JSON.stringify(historyRows));
+        stored = true;
+      } catch {}
+    byId('retention').textContent =
+      'Likely causes based on conditions at detection. The speaker keeps ' +
+      j.capacity +
+      ' events until reboot.' +
+      (stored
+        ? ' This browser saves up to 600 events seen here for 7 days.'
+        : ' Browser history unavailable.');
+    byId('export').disabled = false;
+    drawEvents();
+    lastRead = key;
+    byId('stale').textContent = '';
+  } catch {
+    byId('stale').textContent = 'History unavailable. Retrying…';
+  }
+}
+async function diagnostics(d) {
+  if (byId('diagnostics').hidden || document.hidden || querying) return;
+  querying = true;
+  try {
+    const t = d.timing,
+      p = d.ptp || {},
+      fw = d.firmware;
+    report = {
+      firmware: fw.commit,
+      uptime_s: fw.uptime_s,
+      timing: t,
+      ptp: {
+        locked: p.locked,
+        rejoins: p.rejoins,
+        outliers: p.outliers,
+        last_sync_age_ms: p.last_sync_age_ms,
+      },
+      dma_underruns: d.output.dma_underruns,
+    };
+    fields(byId('totals'), [
+      ['Since boot', t.dropout_count],
+      ['Time lost', duration(t.dropout_ms)],
+      ['Audio resumed', t.resumed],
+      ['Retry requests', t.recovery_requests],
+    ]);
+    fields(byId('metrics'), [
+      ['Scheduler', t.state],
+      ['Waiting for', t.wait],
+      ['Audio queued', t.buffered_blocks + ' blocks'],
+      ['Start to audio', duration(t.startup_ms || -1)],
+      ['Last seek', duration(t.seek_ms || -1)],
+      ['Clock error', t.scheduled ? t.err_us + ' µs' : '—'],
+      ['PTP clock', p.locked ? 'Locked' : 'Unlocked'],
+      ['Last sync', duration(p.last_sync_age_ms)],
+      ['PTP rejoins', p.rejoins],
+      ['Last packet', duration(t.last_packet_age_ms)],
+      ['Last decoded audio', duration(t.last_pcm_age_ms)],
+      ['Packet drops', t.packets_dropped],
+      ['Concealed', duration(t.concealed_ms)],
+      ['DMA underruns', d.output.dma_underruns],
+      ['Missed log entries', t.trace_lost],
+    ]);
+    const key = [t.dropout_count, t.dropout_ms, t.dropout_cause, t.recovery_requests].join('/');
+    if (key !== lastRead || t.dropout_cause || fw.uptime_s < previousUptime) await readEvents(key);
+    previousUptime = fw.uptime_s;
+    if (byId('tasks').open) await readTasks();
+  } finally {
+    querying = false;
+  }
+}
+let previousUptime = 0;
+async function readTasks() {
+  const box = byId('cpu');
+  try {
+    const { tasks } = await getJSON('/api/tasks');
+    box.replaceChildren();
+    for (const t of tasks.sort((a, b) => b.cpu_percent - a.cpu_percent)) {
+      const row = node(box, 'div');
+      node(row, 'span', t.name);
+      node(row, 'span', t.cpu_percent == null ? 'Sampling…' : t.cpu_percent.toFixed(1) + '%');
+      node(row, 'span', t.stack_free + ' B');
+    }
+  } catch {
+    box.textContent = 'Task data unavailable.';
+  }
+}
+byId('tasks').ontoggle = () => {
+  if (byId('tasks').open) readTasks();
+};
+</script>
+<div class="card wide"><h2>Audio output</h2><div class='info-grid' style='margin-top:12px'>
+<div class='info-item'><label>Source</label><span id='st-source'>-</span></div>
+<div class='info-item'><label>Sync</label><span id='st-sync'>-</span></div>
+<div class='info-item'><label>Volume</label><span id='st-vol'>-</span></div>
+<div class='info-item'><label>Output</label><span id='st-out'>-</span></div>
+</div></div>
+<div class='card'><h2>System Logs</h2>
+<p >Live ESP log output via WebSocket</p>
+<a href='/logs' class='btn btn-primary'>Open Log Viewer</a></div>
+<div class='card'><h2>WiFi Speedtest</h2>
+<p >Measure latency and throughput to this device</p>
+<a href='/speedtest' class='btn btn-primary'>Open Speedtest</a></div>
+<div class='card wide'><h2>System</h2>
 <div class='info-grid'>
 <div class='info-item'><label>IP Address</label><span id='info-ip'>-</span></div>
 <div class='info-item'><label>MAC Address</label><span id='info-mac'>-</span></div>
@@ -154,243 +624,553 @@ input:focus{outline:none;border-color:#e94560}
 </div>
 <div class='actions'><button class='btn btn-danger' onclick='restart()'>Restart Device</button></div>
 </div>
-<div class='card' id='peq-card' style='display:none'><h2>Speaker EQ</h2>
-<p style='color:#888;font-size:13px;margin-bottom:12px' id='peq-state'>Parametric correction from a Room EQ Wizard measurement</p>
-<a href='/peq' class='btn btn-primary'>Open Speaker EQ</a></div>
-<script>fetch('/api/peq').then(r=>r.ok?r.json():null).then(j=>{if(!j)return;document.getElementById('peq-card').style.display='';document.getElementById('peq-state').textContent='Status: '+(!j.enabled?'bypassed':j.active?'on ('+j.channels.map(c=>c.bands.length).join(' / ')+' bands)':'flat')}).catch(()=>{})</script>
-<div class='card'><h2>System Logs</h2>
-<p style='color:#888;font-size:13px;margin-bottom:12px'>Live ESP log output via WebSocket</p>
-<a href='/logs' class='btn btn-primary'>Open Log Viewer</a></div>
-<div class='card'><h2>WiFi Speedtest</h2>
-<p style='color:#888;font-size:13px;margin-bottom:12px'>Measure latency and throughput to this device</p>
-<a href='/speedtest' class='btn btn-primary'>Open Speedtest</a></div>
-</div>
+</main>
 <script>
-function msg(id,txt,type){var e=document.getElementById(id);if(e){e.innerHTML='<div class="msg '+type+'">'+txt+'</div>';setTimeout(function(){e.innerHTML='';},4000);}}
-async function scanWiFi(){
-  var l=document.getElementById('wifi-list');l.innerHTML='<div class="msg info">Scanning...</div>';
-  try{var r=await fetch('/api/wifi/scan');var d=await r.json();
-    if(d.success&&d.networks.length>0){l.innerHTML='';d.networks.forEach(function(n){
-      var i=document.createElement('div');i.className='wifi-item';
-      i.innerHTML='<span class="ssid">'+n.ssid+'</span><span class="rssi">'+n.rssi+' dBm</span>';
-      i.onclick=function(){document.querySelectorAll('.wifi-item').forEach(function(x){x.classList.remove('sel');});i.classList.add('sel');document.getElementById('wifi-ssid').value=n.ssid;};
-      l.appendChild(i);});}
-    else{l.innerHTML='<div class="msg info">No networks found</div>';}}
-  catch(e){l.innerHTML='<div class="msg err">Scan failed</div>';}}
-async function saveWiFi(){
-  var s=document.getElementById('wifi-ssid').value.trim();var p=document.getElementById('wifi-pass').value;
-  if(!s){msg('wifi-msg','Enter network name','err');return;}
-  try{var r=await fetch('/api/wifi/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:s,password:p})});
-    var d=await r.json();if(d.success){msg('wifi-msg','Saved! Restarting...','ok');}else{msg('wifi-msg',d.error,'err');}}
-  catch(e){msg('wifi-msg','Error','err');}}
-async function loadBrightness(){
-  try{var r=await fetch('/api/led/brightness');var d=await r.json();
-    if(d.success){var s=document.getElementById('led-brightness');s.value=d.brightness;
-      document.getElementById('led-pct').textContent=Math.round(d.brightness/255*100)+'%';}}
-  catch(e){console.warn('Could not load LED brightness',e);}}
-async function saveBrightness(){
-  var v=Number.parseInt(document.getElementById('led-brightness').value,10);
-  try{var r=await fetch('/api/led/brightness',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brightness:v})});
-    var d=await r.json();if(d.success){msg('brightness-msg','Saved!','ok');}else{msg('brightness-msg',d.error,'err');}}
-  catch(e){msg('brightness-msg','Error','err');console.error('saveBrightness failed',e);}}
-async function loadChannel(){
-  try{var r=await fetch('/api/audio/channel');var d=await r.json();
-    if(d.success){document.getElementById('chan-mode').value=String(d.mode);
-      chanLocked=!!d.locked;chanDsp=!!d.dsp;}}
-  catch(e){console.warn('Could not load channel mode',e);}
+function msg(id, txt, type) {
+  var e = document.getElementById(id);
+  if (e) {
+    e.replaceChildren();
+    node(e, 'div', txt, 'msg ' + type);
+    setTimeout(function () {
+      e.innerHTML = '';
+    }, 4000);
+  }
+}
+async function scanWiFi() {
+  var l = document.getElementById('wifi-list');
+  l.innerHTML = '<div class="msg info">Scanning...</div>';
+  try {
+    var r = await fetch('/api/wifi/scan');
+    var d = await r.json();
+    if (d.success && d.networks.length > 0) {
+      l.innerHTML = '';
+      d.networks.forEach(function (n) {
+        var i = document.createElement('button');
+        i.className = 'wifi-item';
+        node(i, 'span', n.ssid, 'ssid');
+        node(i, 'span', n.rssi + ' dBm', 'rssi');
+        i.onclick = function () {
+          document.querySelectorAll('.wifi-item').forEach(function (x) {
+            x.classList.remove('sel');
+          });
+          i.classList.add('sel');
+          document.getElementById('wifi-ssid').value = n.ssid;
+        };
+        l.appendChild(i);
+      });
+    } else {
+      l.innerHTML = '<div class="msg info">No networks found</div>';
+    }
+  } catch (e) {
+    l.innerHTML = '<div class="msg err">Scan failed</div>';
+  }
+}
+async function saveWiFi() {
+  var s = document.getElementById('wifi-ssid').value.trim();
+  var p = document.getElementById('wifi-pass').value;
+  if (!s) {
+    msg('wifi-msg', 'Enter network name', 'err');
+    return;
+  }
+  try {
+    var r = await fetch('/api/wifi/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ssid: s, password: p }),
+    });
+    var d = await r.json();
+    if (d.success) {
+      msg('wifi-msg', 'Saved! Restarting...', 'ok');
+    } else {
+      msg('wifi-msg', d.error, 'err');
+    }
+  } catch (e) {
+    msg('wifi-msg', 'Error', 'err');
+  }
+}
+async function loadBrightness() {
+  try {
+    var r = await fetch('/api/led/brightness');
+    var d = await r.json();
+    if (d.success) {
+      var s = document.getElementById('led-brightness');
+      s.value = d.brightness;
+      document.getElementById('led-pct').textContent = Math.round((d.brightness / 255) * 100) + '%';
+    }
+  } catch (e) {
+    console.warn('Could not load LED brightness', e);
+  }
+}
+async function saveBrightness() {
+  var v = Number.parseInt(document.getElementById('led-brightness').value, 10);
+  try {
+    var r = await fetch('/api/led/brightness', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ brightness: v }),
+    });
+    var d = await r.json();
+    if (d.success) {
+      msg('brightness-msg', 'Saved!', 'ok');
+    } else {
+      msg('brightness-msg', d.error, 'err');
+    }
+  } catch (e) {
+    msg('brightness-msg', 'Error', 'err');
+    console.error('saveBrightness failed', e);
+  }
+}
+async function loadChannel() {
+  try {
+    var r = await fetch('/api/audio/channel');
+    var d = await r.json();
+    if (d.success) {
+      document.getElementById('chan-mode').value = String(d.mode);
+      chanLocked = !!d.locked;
+      chanDsp = !!d.dsp;
+    }
+  } catch (e) {
+    console.warn('Could not load channel mode', e);
+  }
   applyChanLabels();
-  applyAmpLayout();}
-var dualDevices=1;
-var dualMode=0;
-var dualLoaded=false;
-var chanLocked=false;
-var chanDsp=false;
+  applyAmpLayout();
+}
+var dualDevices = 1;
+var dualMode = 0;
+var dualLoaded = false;
+var chanLocked = false;
+var chanDsp = false;
 /* A bi-amp flow crosses the two outputs over into one speaker, so the choice
    is which input channel to feed it — there is no stereo to pass through. */
-function applyChanLabels(){
-  document.getElementById('chan-label').textContent=
-    chanDsp?'Input Channel':'Output Channel';
-  var o=document.getElementById('chan-mode').options;
-  o[0].text=chanDsp?'Both (L+R)/2':'Stereo';
-  o[3].text=chanDsp?'Both (L+R)/2':'Mono (L+R)';
+function applyChanLabels() {
+  document.getElementById('chan-label').textContent = chanDsp ? 'Input Channel' : 'Output Channel';
+  var o = document.getElementById('chan-mode').options;
+  o[0].text = chanDsp ? 'Both (L+R)/2' : 'Stereo';
+  o[3].text = chanDsp ? 'Both (L+R)/2' : 'Mono (L+R)';
 }
-var DUAL_WARN={
-  0:'Switch to 2.1 (Satellites / Sub)?\n\nThe second amplifier is reconfigured as PBTL mono: its OUT_A and OUT_B terminals must be bridged together and wired to a single subwoofer.\n\nRewire before restarting.',
-  1:'Switch to Bi-Amp?\n\nBoth amplifiers run as stereo BTL, with OUT_A driving the woofer and OUT_B the tweeter of one speaker.\n\nIf OUT_A and OUT_B are still bridged for a PBTL subwoofer you MUST unbridge them first — leaving them shorted drives the two outputs against each other and can damage the amplifier and its output filters.'
+var DUAL_WARN = {
+  0: 'Switch to 2.1 (Satellites / Sub)?\n\nThe second amplifier is reconfigured as PBTL mono: its OUT_A and OUT_B terminals must be bridged together and wired to a single subwoofer.\n\nRewire before restarting.',
+  1: 'Switch to Bi-Amp?\n\nBoth amplifiers run as stereo BTL, with OUT_A driving the woofer and OUT_B the tweeter of one speaker.\n\nIf OUT_A and OUT_B are still bridged for a PBTL subwoofer you MUST unbridge them first — leaving them shorted drives the two outputs against each other and can damage the amplifier and its output filters.',
 };
 /* With two amps the DAC configuration already fixes the routing, so per-output
    channel selection has no meaning. */
-function applyAmpLayout(){
-  document.getElementById('chan-group').style.display=
-    (chanLocked||dualDevices>1)?'none':'';
+function applyAmpLayout() {
+  document.getElementById('chan-group').style.display = chanLocked || dualDevices > 1 ? 'none' : '';
 }
-async function saveChannel(){
-  var v=Number.parseInt(document.getElementById('chan-mode').value,10);
-  try{var r=await fetch('/api/audio/channel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:v})});
-    var d=await r.json();if(d.success){msg('chan-msg','Saved!','ok');
+async function saveChannel() {
+  var v = Number.parseInt(document.getElementById('chan-mode').value, 10);
+  try {
+    var r = await fetch('/api/audio/channel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: v }),
+    });
+    var d = await r.json();
+    if (d.success) {
+      msg('chan-msg', 'Saved!', 'ok');
       /* The firmware may keep stereo regardless of what was asked for. */
-      if(typeof d.mode==='number'){document.getElementById('chan-mode').value=String(d.mode);}
-      chanLocked=!!d.locked;applyAmpLayout();}
-    else{msg('chan-msg',d.error,'err');}}
-  catch(e){msg('chan-msg','Error','err');console.error('saveChannel failed',e);}}
-async function loadDual(){
-  try{var r=await fetch('/api/audio/dual');if(!r.ok)return;var d=await r.json();
-    if(d.success&&d.devices>1){dualDevices=d.devices;dualMode=d.mode;
-      var sel=document.getElementById('dual-mode');
-      sel.value=String(d.mode);
-      if(!d.biamp){
-        sel.querySelector('option[value="1"]').disabled=true;
-        sel.querySelector('option[value="1"]').textContent='Bi-Amp (unavailable)';
+      if (typeof d.mode === 'number') {
+        document.getElementById('chan-mode').value = String(d.mode);
       }
-      document.getElementById('dual-group').style.display='';
-      if(d.restart_required){msg('dual-msg','Restart to apply the new wiring.','err');}}}
-  catch(e){console.warn('Could not load dual DAC mode',e);}
-  applyAmpLayout();}
-async function saveDual(){
-  var sel=document.getElementById('dual-mode');
-  var v=Number.parseInt(sel.value,10);
-  if(v!==dualMode&&!confirm(DUAL_WARN[v])){sel.value=String(dualMode);return;}
-  try{var r=await fetch('/api/audio/dual',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:v})});
-    var d=await r.json();
-    if(d.success){dualMode=v;msg('dual-msg','Saved! Rewire the speakers, then restart to apply.','ok');}
-    else{sel.value=String(dualMode);msg('dual-msg',d.error,'err');}}
-  catch(e){sel.value=String(dualMode);msg('dual-msg','Error','err');console.error('saveDual failed',e);}}
-async function saveName(){
-  var n=document.getElementById('dev-name').value.trim();if(!n){msg('name-msg','Enter a name','err');return;}
-  try{var r=await fetch('/api/device/name',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});
-    var d=await r.json();if(d.success){msg('name-msg','Saved! Restart to apply.','ok');loadInfo();}else{msg('name-msg',d.error,'err');}}
-  catch(e){msg('name-msg','Error','err');}}
-async function startOTA(){
-  var f=document.getElementById('fw-file').files[0];if(!f){msg('ota-msg','Select a file','err');return;}
-  document.getElementById('ota-btn').disabled=true;msg('ota-msg','Uploading...','info');
-  try{await fetch('/api/ota/update',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:f});msg('ota-msg','Done! Rebooting...','ok');}
-  catch(e){msg('ota-msg','Rebooting...','ok');}}
-async function restart(){
-  if(!confirm('Restart the device?'))return;
-  try{await fetch('/api/system/restart',{method:'POST'});msg('','Restarting...','info');}catch(e){}}
-async function loadInfo(){
-  try{var r=await fetch('/api/system/info');var d=await r.json();
-    if(d.success){var i=d.info;var b=document.getElementById('status-bar');
-      if(i.eth_connected){b.className='status-bar ok';b.innerHTML='Ethernet: '+i.ip;}
-      else if(i.wifi_connected){b.className='status-bar ok';b.innerHTML='WiFi: '+i.ip;}
-      else{b.className='status-bar err';b.innerHTML='Not connected - Configure WiFi below';}
-      document.getElementById('info-ip').textContent=i.ip||'-';
-      document.getElementById('info-mac').textContent=i.mac||'-';
-      document.getElementById('info-name').textContent=i.device_name||'-';
-      document.getElementById('info-heap').textContent=Math.round(i.free_heap/1024)+' KB';
-      document.getElementById('info-fw').textContent=i.firmware_version||'-';
-      function fmtUptime(s){if(s==null)return '-';var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
-        return (d?d+'d ':'')+(d||h?h+'h ':'')+m+'m '+(s%60)+'s';}
-      document.getElementById('info-uptime').textContent=fmtUptime(i.uptime_s);
-      document.getElementById('info-reset').textContent=i.reset_reason||'-';
-      function rssiLabel(r){if(r==null)return '-';var q='';if(r>=-55)q=' (excellent)';else if(r>=-65)q=' (good)';else if(r>=-75)q=' (fair)';else q=' (poor)';return r+' dBm'+q;}
-      document.getElementById('info-ssid').textContent=i.wifi_ssid||'-';
-      document.getElementById('info-rssi').textContent=rssiLabel(i.wifi_rssi);
-      document.getElementById('info-chan').textContent=i.wifi_channel||'-';
-      document.getElementById('info-phy').textContent=i.wifi_phy||'-';
-      document.getElementById('info-bssid').textContent=i.wifi_bssid||'-';
-      if(i.eq_supported||i.sub_supported){document.getElementById('eq-link').style.display='';}
-      /* Only a TAS58xx build registers /api/audio/dual; asking anyway logs a
-         warning on the device for every page load. */
-      if(i.dual_supported&&!dualLoaded){dualLoaded=true;loadDual();}
-      document.getElementById('dev-name').placeholder=i.device_name||'';}}catch(e){}}
-function fmtT(s){if(s==null)return '';s=Math.max(0,Math.floor(s));return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);}
-var gapKey='',gapBusy=false,gapUptime=0,gapLive=null;
-async function loadDropouts(t,uptime){
-  if(t.dropout_count==null||gapBusy)return;
-  var el=id=>document.getElementById(id);
-  el('gap-card').hidden=false;
-  el('gap-summary').textContent=t.dropout_count+' since boot · '+(t.dropout_ms/1000).toFixed(3)+' s total';
-  if(uptime<gapUptime)gapKey='';
-  gapUptime=uptime;
-  var key=t.dropout_count+'|'+t.dropout_cause;
-  if(gapKey===key){
-    if(gapLive)gapLive.cell.textContent=((t.dropout_ms-gapLive.prior)/1000).toFixed(3)+' s (active)';
+      chanLocked = !!d.locked;
+      applyAmpLayout();
+    } else {
+      msg('chan-msg', d.error, 'err');
+    }
+  } catch (e) {
+    msg('chan-msg', 'Error', 'err');
+    console.error('saveChannel failed', e);
+  }
+}
+async function loadDual() {
+  try {
+    var r = await fetch('/api/audio/dual');
+    if (!r.ok) return;
+    var d = await r.json();
+    if (d.success && d.devices > 1) {
+      dualDevices = d.devices;
+      dualMode = d.mode;
+      var sel = document.getElementById('dual-mode');
+      sel.value = String(d.mode);
+      if (!d.biamp) {
+        sel.querySelector('option[value="1"]').disabled = true;
+        sel.querySelector('option[value="1"]').textContent = 'Bi-Amp (unavailable)';
+      }
+      document.getElementById('dual-group').style.display = '';
+      if (d.restart_required) {
+        msg('dual-msg', 'Restart to apply the new wiring.', 'err');
+      }
+    }
+  } catch (e) {
+    console.warn('Could not load dual DAC mode', e);
+  }
+  applyAmpLayout();
+}
+async function saveDual() {
+  var sel = document.getElementById('dual-mode');
+  var v = Number.parseInt(sel.value, 10);
+  if (v !== dualMode && !confirm(DUAL_WARN[v])) {
+    sel.value = String(dualMode);
     return;
   }
-  gapBusy=true;
-  try{
-    var r=await fetch('/api/dropouts',{cache:'no-store'});
-    if(!r.ok)throw Error();
-    var h=await r.json(),boot=Date.now()-h.uptime_ms;
-    var labels={start_stall:'Stalled start',track_phase:'Track boundary (RTP phase)',tcp:'TCP data',udp:'UDP data',ptp:'PTP clock',ptp_jump:'PTP jump',decoder:'Decoder',underrun:'Underrun'};
-    var body=el('gap-body');
-    body.textContent='';gapLive=null;
-    for(var e of h.events){
-      var row=body.insertRow(),when=new Date(boot+e.start_ms);
-      row.insertCell().textContent=when.toLocaleDateString(undefined,{day:'numeric',month:'short'})+' '+when.toLocaleTimeString();
-      row.insertCell().textContent=labels[e.cause]||e.cause;
-      var cell=row.insertCell();
-      cell.textContent=(e.duration_ms/1000).toFixed(3)+' s'+(e.ongoing?' (active)':'');
-      if(e.ongoing)gapLive={cell:cell,prior:t.dropout_ms-e.duration_ms};
+  try {
+    var r = await fetch('/api/audio/dual', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: v }),
+    });
+    var d = await r.json();
+    if (d.success) {
+      dualMode = v;
+      msg('dual-msg', 'Saved! Rewire the speakers, then restart to apply.', 'ok');
+    } else {
+      sel.value = String(dualMode);
+      msg('dual-msg', d.error, 'err');
     }
-    el('gap-list').hidden=!h.events.length;
-    el('gap-note').textContent='Latest '+h.capacity+' kept in RAM until restart. Times estimated from this browser.';
-    gapKey=key;
-  }catch(err){el('gap-note').textContent='History unavailable. Retrying…';}
-  finally{gapBusy=false;}
+  } catch (e) {
+    sel.value = String(dualMode);
+    msg('dual-msg', 'Error', 'err');
+    console.error('saveDual failed', e);
+  }
 }
-async function loadStatus(){
-  try{var r=await fetch('/api/status',{cache:'no-store'});var d=await r.json();if(!d.success)return;
-    var src=d.output.source,ap=d.airplay,np=d.now_playing,pc=d.pc;
-    var fw=d.firmware||{};
-    document.getElementById('info-commit').textContent=fw.commit||'-';
-    document.getElementById('info-built').textContent=fw.build_time?fw.build_time.replace('T',' ').replace('Z',''):fw.built||'-';
-    var srcLabel=src==='airplay'?'AirPlay':src==='usb'?'USB · PC':'Idle';
-    if(src==='airplay'&&ap.connected){srcLabel+=' · '+(ap.sender_name||ap.sender_id||'sender')+(ap.paused?' (paused)':'');}
-    document.getElementById('np-src').textContent=srcLabel;
-    if(src==='airplay'&&np.valid&&np.title){
-      document.getElementById('np-title').textContent=np.title;
-      document.getElementById('np-sub').textContent=[np.artist,np.album].filter(Boolean).join(' — ');
-      var pos=np.position_s+(np.age_s||0)*(ap.paused?0:1);
-      document.getElementById('np-meta').textContent=np.duration_s?fmtT(Math.min(pos,np.duration_s))+' / '+fmtT(np.duration_s):'';
-    }else if(src==='usb'){
-      document.getElementById('np-title').textContent=pc.streaming?'PC audio':'PC connected, no audio';
-      document.getElementById('np-sub').textContent='';document.getElementById('np-meta').textContent='';
-    }else{
-      document.getElementById('np-title').textContent=ap.connected?'Connected, idle':'Nothing playing';
-      document.getElementById('np-sub').textContent='';document.getElementById('np-meta').textContent='';
+async function saveName() {
+  var n = document.getElementById('dev-name').value.trim();
+  if (!n) {
+    msg('name-msg', 'Enter a name', 'err');
+    return;
+  }
+  try {
+    var r = await fetch('/api/device/name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: n }),
+    });
+    var d = await r.json();
+    if (d.success) {
+      msg('name-msg', 'Saved! Restart to apply.', 'ok');
+      loadInfo();
+    } else {
+      msg('name-msg', d.error, 'err');
     }
-    document.getElementById('st-source').textContent=srcLabel;
-    var t=d.timing;
-    loadDropouts(t,fw.uptime_s);
-    document.getElementById('st-sync').textContent=(t.domain||'-')+(t.acquired?' · err '+Math.round(t.servo_err_us/100)/10+' ms':'')+(t.servo_engaged?' (servo)':'');
-    var vol=src==='usb'?Math.round(pc.volume_q15/327.68)+'%'+(pc.muted?' muted':''):(ap.connected?ap.volume_db.toFixed(1)+' dB':'-');
-    document.getElementById('st-vol').textContent=vol;
-    document.getElementById('st-out').textContent=d.output.envelope+' · underruns '+d.output.dma_underruns;
-    if(pc.available){document.getElementById('pc-card').style.display='';
-      var st=pc.pc_state==='on'?'On':pc.pc_state==='asleep'?'Asleep':'Off / disconnected';
-      document.getElementById('pc-state').textContent=st+(pc.pc_state==='asleep'?(pc.remote_wakeup_armed?' (USB wake armed)':' (USB wake not allowed)'):'');
-      document.getElementById('pc-usb').textContent=(pc.streaming?'streaming · buffer '+Math.round(pc.ring_ms)+' ms':'idle')+(pc.feedback_format?' · fb '+pc.feedback_format+(pc.host_is_windows?' (Windows)':''):'');
-      if(!fbLoaded&&pc.feedback_mode){fbLoaded=true;document.getElementById('usb-fb').value=pc.feedback_mode;}
+  } catch (e) {
+    msg('name-msg', 'Error', 'err');
+  }
+}
+async function startOTA() {
+  var f = document.getElementById('fw-file').files[0];
+  if (!f) {
+    msg('ota-msg', 'Select a file', 'err');
+    return;
+  }
+  document.getElementById('ota-btn').disabled = true;
+  msg('ota-msg', 'Uploading...', 'info');
+  try {
+    await fetch('/api/ota/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: f,
+    });
+    msg('ota-msg', 'Done! Rebooting...', 'ok');
+  } catch (e) {
+    msg('ota-msg', 'Rebooting...', 'ok');
+  }
+}
+async function restart() {
+  if (!confirm('Restart the device?')) return;
+  try {
+    await fetch('/api/system/restart', { method: 'POST' });
+    msg('', 'Restarting...', 'info');
+  } catch (e) {}
+}
+async function loadInfo() {
+  if (document.hidden) return;
+  try {
+    var r = await fetch('/api/system/info');
+    var d = await r.json();
+    if (d.success) {
+      var i = d.info;
+      byId('speaker-name').textContent = i.device_name || 'Fable';
+      if (!i.eth_connected && !i.wifi_connected && !location.hash) location.hash = 'settings';
+      var b = document.getElementById('status-bar');
+      if (i.eth_connected) {
+        b.className = 'status-bar ok';
+        b.textContent = 'Ethernet: ' + i.ip;
+      } else if (i.wifi_connected) {
+        b.className = 'status-bar ok';
+        b.textContent = 'WiFi: ' + i.ip;
+      } else {
+        b.className = 'status-bar err';
+        b.textContent = 'Not connected - Configure WiFi below';
+      }
+      document.getElementById('info-ip').textContent = i.ip || '-';
+      document.getElementById('info-mac').textContent = i.mac || '-';
+      document.getElementById('info-name').textContent = i.device_name || '-';
+      document.getElementById('info-heap').textContent = Math.round(i.free_heap / 1024) + ' KB';
+      document.getElementById('info-fw').textContent = i.firmware_version || '-';
+      function fmtUptime(s) {
+        if (s == null) return '-';
+        var d = Math.floor(s / 86400),
+          h = Math.floor((s % 86400) / 3600),
+          m = Math.floor((s % 3600) / 60);
+        return (d ? d + 'd ' : '') + (d || h ? h + 'h ' : '') + m + 'm ' + (s % 60) + 's';
+      }
+      document.getElementById('info-uptime').textContent = fmtUptime(i.uptime_s);
+      document.getElementById('info-reset').textContent = i.reset_reason || '-';
+      function rssiLabel(r) {
+        if (r == null) return '-';
+        var q = '';
+        if (r >= -55) q = ' (excellent)';
+        else if (r >= -65) q = ' (good)';
+        else if (r >= -75) q = ' (fair)';
+        else q = ' (poor)';
+        return r + ' dBm' + q;
+      }
+      document.getElementById('info-ssid').textContent = i.wifi_ssid || '-';
+      document.getElementById('info-rssi').textContent = rssiLabel(i.wifi_rssi);
+      document.getElementById('info-chan').textContent = i.wifi_channel || '-';
+      document.getElementById('info-phy').textContent = i.wifi_phy || '-';
+      document.getElementById('info-bssid').textContent = i.wifi_bssid || '-';
+      if (i.eq_supported || i.sub_supported) {
+        document.getElementById('eq-link').style.display = '';
+      }
+      /* Only a TAS58xx build registers /api/audio/dual; asking anyway logs a
+         warning on the device for every page load. */
+      if (i.dual_supported && !dualLoaded) {
+        dualLoaded = true;
+        loadDual();
+      }
+      document.getElementById('dev-name').placeholder = i.device_name || '';
     }
-    if(!wolLoaded&&pc.wol_mac!==undefined){wolLoaded=true;document.getElementById('wol-mac').value=pc.wol_mac||'';}
-  }catch(e){}
+  } catch (e) {}
 }
-var wolLoaded=false,fbLoaded=false;
-async function saveUsbFb(){
-  var v=document.getElementById('usb-fb').value;
-  try{var r=await fetch('/api/pc/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usb_feedback:v})});
-    var d=await r.json();msg('usb-fb-msg',d.success?'Saved: takes effect when the PC next starts playing':'Error',d.success?'ok':'err');}
-  catch(e){msg('usb-fb-msg','Error','err');}
+function fmtT(s) {
+  if (s == null) return '';
+  s = Math.max(0, Math.floor(s));
+  return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
 }
-async function wakePC(){
-  var b=document.getElementById('wake-btn');b.disabled=true;msg('wake-msg','Sending wake…','info');
-  try{var r=await fetch('/api/pc/wake',{method:'POST'});var d=await r.json();
-    msg('wake-msg',(d.success?'Wake sent: ':'Nothing sent: ')+d.detail,d.success?'ok':'err');}
-  catch(e){msg('wake-msg','Error','err');}
-  b.disabled=false;
+let busy = false;
+function route() {
+  const page = ['settings', 'diagnostics'].includes(location.hash.slice(1))
+    ? location.hash.slice(1)
+    : 'listen';
+  for (const key of ['listen', 'settings', 'diagnostics']) {
+    byId(key).hidden = key !== page;
+    const a = document.querySelector('header a[href="#' + key + '"]');
+    if (key === page) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  window.scrollTo(0, 0);
+  if (page === 'diagnostics') {
+    lastRead = '';
+    loadStatus();
+  }
 }
-async function saveWol(){
-  var v=document.getElementById('wol-mac').value.trim();
-  try{var r=await fetch('/api/pc/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wol_mac:v})});
-    var d=await r.json();if(d.success){msg('wol-msg','Saved '+d.wol_mac,'ok');document.getElementById('wol-mac').value=d.wol_mac;}else{msg('wol-msg','Invalid MAC','err');}}
-  catch(e){msg('wol-msg','Invalid MAC (use aa:bb:cc:dd:ee:ff)','err');}
+window.addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    lastRead = '';
+    loadStatus();
+    loadInfo();
+  }
+});
+function updatePlayer(d) {
+  const { airplay: ap, pc, output, now_playing: np, timing: t } = d;
+  const usb = output.source === 'usb',
+    connected = !usb && ap.connected;
+  const waiting = connected && !ap.paused && !!t.dropout_cause;
+  const playing = usb ? pc.streaming : connected && !ap.paused && d.arbiter.airplay_playing;
+  const state = usb
+    ? playing
+      ? 'Playing'
+      : 'USB connected'
+    : waiting
+      ? 'Buffering'
+      : connected
+        ? ap.paused
+          ? 'Paused'
+          : playing
+            ? 'Playing'
+            : 'Connected'
+        : 'Ready';
+  const source = usb
+    ? 'USB'
+    : connected
+      ? 'AirPlay' + (ap.sender_name ? ' · ' + ap.sender_name : '')
+      : 'AirPlay';
+  const track = connected && np.valid && np.title;
+  byId('listen-state').textContent = state;
+  byId('listen').dataset.state = state;
+  byId('listen').dataset.playing = playing && !waiting ? 'yes' : 'no';
+  byId('listen-note').textContent = usb
+    ? 'Audio from your computer over USB.'
+    : connected
+      ? ap.sender_name
+        ? 'Connected to ' + ap.sender_name + ' via AirPlay.'
+        : 'Connected via AirPlay.'
+      : 'Select this speaker in AirPlay to start listening.';
+  byId('np-src').textContent = usb
+    ? 'USB audio'
+    : connected
+      ? ap.paused
+        ? 'Paused'
+        : playing
+          ? 'Now playing'
+          : 'AirPlay'
+      : 'AirPlay';
+  byId('np-title').textContent =
+    track ||
+    (usb
+      ? 'Computer audio'
+      : connected
+        ? playing
+          ? 'AirPlay audio'
+          : 'Waiting for audio'
+        : 'Nothing playing');
+  byId('np-sub').textContent = track ? [np.artist, np.album].filter(Boolean).join(' · ') : '';
+  byId('progress-box').hidden = !(track && np.duration_s > 0);
+  if (!byId('progress-box').hidden) {
+    const pos = Math.min(
+      np.duration_s,
+      Math.max(0, (np.position_s || 0) + (playing && !waiting ? np.age_s || 0 : 0)),
+    );
+    byId('track').max = np.duration_s;
+    byId('track').value = pos;
+    byId('np-meta').textContent = fmtT(pos) + ' / ' + fmtT(np.duration_s);
+  }
+  const level = usb
+    ? pc.muted
+      ? 0
+      : Math.round(pc.volume_q15 / 327.68)
+    : connected
+      ? Math.max(0, Math.min(100, Math.round(((ap.volume_db + 30) * 100) / 30)))
+      : null;
+  byId('listen-volume').textContent = level == null ? '—' : level + '%';
+  byId('st-source').textContent =
+    connected && ap.paused ? source + ' · Paused' : usb || connected ? source : 'Idle';
+  byId('st-vol').textContent = connected
+    ? ap.volume_db.toFixed(1) + ' dB'
+    : byId('listen-volume').textContent;
+  byId('st-sync').textContent = t.scheduled ? (t.err_us / 1000).toFixed(2) + ' ms' : t.state;
+  byId('st-out').textContent = output.envelope;
+  byId('pc-card').hidden = !pc.available;
+  diagnostics(d);
 }
-window.onload=function(){
-  loadStatus();setInterval(loadStatus,2000);
-  document.getElementById('fw-file').onchange=function(e){var f=e.target.files[0];
-    document.getElementById('fw-name').textContent=f?f.name:'No file selected';
-    document.getElementById('ota-btn').disabled=!f;};
-  loadInfo();loadBrightness();loadChannel();setInterval(loadInfo,30000);};
+async function loadStatus() {
+  if (document.hidden || busy) return;
+  busy = true;
+  try {
+    var r = await fetch('/api/status', { cache: 'no-store' });
+    var d = await r.json();
+    if (!d.success) throw Error('offline');
+    var src = d.output.source,
+      ap = d.airplay,
+      np = d.now_playing,
+      pc = d.pc;
+    var fw = d.firmware || {};
+    document.getElementById('info-commit').textContent = fw.commit || '-';
+    document.getElementById('info-built').textContent = fw.build_time
+      ? fw.build_time.replace('T', ' ').replace('Z', '')
+      : fw.built || '-';
+    updatePlayer(d);
+    if (pc.available) {
+      document.getElementById('pc-card').style.display = '';
+      var st = pc.pc_state === 'on' ? 'On' : pc.pc_state === 'asleep' ? 'Asleep' : 'Off / disconnected';
+      document.getElementById('pc-state').textContent =
+        st +
+        (pc.pc_state === 'asleep'
+          ? pc.remote_wakeup_armed
+            ? ' (USB wake armed)'
+            : ' (USB wake not allowed)'
+          : '');
+      document.getElementById('pc-usb').textContent =
+        (pc.streaming ? 'streaming · buffer ' + Math.round(pc.ring_ms) + ' ms' : 'idle') +
+        (pc.feedback_format
+          ? ' · fb ' + pc.feedback_format + (pc.host_is_windows ? ' (Windows)' : '')
+          : '');
+      if (!fbLoaded && pc.feedback_mode) {
+        fbLoaded = true;
+        document.getElementById('usb-fb').value = pc.feedback_mode;
+      }
+    }
+    if (!wolLoaded && pc.wol_mac !== undefined) {
+      wolLoaded = true;
+      document.getElementById('wol-mac').value = pc.wol_mac || '';
+    }
+  } catch (e) {
+    byId('listen-state').textContent = 'Offline';
+    byId('listen').dataset.state = 'Offline';
+    byId('listen-note').textContent = 'Waiting for the speaker to reconnect.';
+    byId('listen').dataset.playing = 'no';
+    byId('stale').textContent = 'Connection lost. Showing the last reading.';
+    lastRead = '';
+  } finally {
+    busy = false;
+  }
+}
+var wolLoaded = false,
+  fbLoaded = false;
+async function saveUsbFb() {
+  var v = document.getElementById('usb-fb').value;
+  try {
+    var r = await fetch('/api/pc/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ usb_feedback: v }),
+    });
+    var d = await r.json();
+    msg(
+      'usb-fb-msg',
+      d.success ? 'Saved: takes effect when the PC next starts playing' : 'Error',
+      d.success ? 'ok' : 'err',
+    );
+  } catch (e) {
+    msg('usb-fb-msg', 'Error', 'err');
+  }
+}
+async function wakePC() {
+  var b = document.getElementById('wake-btn');
+  b.disabled = true;
+  msg('wake-msg', 'Sending wake…', 'info');
+  try {
+    var r = await fetch('/api/pc/wake', { method: 'POST' });
+    var d = await r.json();
+    msg('wake-msg', (d.success ? 'Wake sent: ' : 'Nothing sent: ') + d.detail, d.success ? 'ok' : 'err');
+  } catch (e) {
+    msg('wake-msg', 'Error', 'err');
+  }
+  b.disabled = false;
+}
+async function saveWol() {
+  var v = document.getElementById('wol-mac').value.trim();
+  try {
+    var r = await fetch('/api/pc/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wol_mac: v }),
+    });
+    var d = await r.json();
+    if (d.success) {
+      msg('wol-msg', 'Saved ' + d.wol_mac, 'ok');
+      document.getElementById('wol-mac').value = d.wol_mac;
+    } else {
+      msg('wol-msg', 'Invalid MAC', 'err');
+    }
+  } catch (e) {
+    msg('wol-msg', 'Invalid MAC (use aa:bb:cc:dd:ee:ff)', 'err');
+  }
+}
+window.onload = function () {
+  route();
+  loadStatus();
+  setInterval(loadStatus, 2000);
+  document.getElementById('fw-file').onchange = function (e) {
+    var f = e.target.files[0];
+    document.getElementById('fw-name').textContent = f ? f.name : 'No file selected';
+    document.getElementById('ota-btn').disabled = !f;
+  };
+  loadInfo();
+  loadBrightness();
+  loadChannel();
+  setInterval(loadInfo, 30000);
+};
 </script></body></html>
