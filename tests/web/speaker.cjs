@@ -28,7 +28,7 @@ const sample = {
 };
 const info = {
   success: true,
-  info: { wifi_connected: true, device_name: 'Bedroom Speakers', ip: '192.0.2.1', free_heap: 250000 },
+  info: { wifi_connected: true, device_name: 'Studio Speaker', ip: '192.0.2.1', free_heap: 250000 },
 };
 let boot = 1122;
 const events = [
@@ -58,7 +58,10 @@ const events = [
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     let errors = [],
       requests = [],
-      fail = false;
+      fail = false,
+      posts = [],
+      otaFail = false;
+    page.on('dialog', d => d.accept());
     page.on('pageerror', (err) => {
       errors.push(err.message);
       console.error(err.message);
@@ -67,10 +70,20 @@ const events = [
       const req = route.request(),
         url = new URL(req.url()),
         p = url.pathname;
-      if (url.host !== 'fable.test' || req.method() !== 'GET') {
+      if (url.host !== 'fable.test') {
         errors.push(p);
         return route.abort();
       }
+      if (req.method() === 'POST') {
+        if (!['/api/wifi/config','/api/device/name','/api/ota/update'].includes(p)) {
+          errors.push('Unexpected POST ' + p);
+          return route.abort();
+        }
+        posts.push({path:p,body:req.postData()});
+        if (p === '/api/ota/update') return route.fulfill({status:otaFail?500:200,body:'OTA response'});
+        return route.fulfill({json:{success:true}});
+      }
+      if (req.method() !== 'GET') { errors.push(p); return route.abort(); }
       requests.push(p);
       if (p === '/') return route.fulfill({ path: root + 'index.html', contentType: 'text/html' });
       if (fail) return route.fulfill({ status: 503, body: 'Unavailable' });
@@ -167,6 +180,21 @@ const events = [
     await page.click('[onclick="scanWiFi()"]');
     await page.waitForSelector('.wifi-item');
     assert.equal(await page.locator('.ssid').innerText(), '<i>example</i>');
+    await page.locator('.wifi-item').click();
+    assert.equal(await page.locator('#wifi-ssid').inputValue(), '<i>example</i>');
+    await page.locator('#wifi-pass').fill('test-password');
+    await page.getByRole('button',{name:'Connect to WiFi'}).click();
+    await page.waitForFunction(()=>document.querySelector('#wifi-msg').textContent.includes('Saved'));
+    assert.equal(JSON.parse(posts.at(-1).body).ssid,'<i>example</i>');
+    await page.locator('#dev-name').fill('Test Speaker');
+    await page.getByRole('button',{name:'Save Name'}).click();
+    await page.waitForFunction(()=>document.querySelector('#name-msg').textContent.includes('Saved'));
+    assert.equal(JSON.parse(posts.at(-1).body).name,'Test Speaker');
+    otaFail=true;
+    await page.locator('#fw-file').setInputFiles({name:'test.bin',mimeType:'application/octet-stream',buffer:Buffer.from('test')});
+    await page.locator('#ota-btn').click();
+    await page.waitForFunction(()=>document.querySelector('#ota-msg').textContent.includes('could not be confirmed'));
+    assert(await page.locator('#ota-btn').isEnabled());
     await go('listen');
     sample.airplay.paused = true;
     await page.evaluate(() => loadStatus());
@@ -184,6 +212,7 @@ const events = [
     fail = true;
     await page.evaluate(() => loadStatus());
     assert.equal(await page.locator('#listen-state').innerText(), 'Offline');
+    assert.equal(await page.locator('#np-title').innerText(), 'Playback unavailable');
     assert.deepEqual(errors, []);
     console.log(
       'Passed UI navigation, mobile, playback, Wi-Fi, task list, history, archive and export.',
