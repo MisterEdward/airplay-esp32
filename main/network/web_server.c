@@ -37,6 +37,8 @@
 #include "rtsp_server.h"
 #include "rtsp_events.h"
 #include "rtsp_remote.h"
+#include "mrp_local.h"
+#include "lwip/sockets.h"
 #include "audio_output.h"
 #include "audio_receiver.h"
 #include "audio_trace.h"
@@ -1436,6 +1438,26 @@ static esp_err_t stall_handler(httpd_req_t *req) {
   return httpd_resp_sendstr(req, body);
 }
 
+// A short, explicit interoperability test, requested by the playing Mac.
+// A custom header keeps a browser form from turning this on incidentally.
+static esp_err_t mrp_test_handler(httpd_req_t *req) {
+  char target[16];
+  struct in_addr peer = {0};
+  if (httpd_req_get_hdr_value_str(req, "X-Fable-Controller", target,
+                                  sizeof(target)) != ESP_OK ||
+      (strcmp(target, "off") && inet_pton(AF_INET, target, &peer) != 1))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "IPv4 or off");
+  struct sockaddr_in host = {0};
+  socklen_t len = sizeof(host);
+  if (getpeername(httpd_req_to_sockfd(req), (struct sockaddr *)&host, &len) ||
+      host.sin_family != AF_INET ||
+      !mrp_local_test(host.sin_addr.s_addr, peer.s_addr))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No matching Mac");
+  httpd_resp_set_type(req, "application/json");
+  return httpd_resp_sendstr(req, peer.s_addr ? "{\"seconds\":120}"
+                                           : "{\"seconds\":0}");
+}
+
 /* GET /api/debug/seek_mode. kb applies to the next SETUP, seq at the next
  * immediate flush, fade while the envelope is closed and history from the
  * next buffered read. Cut applies on the next render iteration.
@@ -2185,7 +2207,7 @@ esp_err_t web_server_start(uint16_t port) {
 #endif
   config.max_uri_handlers += 3; // seek mode, reader stall and dropout history
   config.max_uri_handlers += 1; // debug capture / DAC mute
-  config.max_uri_handlers += 1; // debug srp
+  config.max_uri_handlers += 2; // debug srp, MediaRemote test
   config.max_uri_handlers += 2; // now-playing artwork, AirPlay 2 remote
 #ifdef CONFIG_AUDIO_PEQ
   config.max_uri_handlers += 4; // speaker EQ page, get, set, REW import
@@ -2319,6 +2341,11 @@ esp_err_t web_server_start(uint16_t port) {
                                .method = HTTP_GET,
                                .handler = seek_mode_handler};
   httpd_register_uri_handler(s_server, &seek_mode_uri);
+
+  httpd_uri_t mrp_test_uri = {.uri = "/api/debug/mrp_test",
+                              .method = HTTP_POST,
+                              .handler = mrp_test_handler};
+  httpd_register_uri_handler(s_server, &mrp_test_uri);
 
   httpd_uri_t debug_srp_uri = {.uri = "/api/debug/srp",
                                .method = HTTP_GET,

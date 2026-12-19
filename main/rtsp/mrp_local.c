@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
 #include "mdns_airplay.h"
 #include "mrp_codec.h"
 #include "plist.h"
@@ -35,12 +36,45 @@ typedef struct {
 // All state is private to one controller task. Keep snapshots in PSRAM
 // rather than on the 8 KiB RTSP stack.
 struct mrp_local {
-  uint32_t owner, revision, art_seq;
+  uint32_t owner, revision, art_seq, test_peer;
   char name[64], group[64], output[37], item[40], endpoint[37];
   rtsp_metadata_t meta;
   mrp_state_t state;
   local_stream_t streams[LOCAL_STREAMS];
 };
+
+// Do not persist the trial or carry it over to a replacement sender.
+// This opt-in selects a test route. HAP and native reply checks still apply.
+static portMUX_TYPE test_lock = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t test_sid, test_ip;
+static int64_t test_end;
+
+bool mrp_local_test(uint32_t source_ip, uint32_t peer) {
+  rtsp_session_info_t session;
+  if (!source_ip || !rtsp_server_get_session_info(&session) ||
+      session.source_ip != source_ip || strncmp(session.source_model, "Mac", 3))
+    return false;
+  int64_t end = peer ? esp_timer_get_time() + 120000000LL : 0;
+  portENTER_CRITICAL(&test_lock);
+  test_sid = session.sid;
+  test_ip = peer;
+  test_end = end;
+  portEXIT_CRITICAL(&test_lock);
+  return true;
+}
+
+static bool in_test(uint32_t sid, uint32_t peer) {
+  int64_t now = esp_timer_get_time();
+  portENTER_CRITICAL(&test_lock);
+  bool ok = test_sid == sid && test_ip == peer && now < test_end;
+  portEXIT_CRITICAL(&test_lock);
+  return ok;
+}
+
+bool mrp_local_expired(rtsp_conn_t *conn) {
+  struct mrp_local *l = conn->rc_local;
+  return l && l->test_peer && !in_test(l->owner, l->test_peer);
+}
 
 static void uuid(char out[37]) {
   uint32_t a[4];
@@ -53,7 +87,8 @@ static void uuid(char out[37]) {
 
 static bool snapshot(struct mrp_local *l) {
   rtsp_session_info_t session;
-  if (!rtsp_server_get_session_info(&session) || session.sid != l->owner ||
+  if ((l->test_peer && !in_test(l->owner, l->test_peer)) ||
+      !rtsp_server_get_session_info(&session) || session.sid != l->owner ||
       !mdns_airplay_relay_offered())
     return false;
   rtsp_metadata_t meta = {0};
@@ -260,10 +295,10 @@ bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
   struct mrp_local *l = conn->rc_local;
   if (!l) {
     rtsp_session_info_t session;
-    // Keep this experiment on the sending Mac. Other devices (in
-    // particular Home and Control Center on iOS) get only native replies.
+    // Other devices get only native replies outside an explicit test.
     if (!rtsp_server_get_session_info(&session) || !conn->client_ip ||
-        session.source_ip != conn->client_ip ||
+        (session.source_ip != conn->client_ip &&
+         !in_test(session.sid, conn->client_ip)) ||
         strncmp(session.source_model, "Mac", 3) != 0)
       return false;
     l = heap_caps_calloc(1, sizeof(*l), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -275,6 +310,8 @@ bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
       return false;
     }
     l->owner = session.sid;
+    if (session.source_ip != conn->client_ip)
+      l->test_peer = conn->client_ip;
     uuid(l->endpoint);
     conn->rc_local = l;
   }
