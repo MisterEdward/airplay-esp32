@@ -37,7 +37,7 @@ typedef struct {
   float volume;
   bool now_playing, volume_updates, output_updates;
   char queue_id[65];
-  bool include_metadata;
+  bool include_metadata, include_lyrics, by_id;
   int artwork_width, artwork_height;
   const uint8_t *request;
   size_t request_len;
@@ -49,6 +49,8 @@ typedef struct {
   float volume;
   uint32_t duration;
   double position;
+  uint64_t store_id;
+  bool lyrics_available;
   bool paused, has_art;
   const uint8_t *art;
   size_t art_len;
@@ -59,6 +61,9 @@ bool mrp_art_size(const uint8_t *art, size_t n, unsigned *width,
                   unsigned *height);
 
 bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req);
+
+// Only the current item is available, even for requests with multiple IDs.
+bool mrp_queue_matches(const mrp_request_t *req, const char *item);
 
 // Write a single framed response or notification. A queue response carries
 // its original request, so the caller owns the input until this returns.

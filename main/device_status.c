@@ -69,6 +69,16 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
       // Senders deliver title/artist/album, progress, and artwork in separate
       // messages; merge so one update does not wipe the others or reset age_s.
       bool updated_meta = false;
+      const rtsp_metadata_t *m = &data->metadata;
+      if ((m->title[0] && strcmp(m->title, s_meta.title)) ||
+          (m->artist[0] && strcmp(m->artist, s_meta.artist)) ||
+          (m->album[0] && strcmp(m->album, s_meta.album)) ||
+          (m->store_id && m->store_id != s_meta.store_id)) {
+        s_meta.store_id = 0;
+        s_meta.lyrics_available = false;
+      }
+      if (m->store_id && m->title[0])
+        s_meta.store_id = m->store_id;
       if (data->metadata.title[0]) {
         strlcpy(s_meta.title, data->metadata.title, sizeof(s_meta.title));
         updated_meta = true;
@@ -147,6 +157,24 @@ bool device_status_metadata(rtsp_metadata_t *out, uint32_t *art_seq,
   bool valid = s_meta_valid;
   xSemaphoreGive(s_lock);
   return valid;
+}
+
+bool device_status_catalog(uint32_t seq, const char *title, const char *artist,
+                           const char *album, uint64_t id, bool lyrics) {
+  if (!s_lock || !seq || !id || !title || !*title || !artist || !*artist ||
+      !album)
+    return false;
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  bool ok = s_meta_valid && s_artwork && seq == s_artwork_seq &&
+            !strcmp(title, s_meta.title) && !strcmp(artist, s_meta.artist) &&
+            !strcmp(album, s_meta.album) &&
+            (!s_meta.store_id || s_meta.store_id == id);
+  if (ok) {
+    s_meta.store_id = id;
+    s_meta.lyrics_available = lyrics;
+  }
+  xSemaphoreGive(s_lock);
+  return ok;
 }
 
 bool device_status_artwork_matches(uint32_t seq) {
@@ -310,6 +338,10 @@ cJSON *device_status_build_json(void) {
     cJSON_AddNumberToObject(np, "artwork_seq", has_artwork ? s_artwork_seq : 0);
     if (s_meta_valid) {
       cJSON_AddStringToObject(np, "title", s_meta.title);
+      if (s_meta.store_id)
+        cJSON_AddNumberToObject(np, "store_id", (double)s_meta.store_id);
+      if (s_meta.lyrics_available)
+        cJSON_AddBoolToObject(np, "lyrics_available", true);
       cJSON_AddStringToObject(np, "artist", s_meta.artist);
       cJSON_AddStringToObject(np, "album", s_meta.album);
       cJSON_AddNumberToObject(np, "duration_s", s_meta.duration_secs);

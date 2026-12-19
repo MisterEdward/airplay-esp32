@@ -2381,6 +2381,17 @@ static void parse_dmap_metadata(const uint8_t *data, size_t len,
       break; // Malformed
     }
 
+    // Log tag names and lengths only, never opaque DMAP values.
+    ESP_LOGD(RELAY_TAG, "DMAP %.4s size=%u", tag, (unsigned)item_len);
+    if (!memcmp(tag, "aeSI", 4) && (item_len == 4 || item_len == 8)) {
+      // Apple Store song ID. A library persistent ID is unrelated.
+      uint64_t id = 0;
+      for (uint32_t i = 0; i < item_len; ++i)
+        id = (id << 8) | data[pos + i];
+      if (id && id <= INT64_MAX)
+        meta->store_id = id;
+    }
+
     // Extract known metadata tags
     if (strcmp(tag, "minm") == 0 && item_len > 0) {
       size_t copy_len = item_len < METADATA_STRING_MAX - 1

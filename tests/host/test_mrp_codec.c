@@ -14,6 +14,14 @@ static void check(const uint8_t *p, size_t n, unsigned type) {
   assert(mrp_next(&p, &n, &req) && !n && req.type == type);
 }
 
+// Exact protobuf encodings of the four catalog fields on a small fixture.
+static bool contains(const uint8_t *p, size_t n, const uint8_t *key, size_t k) {
+  for (size_t i = 0; i + k <= n; ++i)
+    if (!memcmp(p + i, key, k))
+      return true;
+  return false;
+}
+
 int main(void) {
   static uint8_t buf[80000], art[70000];
   const char *uuid = "01234567-89AB-CDEF-0123-456789ABCDEF";
@@ -24,6 +32,8 @@ int main(void) {
                    .group = "endpoint",
                    .sender_group = "sender",
                    .title = "Piesă",
+                   .store_id = 1634059076,
+                   .lyrics_available = true,
                    .artist = "Artist",
                    .album = "Album",
                    .item = "track",
@@ -44,6 +54,23 @@ int main(void) {
     assert(mrp_encode(buf, n, types[i], uuid, request, &s, true) == n);
     check(buf, n, types[i]);
     assert(fwrite(buf, 1, n, stdout) == n);
+  }
+  const uint8_t available[] = {0xc0, 0x01, 1};
+  const uint8_t store[] = {0xb0, 0x03, 77};
+  const uint8_t lyrics_id[] = {0xc0, 0x06, 77};
+  const uint8_t subscription[] = {0xb8, 0x03, 77};
+  mrp_state_t probe = s;
+  for (unsigned flags = 0; flags < 4; ++flags) {
+    probe.store_id = flags & 1 ? 77 : 0;
+    probe.lyrics_available = (flags & 2) != 0;
+    size_t size = mrp_encode(buf, sizeof(buf), MRP_STATE, uuid, NULL, &probe,
+                             true);
+    assert(size);
+    assert(contains(buf, size, store, sizeof(store)) == !!(flags & 1));
+    assert(contains(buf, size, available, sizeof(available)) == (flags == 3));
+    assert(contains(buf, size, lyrics_id, sizeof(lyrics_id)) == (flags == 3));
+    assert(contains(buf, size, subscription, sizeof(subscription)) ==
+           (flags == 3));
   }
   const uint8_t jpeg[] = {0xff, 0xd8, 0xff, 0xe1, 0, 4,  0, 0, 0xff, 0xff,
                           0xc2, 0,    8,    8,    1, 64, 2, 0, 3};
@@ -120,7 +147,32 @@ int main(void) {
   left = sizeof(request);
   assert(mrp_next(&p, &left, &r) && !left && r.include_metadata &&
          !strcmp(r.queue_id, "qid"));
-  assert(!r.artwork_width && !r.artwork_height);
+  assert(!r.artwork_width && !r.artwork_height && !r.include_lyrics);
+  const uint8_t lyrics[] = {7, 8, 32, 170, 2, 2, 48, 1};
+  p = lyrics;
+  left = sizeof(lyrics);
+  assert(mrp_next(&p, &left, &r) && !left && r.include_lyrics &&
+         !r.include_metadata);
+  // Metadata for two IDs, of which only the second is in the queue.
+  uint8_t ids[] = {19, 8, 32, 170, 2, 14, 24, 1, 98, 3, 'o', 'l', 'd',
+                   98, 5, 't', 'r', 'a', 'c', 'k'};
+  check(ids, sizeof(ids), MRP_QUEUE);
+  p = ids;
+  left = sizeof(ids);
+  assert(mrp_next(&p, &left, &r) && !left && r.by_id);
+  assert(mrp_queue_matches(&r, "old") && mrp_queue_matches(&r, s.item));
+  assert(!mrp_queue_matches(&r, "trac") && !mrp_queue_matches(&r, "older"));
+  const uint8_t title[] = "Piesă";
+  n = mrp_encode(buf, sizeof(buf), MRP_STATE, uuid, &r, &s, true);
+  assert(n && contains(buf, n, title, sizeof(title) - 1));
+  s.item = "next";
+  n = mrp_encode(buf, sizeof(buf), MRP_STATE, uuid, &r, &s, true);
+  assert(n && n < 512 && !contains(buf, n, title, sizeof(title) - 1));
+  assert(contains(buf, n, ids + 6, 14)); // still complete the request
+  ids[8] = 96; // field 12 must be length-delimited
+  p = ids;
+  left = sizeof(ids);
+  assert(!mrp_next(&p, &left, &r));
   uint8_t vol[] = {10, 8, 51, 186, 3, 5, 13, 0, 0, 0, 63};
   p = vol;
   left = sizeof(vol);

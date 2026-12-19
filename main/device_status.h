@@ -30,6 +30,10 @@ cJSON *device_status_build_json(void);
 bool device_status_copy_artwork(uint8_t **out_buf, size_t *out_len,
                                 int *out_format);
 
+// Optional catalog hint for a verified current song, valid only in RAM.
+bool device_status_catalog(uint32_t seq, const char *title, const char *artist,
+                           const char *album, uint64_t id, bool lyrics);
+
 bool device_status_artwork_matches(uint32_t seq);
 
 // Only return the artwork matching the metadata snapshot.

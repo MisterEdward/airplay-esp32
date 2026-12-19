@@ -174,7 +174,9 @@ static bool snapshot(struct mrp_local *l) {
   float volume = (session.volume_db + 30.f) / 30.f;
   bool item = !l->revision || strcmp(meta.title, l->meta.title) ||
               strcmp(meta.artist, l->meta.artist) ||
-              strcmp(meta.album, l->meta.album);
+              strcmp(meta.album, l->meta.album) ||
+              (meta.store_id && l->meta.store_id &&
+               meta.store_id != l->meta.store_id);
   // If a replacement JPEG arrives while the previous title is still
   // current, keep it pending. Consuming its sequence here would make the
   // following title wait for a second copy which Music may never send.
@@ -204,6 +206,8 @@ static bool snapshot(struct mrp_local *l) {
   // Music resends the cover on resume. A pending queue request must
   // still resolve to the same song even if the image arrived separately.
   if (item || seq != l->art_seq || session.stream_paused != s->paused ||
+      meta.store_id != s->store_id ||
+      meta.lyrics_available != s->lyrics_available ||
       meta.has_artwork != s->has_art || meta.duration_secs != s->duration ||
       meta.position_secs != l->meta.position_secs ||
       progress.anchor_us != l->progress.anchor_us)
@@ -223,6 +227,8 @@ static bool snapshot(struct mrp_local *l) {
       .title = l->meta.title,
       .artist = l->meta.artist,
       .album = l->meta.album,
+      .store_id = meta.store_id,
+      .lyrics_available = meta.lyrics_available,
       .duration = meta.duration_secs,
       .position = mrp_progress_position(progress, esp_timer_get_time(),
                                         meta.position_secs, meta.duration_secs),
@@ -237,9 +243,10 @@ static bool send_frame(rtsp_conn_t *conn, local_stream_t *slot, unsigned type,
   mrp_state_t state = conn->rc_local->state;
   struct mrp_local *l = conn->rc_local;
   bool queue = type == MRP_STATE && req && req->type == MRP_QUEUE;
+  bool match = queue && mrp_queue_matches(req, state.item);
   uint8_t *art = NULL;
   if (type == MRP_UPDATE_ITEM ||
-      (queue && state.has_art && (req->artwork_width || req->artwork_height))) {
+      (match && state.has_art && (req->artwork_width || req->artwork_height))) {
     if (copy_cover(l->art_seq, &art, &state.art_len)) {
       state.art = art;
     } else if (type == MRP_UPDATE_ITEM) {
@@ -247,9 +254,11 @@ static bool send_frame(rtsp_conn_t *conn, local_stream_t *slot, unsigned type,
     }
   }
   if (queue)
-    ESP_LOGD(TAG, "sid=%u queue %dx%d metadata=%d artwork=%u",
+    ESP_LOGD(TAG, "sid=%u queue %dx%d metadata=%d artwork=%u by_id=%d "
+                  "match=%d lyrics_available=%d",
              (unsigned)conn->sid, req->artwork_width, req->artwork_height,
-             req->include_metadata, (unsigned)state.art_len);
+             req->include_metadata, (unsigned)state.art_len, req->by_id,
+             match, match && state.lyrics_available);
   size_t cap = 2048 + state.art_len + (req ? req->request_len : 0);
   uint8_t *buf = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   char id[37];
@@ -409,6 +418,8 @@ static void process(rtsp_conn_t *conn, local_stream_t *slot,
       send_frame(conn, slot, 0, r, true);
     break;
   case MRP_QUEUE:
+    if (r->include_lyrics)
+      ESP_LOGD(TAG, "sid=%u requested lyrics", (unsigned)conn->sid);
     send_frame(conn, slot, MRP_STATE, r, true);
     break;
   case MRP_COMMAND: {

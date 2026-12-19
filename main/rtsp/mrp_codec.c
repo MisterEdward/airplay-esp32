@@ -124,6 +124,8 @@ bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req) {
         req->output_updates = f.value != 0;
     } else if (req->type == MRP_QUEUE && f.number == 3 && !f.wire) {
       req->include_metadata = f.value != 0;
+    } else if (req->type == MRP_QUEUE && f.number == 6 && !f.wire) {
+      req->include_lyrics = f.value != 0;
     } else if (req->type == MRP_QUEUE && (f.number == 4 || f.number == 5)) {
       if (f.wire != 1)
         return false;
@@ -138,6 +140,10 @@ bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req) {
     } else if (req->type == MRP_QUEUE && f.number == 11) {
       if (!copy_id(req->queue_id, &f))
         return false;
+    } else if (req->type == MRP_QUEUE && f.number == 12) {
+      if (f.wire != 2)
+        return false;
+      req->by_id = true;
     } else if (req->type == MRP_COMMAND && f.number == 2) {
       if (f.wire != 2 || options.p)
         return false;
@@ -396,13 +402,24 @@ static void content_item(writer_t *w, unsigned key, const mrp_state_t *s,
     text(w, 8, s->artist);
     real64(w, 14, s->duration);
     number(w, 19, s->has_art);
+    if (s->store_id && s->lyrics_available)
+      number(w, 24, 1);
     real64(w, 35, s->position);
     real32(w, 39, s->paused ? 0 : 1);
+    if (s->store_id) {
+      number(w, 54, s->store_id);
+      if (s->lyrics_available)
+        number(w, 55, s->store_id);
+    }
     real32(w, 59, 1);
     number(w, 64, 1);
     number(w, 65, 1);
     if (s->has_art)
       text(w, 80, s->art_id);
+    // MediaRemote's lyricsAdamID is a separate int64 in newer clients.
+    // Test a verified catalog track, never a library persistent ID.
+    if (s->store_id && s->lyrics_available)
+      number(w, 104, s->store_id);
   }
   end(w, meta);
   if (s->art_len)
@@ -414,6 +431,25 @@ static void content_item(writer_t *w, unsigned key, const mrp_state_t *s,
     number(w, 14, height);
   }
   end(w, item);
+}
+
+bool mrp_queue_matches(const mrp_request_t *req, const char *item) {
+  if (!req->by_id)
+    return true;
+  if (!item || !*item)
+    return false;
+  // Reuse the validated request body instead of allocating an ID list.
+  size_t len = strlen(item);
+  view_t body = {req->request, req->request_len};
+  while (body.n) {
+    field_t f;
+    if (!field(&body, &f))
+      return false;
+    if (f.number == 12 && f.wire == 2 && f.data.n == len &&
+        !memcmp(f.data.p, item, len))
+      return true;
+  }
+  return false;
 }
 
 static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
@@ -437,7 +473,9 @@ static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
   }
   size_t queue = begin(w, 3);
   number(w, 1, 0);
-  content_item(w, 2, s, !req || req->include_metadata);
+  // Complete stale requests with an empty queue, never the next song.
+  if (!req || mrp_queue_matches(req, s->item))
+    content_item(w, 2, s, !req || req->include_metadata);
   if (req) {
     text(w, 4, req->queue_id[0] ? req->queue_id : req->id);
     path(w, 5, true);
@@ -450,8 +488,10 @@ static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
     number(w, 6, s->paused ? 2 : 1);
   }
   size_t caps = begin(w, 8);
-  if (!req)
-    number(w, 1, 1); // requestByRange, queue contains just the current track
+  if (!req) {
+    number(w, 1, 1); // requestByRange
+    number(w, 2, 1); // requestByIdentifiers
+  }
   end(w, caps);
   path(w, 9, false);
   if (req) {

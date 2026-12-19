@@ -469,6 +469,33 @@ static bool json_int_in_range(const cJSON *v, int lo, int hi) {
          v->valueint >= lo && v->valueint <= hi;
 }
 
+// Optional Mac helper. Reject delayed hints after a skip or a new cover.
+static esp_err_t catalog_handler(httpd_req_t *req) {
+  char *body = recv_body(req, 1024);
+  cJSON *j = body ? cJSON_Parse(body) : NULL;
+  free(body);
+  const cJSON *seq = cJSON_GetObjectItemCaseSensitive(j, "artwork_seq");
+  const cJSON *id = cJSON_GetObjectItemCaseSensitive(j, "store_id");
+  const cJSON *lyrics = cJSON_GetObjectItemCaseSensitive(j, "lyrics_available");
+  if (!json_int_in_range(seq, 1, INT32_MAX) || !cJSON_IsBool(lyrics) ||
+      !cJSON_IsNumber(id) || !(id->valuedouble >= 1 &&
+                               id->valuedouble <= 9007199254740991.0) ||
+      id->valuedouble != (double)(uint64_t)id->valuedouble) {
+    cJSON_Delete(j);
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid hint");
+  }
+  bool ok = device_status_catalog(
+      (uint32_t)seq->valueint,
+      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "title")),
+      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "artist")),
+      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "album")),
+      (uint64_t)id->valuedouble, cJSON_IsTrue(lyrics));
+  cJSON_Delete(j);
+  if (!ok)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "song mismatch");
+  return httpd_resp_sendstr(req, "OK");
+}
+
 static esp_err_t channel_mode_get_handler(httpd_req_t *req) {
   cJSON *json = cJSON_CreateObject();
   cJSON_AddNumberToObject(json, "mode", audio_output_get_channel_mode());
@@ -2192,7 +2219,7 @@ esp_err_t web_server_start(uint16_t port) {
   config.max_uri_handlers += 3; // seek mode, reader stall and dropout history
   config.max_uri_handlers += 1; // debug capture / DAC mute
   config.max_uri_handlers += 2; // debug srp, MediaRemote test
-  config.max_uri_handlers += 2; // now-playing artwork, AirPlay 2 remote
+  config.max_uri_handlers += 3; // artwork, catalog, AirPlay 2 remote
 #ifdef CONFIG_AUDIO_PEQ
   config.max_uri_handlers += 4; // speaker EQ page, get, set, REW import
 #endif
@@ -2344,6 +2371,11 @@ esp_err_t web_server_start(uint16_t port) {
   httpd_uri_t status_uri = {
       .uri = "/api/status", .method = HTTP_GET, .handler = status_handler};
   httpd_register_uri_handler(s_server, &status_uri);
+
+  httpd_uri_t catalog_uri = {.uri = "/api/now-playing/catalog",
+                             .method = HTTP_POST,
+                             .handler = catalog_handler};
+  httpd_register_uri_handler(s_server, &catalog_uri);
 
   httpd_uri_t artwork_uri = {.uri = "/api/now-playing/artwork",
                              .method = HTTP_GET,

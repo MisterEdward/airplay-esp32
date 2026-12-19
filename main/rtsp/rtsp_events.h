@@ -37,6 +37,8 @@ typedef struct {
   char genre[METADATA_STRING_MAX];  // Genre (DMAP asgn)
   uint32_t duration_secs;           // Total track duration in seconds
   uint32_t position_secs;           // Current playback position in seconds
+  uint64_t store_id;
+  bool lyrics_available;
   bool has_artwork;                 // Whether artwork is available
   bool clear_artwork;               // Sender cleared artwork (e.g. image/none)
   // Valid only for the duration of the RTSP_EVENT_METADATA callback. Copy it
