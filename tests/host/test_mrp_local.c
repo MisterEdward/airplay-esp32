@@ -102,6 +102,29 @@ int main(void) {
   fake_art_seq++;
   mrp_local_poll(&c);
   assert(c.rc_local->state.has_art);
+  // JPEG before DMAP. Simulate a poll between the two messages.
+  fake_art_seq++;
+  unsigned prev = events;
+  mrp_local_poll(&c);
+  assert(events == prev && c.rc_local->art_seq == fake_art_seq - 1);
+  fake_now += 90000;
+  strcpy(metadata.title, "Early cover");
+  mrp_local_poll(&c);
+  assert(events == prev + 1 && c.rc_local->state.has_art);
+  assert(c.rc_local->art_seq == fake_art_seq);
+  // A refresh without a title change must eventually become visible.
+  fake_art_seq++;
+  mrp_local_poll(&c);
+  fake_now += COVER_LEAD_US;
+  mrp_local_poll(&c);
+  assert(c.rc_local->state.has_art && c.rc_local->art_seq == fake_art_seq);
+  // A later track with no new picture must not inherit that cover.
+  strcpy(metadata.title, "No cover");
+  mrp_local_poll(&c);
+  assert(!c.rc_local->state.has_art);
+  metadata.has_artwork = false;
+  mrp_local_poll(&c);
+  assert(!c.rc_local->state.has_art);
   mrp_local_set_enabled(false);
   assert(mrp_local_should_close(&c));
   assert(handle(cmd) && commands == 1);

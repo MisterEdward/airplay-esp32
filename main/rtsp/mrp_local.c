@@ -22,6 +22,9 @@
 static const char *TAG = "mrp_relay";
 #define LOCAL_STREAMS 8
 #define HELLO_WAIT_US 500000
+// Music sent the cover 30-90 ms before the title on some transitions.
+// Allow an extra controller poll without sleeping in the RTSP task.
+#define COVER_LEAD_US 250000
 
 typedef struct {
   uint32_t stream;
@@ -39,6 +42,8 @@ struct mrp_local {
   char name[64], group[64], output[37], item[40], endpoint[37];
   char sender_group[64], art_id[37];
   bool waiting_for_cover;
+  uint32_t pending_seq;
+  int64_t pending_until;
   rtsp_metadata_t meta;
   mrp_state_t state;
   local_stream_t streams[LOCAL_STREAMS];
@@ -89,13 +94,27 @@ static bool snapshot(struct mrp_local *l) {
   bool item = !l->revision || strcmp(meta.title, l->meta.title) ||
               strcmp(meta.artist, l->meta.artist) ||
               strcmp(meta.album, l->meta.album);
+  // If a replacement JPEG arrives while the previous title is still
+  // current, keep it pending. Consuming its sequence here would make the
+  // following title wait for a second copy which Music may never send.
+  if (meta.has_artwork && s->has_art && !item && seq != l->art_seq) {
+    int64_t now = esp_timer_get_time();
+    if (l->pending_seq != seq) {
+      l->pending_seq = seq;
+      l->pending_until = now + COVER_LEAD_US;
+    }
+    if (now < l->pending_until)
+      seq = l->art_seq;
+  }
+  if (seq != l->art_seq || !meta.has_artwork)
+    l->pending_seq = 0;
   if (item)
     uuid(l->item);
-  // Music may send a new title before replacing the old image. Do not
-  // publish the previous track's cover under the new item identifier.
-  if (seq != l->art_seq)
+  // In the other order, do not attach the previous song's cover to the
+  // new item. Title, transport and volume changes are still immediate.
+  if (seq != l->art_seq || !meta.has_artwork)
     l->waiting_for_cover = false;
-  else if (item && l->revision && meta.has_artwork)
+  else if (item && l->revision && l->meta.title[0])
     l->waiting_for_cover = true;
   if (l->waiting_for_cover)
     meta.has_artwork = false;
