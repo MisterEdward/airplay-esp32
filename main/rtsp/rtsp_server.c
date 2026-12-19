@@ -25,6 +25,8 @@
 #include "ptp_clock.h"
 #include "rtsp_events.h"
 #include "dacp_client.h"
+#include "settings.h"
+#include "source_volume_store.h"
 
 static const char *TAG = "rtsp_server";
 
@@ -326,6 +328,21 @@ cleanup:
   audio_receiver_end_session();
   audio_output_flush();
   ntp_clock_stop();
+
+  // A v1 SETUP stops PTP to free the two UDP sockets. A replacement can
+  // arrive during DACP grace, when the old task no longer owns the clock.
+  // Restore it before releasing the slot, even on an abrupt disconnect.
+  ptp_clock_clear();
+  esp_err_t ptp_err = ptp_clock_init();
+  if (ptp_err == ESP_OK) {
+    ESP_LOGI(TAG, "sid=%" PRIu32 " restored PTP after RAOP", conn->sid);
+  } else if (ptp_err != ESP_ERR_INVALID_STATE) {
+    ESP_LOGE(TAG, "Failed to restart PTP: %s", esp_err_to_name(ptp_err));
+  }
+
+  // Flash writes must finish before the next client can start playback.
+  settings_persist_volume();
+  source_volume_store_persist();
   slot->audio_released = true;
 
   bool has_dacp_remote = conn && conn->protocol_version == 1 &&
@@ -405,10 +422,8 @@ cleanup:
     rtsp_events_emit(RTSP_EVENT_DISCONNECTED, NULL);
   }
 
-  // When being replaced by a new client (is_old), skip global state changes —
-  // the new session's SETUP already manages PTP and the event port task.
+  // A replacement session may already have its own event port.
   if (!slot->is_old) {
-    ptp_clock_init(); // Restart PTP (stopped during v1 SETUP to free sockets)
     rtsp_stop_event_port_task();
   } else if (rtsp_event_port_listen_socket() >= 0 &&
              rtsp_event_port_listen_socket() == conn->event_socket) {
@@ -426,7 +441,6 @@ cleanup:
   portENTER_CRITICAL(&s_slot_lock);
   slot->conn = NULL;
   portEXIT_CRITICAL(&s_slot_lock);
-  rtsp_conn_cleanup(conn);
   rtsp_conn_free(conn);
 
   slot->socket = -1;

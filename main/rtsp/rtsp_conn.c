@@ -12,7 +12,6 @@
 #include "audio_receiver.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "ptp_clock.h"
 #include "settings.h"
 #include "source_volume.h"
 #include "source_volume_store.h"
@@ -65,10 +64,6 @@ void rtsp_conn_free(rtsp_conn_t *conn) {
     return;
   }
 
-  // Persist volumes at disconnect (never during playback: an NVS write
-  // stalls the cache).  Both the global "last level" and the per-sender one.
-  settings_persist_volume();
-  source_volume_store_persist();
   ESP_LOGI(TAG,
            "sid=%" PRIu32 " closed: requests=%" PRIu32 " lifetime=%lld ms "
            "source=%s",
@@ -133,9 +128,6 @@ void rtsp_conn_cleanup(rtsp_conn_t *conn) {
   conn->timing_port = 0;
   conn->event_port = 0;
   conn->buffered_port = 0;
-
-  // Clear PTP clock for fresh sync on next connection
-  ptp_clock_clear();
 
   // Reset encryption state
   conn->encrypted_mode = false;

@@ -24,7 +24,7 @@ static const char *TAG = "peq";
 // POSTs).  Measured 2026-10-24: an NVS write that erases a page stalls the
 // flash cache long enough to step the playout ~20 ms (Playout err -20 ms,
 // the servo chasing it, then a re-acquire with dropped=3).  The volume
-// store follows the same rule (rtsp_conn_free()).
+// store follows the same rule (RTSP audio release).
 #define PERSIST_DELAY_MS 2000
 
 static SemaphoreHandle_t s_mutex;

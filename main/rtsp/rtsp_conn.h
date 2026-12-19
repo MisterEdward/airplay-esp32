@@ -96,8 +96,8 @@ void rtsp_conn_free(rtsp_conn_t *conn);
 void rtsp_conn_reset_stream(rtsp_conn_t *conn);
 
 /**
- * Full cleanup when connection closes
- * Stops audio, closes sockets, clears PTP
+ * Close per-connection sockets and reset stream state. Shared clocks
+ * and audio are released by the server before any reconnect grace period.
  */
 void rtsp_conn_cleanup(rtsp_conn_t *conn);
 
