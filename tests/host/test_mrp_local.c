@@ -23,7 +23,7 @@ typedef struct {
   struct mrp_local *rc_local;
 } rtsp_conn_t;
 static rtsp_session_info_t test_session = {1, "MacBookPro17,1", -18, false};
-static unsigned events, frames, commands;
+static unsigned events, frames, commands, covers;
 static int64_t fake_now;
 static bool native;
 #define esp_fill_random(a, n) memset(a, 42, n)
@@ -34,19 +34,27 @@ static uint32_t fake_art_seq = 1;
 #define strlcpy(d, s, n)             snprintf(d, n, "%s", s)
 #define mdns_airplay_model()         "Fable1,1"
 #define mdns_airplay_relay_offered() true
-#define device_status_copy_artwork_seq(a, b, c, d) ((void)(c))
-#define rtsp_server_get_session_info(p)            ((*(p) = test_session), true)
-#define rtsp_remote_send_command(c)                (++commands, true)
-#define rtsp_server_set_controller_volume(a, b)    true
-#define rtsp_relay_claim_silent(c, s)              (!native)
-#define mdns_airplay_relay_ids(g, o)               true
-#define mdns_airplay_get_home_ident()              1
-#define mdns_airplay_pairing_id()                  "group"
-#define settings_get_device_name(n, c)             0
-#define ESP_OK                                     0
-#define heap_caps_calloc(a, b, c)                  calloc(a, b)
-#define heap_caps_malloc(a, b)                     malloc(a)
-#define ESP_LOGD(tag, ...)                         ((void)(tag))
+static bool device_status_copy_artwork_seq(uint8_t **p, size_t *len,
+                                           int *format, uint32_t seq) {
+  (void)format;
+  if (seq != fake_art_seq)
+    return false;
+  *len = 16;
+  *p = calloc(1, *len);
+  return *p != NULL;
+}
+#define rtsp_server_get_session_info(p)         ((*(p) = test_session), true)
+#define rtsp_remote_send_command(c)             (++commands, true)
+#define rtsp_server_set_controller_volume(a, b) true
+#define rtsp_relay_claim_silent(c, s)           (!native)
+#define mdns_airplay_relay_ids(g, o)            true
+#define mdns_airplay_get_home_ident()           1
+#define mdns_airplay_pairing_id()               "group"
+#define settings_get_device_name(n, c)          0
+#define ESP_OK                                  0
+#define heap_caps_calloc(a, b, c)               calloc(a, b)
+#define heap_caps_malloc(a, b)                  malloc(a)
+#define ESP_LOGD(tag, ...)                      ((void)(tag))
 #define bplist_find_nested_data_ref(b, n, x, y, p, q) \
   ((*(p) = b), (*(q) = n), true)
 static bool rtsp_relay_write_local(rtsp_conn_t *c, uint32_t s, const uint8_t *p,
@@ -58,6 +66,7 @@ static bool rtsp_relay_write_local(rtsp_conn_t *c, uint32_t s, const uint8_t *p,
   while (n) {
     assert(mrp_next(&p, &n, &msg));
     ++frames;
+    covers += msg.type == MRP_UPDATE_ITEM;
   }
   return true;
 }
@@ -112,12 +121,23 @@ int main(void) {
   mrp_local_poll(&c);
   assert(events == prev + 1 && c.rc_local->state.has_art);
   assert(c.rc_local->art_seq == fake_art_seq);
+  fake_now += 800000;
+  mrp_local_poll(&c);
+  assert(covers == 1);
+  fake_now += 800000;
+  mrp_local_poll(&c);
+  assert(covers == 1);
   // A refresh without a title change must eventually become visible.
   fake_art_seq++;
   mrp_local_poll(&c);
   fake_now += COVER_LEAD_US;
   mrp_local_poll(&c);
   assert(c.rc_local->state.has_art && c.rc_local->art_seq == fake_art_seq);
+  const uint8_t art[] = {14, 8, 32, 170, 2, 9, 33, 0, 0, 0, 0, 0, 0, 116, 64};
+  assert(handle(art));
+  fake_now += 800000;
+  mrp_local_poll(&c);
+  assert(covers == 1);
   // A later track with no new picture must not inherit that cover.
   strcpy(metadata.title, "No cover");
   mrp_local_poll(&c);

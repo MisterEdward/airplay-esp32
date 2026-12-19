@@ -74,6 +74,11 @@ int main(void) {
   assert(mrp_encode(buf, n, 4, uuid, &r, &s, true) == n);
   check(buf, n, 4);
   assert(fwrite(buf, 1, n, stdout) == n);
+  n = mrp_encode(buf, sizeof(buf), MRP_UPDATE_ITEM, uuid, NULL, &s, true);
+  assert(n > sizeof(art));
+  assert(!mrp_encode(buf, n - 1, MRP_UPDATE_ITEM, uuid, NULL, &s, true));
+  assert(mrp_encode(buf, n, MRP_UPDATE_ITEM, uuid, NULL, &s, true) == n);
+  assert(fwrite(buf, 1, n, stdout) == n);
   const uint8_t cmd[] = {11, 8, 1, 18, 3, 'a', 'b', 'c', 50, 2, 8, 5};
   check(cmd, sizeof(cmd), 1);
   const uint8_t *p = cmd;

@@ -32,7 +32,8 @@ typedef struct {
   char id[65];
   bool now_playing, volume_updates, output_updates;
   float volume;
-  uint32_t revision;
+  uint32_t revision, cover_seq;
+  int64_t cover_due;
 } local_stream_t;
 
 // All state is private to one controller task. Keep snapshots in PSRAM
@@ -152,7 +153,12 @@ static bool send_frame(rtsp_conn_t *conn, local_stream_t *slot, unsigned type,
   mrp_state_t state = conn->rc_local->state;
   int format;
   uint8_t *art = NULL;
-  if (type == MRP_STATE && req && req->type == MRP_QUEUE) {
+  if (type == MRP_UPDATE_ITEM) {
+    if (!device_status_copy_artwork_seq(&art, &state.art_len, &format,
+                                        conn->rc_local->art_seq))
+      return false;
+    state.art = art;
+  } else if (type == MRP_STATE && req && req->type == MRP_QUEUE) {
     if (state.has_art && (req->artwork_width || req->artwork_height))
       device_status_copy_artwork_seq(&art, &state.art_len, &format,
                                      conn->rc_local->art_seq);
@@ -169,6 +175,10 @@ static bool send_frame(rtsp_conn_t *conn, local_stream_t *slot, unsigned type,
   free(art);
   bool sent = n && rtsp_relay_write_local(conn, slot->stream, buf, n);
   free(buf);
+  if (sent && state.art_len) {
+    slot->cover_seq = conn->rc_local->art_seq;
+    slot->cover_due = 0;
+  }
   ESP_LOGD(TAG, "Local -> controller %u type %u bytes %u sent=%d",
            (unsigned)slot->stream, type, (unsigned)n, sent);
   return sent;
@@ -225,8 +235,13 @@ static void publish(rtsp_conn_t *conn, local_stream_t *slot, bool initial) {
   if (sent) {
     if (volume)
       slot->volume = l->state.volume;
-    if (track)
+    if (track) {
       slot->revision = l->revision;
+      // Give queue requests priority. A controller already displaying the
+      // previous item may never request the replacement after a skip.
+      if (l->state.has_art && slot->cover_seq != l->art_seq)
+        slot->cover_due = esp_timer_get_time() + 750000;
+    }
   }
   ESP_LOGD(TAG, "sid=%u update track=%d volume=%d frames=%u bytes=%u sent=%d",
            (unsigned)conn->sid, track, volume, (unsigned)count, (unsigned)used,
@@ -272,6 +287,16 @@ void mrp_local_poll(rtsp_conn_t *conn) {
     }
     if (slot->now_playing || slot->volume_updates)
       publish(conn, slot, false);
+    if (slot->cover_due && now >= slot->cover_due) {
+      slot->cover_due = 0;
+      if (slot->now_playing && l->state.has_art &&
+          slot->revision == l->revision && slot->cover_seq != l->art_seq &&
+          !l->pending_seq) {
+        send_frame(conn, slot, MRP_UPDATE_ITEM, NULL, true);
+        // Return to select and drain sockets before another large write.
+        break;
+      }
+    }
   }
 }
 

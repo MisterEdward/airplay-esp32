@@ -360,26 +360,14 @@ bool mrp_art_size(const uint8_t *art, size_t n, unsigned *width,
   return false;
 }
 
-static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
-  size_t m = begin(w, 9);
-  if (!req) {
-    size_t commands = begin(w, 2);
-    for (unsigned i = 1; i <= 6; ++i) {
-      size_t cmd = begin(w, 1);
-      number(w, 1, i);
-      number(w, 2, 1);
-      end(w, cmd);
-    }
-    end(w, commands);
-  }
-  size_t queue = begin(w, 3);
-  number(w, 1, 0);
-  size_t item = begin(w, 2);
+static void content_item(writer_t *w, unsigned key, const mrp_state_t *s,
+                         bool include_meta) {
+  size_t item = begin(w, key);
   text(w, 1, s->item);
   size_t meta = begin(w, 2);
   // An artwork-only completion has an empty metadata submessage. Another
   // artworkAvailable notification here can start a new fetch on the client.
-  if (!req || req->include_metadata) {
+  if (include_meta) {
     text(w, 1, s->title);
     number(w, 4, 1);
     text(w, 6, s->album);
@@ -396,15 +384,32 @@ static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
       text(w, 80, s->art_id);
   }
   end(w, meta);
-  if (req && s->art_len)
+  if (s->art_len)
     bytes(w, 3, s->art, s->art_len);
   text(w, 11, s->item);
   unsigned width, height;
-  if (req && mrp_art_size(s->art, s->art_len, &width, &height)) {
+  if (mrp_art_size(s->art, s->art_len, &width, &height)) {
     number(w, 13, width);
     number(w, 14, height);
   }
   end(w, item);
+}
+
+static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
+  size_t m = begin(w, 9);
+  if (!req) {
+    size_t commands = begin(w, 2);
+    for (unsigned i = 1; i <= 6; ++i) {
+      size_t cmd = begin(w, 1);
+      number(w, 1, i);
+      number(w, 2, 1);
+      end(w, cmd);
+    }
+    end(w, commands);
+  }
+  size_t queue = begin(w, 3);
+  number(w, 1, 0);
+  content_item(w, 2, s, !req || req->include_metadata);
   if (req) {
     text(w, 4, req->queue_id[0] ? req->queue_id : req->id);
     path(w, 5, true);
@@ -459,6 +464,14 @@ size_t mrp_encode(uint8_t *buf, size_t cap, unsigned type, const char *uuid,
     break;
   case MRP_STATE:
     state(w, s, req);
+    break;
+  case MRP_UPDATE_ITEM:
+    if (!s->art_len)
+      return 0;
+    m = begin(w, 60);
+    content_item(w, 1, s, true);
+    path(w, 2, false);
+    end(w, m);
     break;
   case MRP_OUTPUT:
     output(w, s);
