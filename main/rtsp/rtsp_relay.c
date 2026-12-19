@@ -151,7 +151,7 @@ void rtsp_relay_from_controller(rtsp_conn_t *conn, uint32_t controller_stream,
   }
 
   uint32_t source_stream = 0;
-  bool created = false;
+  relay_entry_t *created = NULL;
   lock();
   for (int i = 0; i < RELAY_MAX_STREAMS && source_stream == 0; i++) {
     if (s_map[i].conn == conn &&
@@ -163,7 +163,7 @@ void rtsp_relay_from_controller(rtsp_conn_t *conn, uint32_t controller_stream,
     if (s_map[i].conn == NULL) {
       source_stream = s_next_stream++;
       s_map[i] = (relay_entry_t){conn, controller_stream, source_stream};
-      created = true;
+      created = &s_map[i];
     }
   }
   unlock();
@@ -180,21 +180,19 @@ void rtsp_relay_from_controller(rtsp_conn_t *conn, uint32_t controller_stream,
     size_t create_len =
         bplist_build_session_create(create, sizeof(create), source_stream,
                                     RELAY_CLIENT_TYPE_UUID, client_uuid);
-    if (create_len == 0) {
-      ESP_LOGE(TAG, "Session request does not fit %u bytes",
-               (unsigned)sizeof(create));
+    if (!create_len || !rtsp_remote_post_stream(create, create_len, 0)) {
+      // The sender can go away between SETUP and the first POST. A failed
+      // create must not use a slot or turn a retry into an orphaned POST.
+      lock();
+      if (created->conn == conn && created->source_stream == source_stream)
+        created->conn = NULL;
+      unlock();
+      ESP_LOGW(TAG, "Session for controller stream %u (stream %u) refused",
+               (unsigned)controller_stream, (unsigned)source_stream);
       return;
     }
-    bool ok = rtsp_remote_post_stream(create, create_len, 0);
-    if (ok) {
-      ESP_LOGI(TAG, "Session for controller stream %u opened as stream %u",
-               (unsigned)controller_stream, (unsigned)source_stream);
-    } else {
-      ESP_LOGW(TAG,
-               "Session for controller stream %u (stream %u) refused, or "
-               "nothing plays",
-               (unsigned)controller_stream, (unsigned)source_stream);
-    }
+    ESP_LOGI(TAG, "Session for controller stream %u opened as stream %u",
+             (unsigned)controller_stream, (unsigned)source_stream);
   }
 
   char types[64];

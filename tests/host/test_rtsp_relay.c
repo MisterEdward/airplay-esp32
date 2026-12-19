@@ -373,12 +373,20 @@ static void test_event_socket(void) {
   assert(peer_sees_eof(a.peer));
   clear_calls();
 
-  // A refused session request does not stop the message being sent.
+  // Never send to a refused stream. Retry creation once a source is ready.
   rtsp_relay_reset();
   s_post_ok = false;
-  rtsp_relay_from_controller(&a.conn, 7, body, len);
+  for (uint32_t id = 1; id <= 10; id++) {
+    rtsp_relay_from_controller(&a.conn, id, body, len);
+    assert(s_posted_n == 1);
+    expect_create(&s_posted[0], id, NULL);
+    assert(!rtsp_relay_from_source(id, body, len));
+    clear_calls();
+  }
   s_post_ok = true;
-  assert(s_posted_n == 2 && s_posted[1].stream_id == 1);
+  rtsp_relay_from_controller(&a.conn, 7, body, len);
+  assert(s_posted_n == 2 && s_posted[1].stream_id == 11);
+  expect_create(&s_posted[0], 11, NULL);
   clear_calls();
 
   controller_close(&a);

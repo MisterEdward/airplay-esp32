@@ -1676,6 +1676,16 @@ static void handle_remote_control_setup(int socket, rtsp_conn_t *conn,
                          NULL, NULL, 0);
       return;
     }
+    // iOS can try MediaRemote before starting audio. Accepting a stream
+    // with no source leaves it waiting for a DEVICE_INFO reply that cannot
+    // arrive. Keep the control connection for Home and for a later SETUP.
+    if (!mdns_airplay_relay_offered()) {
+      ESP_LOGD(RELAY_TAG, "sid=%" PRIu32 " no relay source for type 130",
+               conn->sid);
+      rtsp_send_response(socket, conn, 455, "Method Not Valid in This State",
+                         req->cseq, NULL, NULL, 0);
+      return;
+    }
     if (conn->rc_data_socket < 0) {
       conn->rc_data_socket =
           socket_utils_bind_tcp_listener(0, 1, true, &conn->rc_data_port);

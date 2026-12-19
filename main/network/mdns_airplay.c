@@ -57,10 +57,12 @@ static unsigned published_flags(hap_access_t a) {
     return 0x404;
   return hap_access_flags(a);
 }
+bool mdns_airplay_relay_offered(void) {
+  return __atomic_load_n(&s_relay, __ATOMIC_ACQUIRE);
+}
 unsigned mdns_status_flags(void) {
   return published_flags(hap_access_get()) |
-         (__atomic_load_n(&s_relay, __ATOMIC_ACQUIRE) ? STATUS_SUPPORTS_RELAY
-                                                      : 0);
+         (mdns_airplay_relay_offered() ? STATUS_SUPPORTS_RELAY : 0);
 }
 esp_err_t mdns_set_fast_verify(bool enable) {
   bool previous = mdns_fast_verify();
@@ -218,7 +220,7 @@ static esp_err_t publish_airplay(const char *name,
       airplay_txt_features(profile->features, s_raop_classic), features,
       sizeof(features));
   bool extended = airplay_profile_fex(profile, fex, sizeof(fex)) > 0;
-  bool relay = __atomic_load_n(&s_relay, __ATOMIC_ACQUIRE);
+  bool relay = mdns_airplay_relay_offered();
   snprintf(flags, sizeof(flags), "0x%X",
            published_flags(access) | (relay ? STATUS_SUPPORTS_RELAY : 0));
   const char *pi = mdns_airplay_pairing_id();
@@ -278,7 +280,7 @@ void mdns_airplay_set_relay(bool offered, const char *group, bool has_leader) {
   pthread_mutex_lock(&s_publish_lock);
   const char *gid = offered && group ? group : "";
   bool leader = offered && has_leader;
-  if (offered != __atomic_load_n(&s_relay, __ATOMIC_ACQUIRE) ||
+  if (offered != mdns_airplay_relay_offered() ||
       strcmp(s_group, gid) || leader != s_group_leader) {
     strlcpy(s_group, gid, sizeof(s_group));
     s_group_leader = leader;
