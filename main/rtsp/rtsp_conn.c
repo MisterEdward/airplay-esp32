@@ -1,5 +1,5 @@
 #include "rtsp_conn.h"
-#include "airplay_volume.h"
+#include "playback_gain.h"
 #include "rtsp_mdc.h"
 
 #include <stdlib.h>
@@ -37,7 +37,7 @@ rtsp_conn_t *rtsp_conn_create(void) {
     saved_volume = -15.0f; // midpoint of -30..0 dB
   }
   conn->volume_db = saved_volume;
-  conn->volume_q15 = airplay_playback_gain(saved_volume, NULL);
+  conn->volume_q15 = airplay_playback_gain(saved_volume);
   audio_output_set_source_volume(AUDIO_SOURCE_AIRPLAY, conn->volume_q15, true);
 
   conn->data_socket = -1;
@@ -135,7 +135,7 @@ void rtsp_conn_set_volume(rtsp_conn_t *conn, float volume_db) {
   }
 
   conn->volume_db = volume_db;
-  conn->volume_q15 = airplay_playback_gain(volume_db, conn->source_model);
+  conn->volume_q15 = airplay_playback_gain(volume_db);
   conn->volume_from_sender = true;
 
   // Ramped by the render task's envelope (no zipper), remembered per sender.
@@ -188,9 +188,8 @@ void rtsp_conn_identify_source(rtsp_conn_t *conn, const char *device_id,
              conn->volume_db);
   }
 
-  // SETUP can identify the phone after a volume command. Recompute from
-  // the raw sender value in all cases, without remapping a previous gain.
-  int32_t gain = airplay_playback_gain(conn->volume_db, conn->source_model);
+  // Apply the stored sender coordinate only once.
+  int32_t gain = airplay_playback_gain(conn->volume_db);
   if (gain != conn->volume_q15) {
     conn->volume_q15 = gain;
     audio_output_set_source_volume(AUDIO_SOURCE_AIRPLAY, gain, true);

@@ -1,6 +1,7 @@
 #include "usb_audio_source.h"
 
 #include "audio_output.h"
+#include "playback_gain.h"
 #if CONFIG_USB_AUDIO_CAPTURE
 #include "usb_audio_capture.h"
 #endif
@@ -67,7 +68,7 @@ static volatile bool s_active;
 static volatile usb_host_state_t s_host_state;
 static volatile bool s_remote_wakeup_armed;
 static volatile int64_t s_last_data_us;
-static volatile int32_t s_volume_q15 = 32768;
+static volatile int32_t s_volume_q15;
 static volatile bool s_muted;
 static usb_audio_stats_t s_stats;
 static int32_t s_depth_filtered; // frames, Q0
@@ -198,7 +199,7 @@ static void uac_set_volume_cb(uint32_t volume, void *ctx) {
     volume = 100;
   }
   float db = ((float)volume - 100.0f) / 2.0f; // back to -50..0 dB
-  int32_t q15 = volume == 0 ? 0 : (int32_t)(powf(10.0f, db / 20.0f) * 32768.0f);
+  int32_t q15 = usb_playback_gain(volume);
   s_volume_q15 = q15;
   s_stats.volume_q15 = q15;
   audio_output_set_source_volume(AUDIO_SOURCE_EXTERNAL, s_muted ? 0 : q15,
@@ -396,6 +397,9 @@ esp_err_t usb_audio_source_init(void) {
     return ESP_ERR_NO_MEM;
   }
   s_stats.ring_target = RING_TARGET_FRAMES;
+  // Bound the initial level even if the host never sends SET_CUR.
+  s_volume_q15 = usb_playback_gain(100);
+  audio_output_set_source_volume(AUDIO_SOURCE_EXTERNAL, s_volume_q15, true);
   s_stats.volume_q15 = s_volume_q15;
   char mode[8];
   if (settings_get_usb_feedback(mode, sizeof(mode)) == ESP_OK) {

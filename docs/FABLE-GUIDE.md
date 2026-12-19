@@ -864,7 +864,7 @@ connections from a Home member and an unrelated guest, using the RTSP
 journal. Disable the hint if either sender has difficulty discovering or
 joining. It does not enroll anyone or change the Home access setting.
 
-### iPhone volume range
+### Shared AirPlay and USB volume range
 
 With Fine volume off, the first iPhone button step reproduces the selected
 minimum (Q15 128, previously 6.25%). The last step reproduces the selected
@@ -872,4 +872,7 @@ maximum (Q15 17090, previously 72.22%). A touch below the first step holds
 the minimum until mute. The 15 intervals are linear in the original slider
 coordinate. The speaker still uses its existing squared gain law after that
 mapping. Keep stored and reported volume in sender coordinates to avoid
-mapping twice at reconnect. Other senders retain the full original range.
+mapping twice at reconnect. All AirPlay senders use this range, even before
+identification. USB uses the same mapping for the UAC driver’s 0–100 value,
+including a capped default before the first host command. The OS may apply
+its own taper or attenuate the stream before sending it.
