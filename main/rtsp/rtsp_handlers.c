@@ -849,7 +849,8 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
   (void)raw;
   (void)raw_len;
 
-  if (strcmp(req->path, "/info") == 0) {
+  if (strncmp(req->path, "/info", 5) == 0 &&
+      (req->path[5] == '\0' || req->path[5] == '?')) {
     unsigned status_flags = mdns_status_flags();
     // Build info response
     char device_id[18];
