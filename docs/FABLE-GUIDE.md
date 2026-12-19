@@ -390,6 +390,20 @@ accepts `kb` for the next SETUP and the following volatile switches.
   for sender SETUP, `isRemoteControlOnly=true`, a session opening and both
   stream directions while testing Home and Control Center. Verify artwork
   separately on each device. The web card uses a different path.
+- `prime=1` arms a one-shot experiment for the next encrypted PTP SETUP
+  from a Mac advertising senderSupportsRelay. `prime=0` cancels before
+  SETUP. Off at boot. This leaves the iPhone-as-source path unchanged.
+  The event task waits until at least four seconds after RECORD and
+  opens its own receiver stream, following Shairport Sync development
+  321d017 (ap2_event_receiver.c and mrp/mrp_relay.c). It sends DEVICE_INFO,
+  SET_CONNECTION_STATE and CLIENT_UPDATES_CONFIG. The subscription uses
+  SETUP's osBuildVersion and sessionCorrelationUUID when present. Its
+  responses are counted separately from the controller streams.
+  On 8c6423f all three messages got 2xx but Music on this Mac logged
+  a missing delegate or method for all three and sent no MRP reply.
+  Check for a "Mac receiver reply" line separately from "accepted=1".
+  The optional session did not enable iPhone Music controls or lyrics.
+  Leave it off for everyday playback.
 - `mrp=1` (default) enables the Mac fallback in addition to the native
   relay. When a Mac offers relay but leaves the initial MediaRemote
   greeting unanswered for 500 ms, Fable serves the current track from
