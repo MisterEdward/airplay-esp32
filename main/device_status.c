@@ -149,6 +149,15 @@ bool device_status_metadata(rtsp_metadata_t *out, uint32_t *art_seq,
   return valid;
 }
 
+bool device_status_artwork_matches(uint32_t seq) {
+  if (!s_lock || !seq)
+    return false;
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  bool match = s_artwork && s_artwork_seq == seq;
+  xSemaphoreGive(s_lock);
+  return match;
+}
+
 bool device_status_copy_artwork(uint8_t **out_buf, size_t *out_len,
                                 int *out_format) {
   return device_status_copy_artwork_seq(out_buf, out_len, out_format, 0);

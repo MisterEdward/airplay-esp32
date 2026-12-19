@@ -13,6 +13,8 @@
 #include "mrp_progress.h"
 #if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_FABLE_HIFI)
 #include "mrp_artwork.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #define PREVIEW_CAP (48 * 1024)
 #endif
 #include "plist.h"
@@ -54,12 +56,78 @@ struct mrp_local {
   mrp_progress_t progress;
   mrp_state_t state;
   local_stream_t streams[LOCAL_STREAMS];
-#ifdef PREVIEW_CAP
-  uint32_t preview_seq;
-  size_t preview_len;
-  _Alignas(16) uint8_t preview[PREVIEW_CAP];
-#endif
 };
+
+#ifdef PREVIEW_CAP
+// Only controller tasks take this mutex. Never hold the metadata lock while
+// converting or the preview lock while sending to a socket.
+static SemaphoreHandle_t preview_lock;
+static uint32_t preview_seq;
+static uint8_t *preview;
+static size_t preview_len;
+#endif
+
+void mrp_local_init(void) {
+#ifdef PREVIEW_CAP
+  if (!preview_lock)
+    preview_lock = xSemaphoreCreateMutex();
+#endif
+}
+
+// Return an owned copy, just like the unscaled web path. A stale snapshot
+// must fail even when we already have a preview for that sequence.
+static bool copy_cover(uint32_t seq, uint8_t **out, size_t *len) {
+  int format;
+#ifndef PREVIEW_CAP
+  return device_status_copy_artwork_seq(out, len, &format, seq);
+#else
+  if (!preview_lock)
+    return device_status_copy_artwork_seq(out, len, &format, seq);
+  xSemaphoreTake(preview_lock, portMAX_DELAY);
+  bool ok = false;
+  uint8_t *original = NULL;
+  size_t size = 0;
+  if (preview_seq != seq || !preview_len) {
+    if (!device_status_copy_artwork_seq(&original, &size, &format, seq))
+      goto done;
+    if (size > PREVIEW_CAP && preview_seq != seq) {
+      if (!preview)
+        preview = heap_caps_aligned_calloc(16, 1, PREVIEW_CAP,
+                                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      if (preview) {
+        int64_t start = esp_timer_get_time();
+        preview_seq = seq;
+        preview_len = mrp_artwork_preview(original, size, preview, PREVIEW_CAP);
+        ESP_LOGD(TAG, "preview seq=%u %u -> %u in %u ms", (unsigned)seq,
+                 (unsigned)size, (unsigned)preview_len,
+                 (unsigned)((esp_timer_get_time() - start) / 1000));
+        (void)start;
+      }
+    }
+  }
+  if (!device_status_artwork_matches(seq))
+    goto done;
+  if (preview_seq == seq && preview_len) {
+    *out = heap_caps_malloc(preview_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (*out) {
+      memcpy(*out, preview, preview_len);
+      *len = preview_len;
+      ok = true;
+      goto done;
+    }
+  }
+  if (original) {
+    *out = original;
+    *len = size;
+    original = NULL;
+    ok = true;
+  }
+done:
+  free(original);
+  xSemaphoreGive(preview_lock);
+  return ok;
+#endif
+}
 
 // The native relay stays enabled independently of this Mac-only fallback.
 static bool enabled = true;
@@ -172,30 +240,8 @@ static bool send_frame(rtsp_conn_t *conn, local_stream_t *slot, unsigned type,
   uint8_t *art = NULL;
   if (type == MRP_UPDATE_ITEM ||
       (queue && state.has_art && (req->artwork_width || req->artwork_height))) {
-    int format;
-    if (device_status_copy_artwork_seq(&art, &state.art_len, &format,
-                                       l->art_seq)) {
+    if (copy_cover(l->art_seq, &art, &state.art_len)) {
       state.art = art;
-#ifdef PREVIEW_CAP
-      // Check the sequence under the web card lock even on cache hits. Never
-      // run the codec under that lock or in the audio sender's RTSP task.
-      if (state.art_len > PREVIEW_CAP) {
-        if (l->preview_seq != l->art_seq) {
-          int64_t start = esp_timer_get_time();
-          l->preview_seq = l->art_seq;
-          l->preview_len = mrp_artwork_preview(art, state.art_len, l->preview,
-                                               sizeof(l->preview));
-          ESP_LOGD(TAG, "sid=%u preview %u -> %u in %u ms", (unsigned)conn->sid,
-                   (unsigned)state.art_len, (unsigned)l->preview_len,
-                   (unsigned)((esp_timer_get_time() - start) / 1000));
-          (void)start;
-        }
-        if (l->preview_len) {
-          state.art = l->preview;
-          state.art_len = l->preview_len;
-        }
-      }
-#endif
     } else if (type == MRP_UPDATE_ITEM) {
       return false;
     }

@@ -20,6 +20,7 @@
 #include "mdns_airplay.h"
 #include "rtsp_claim.h"
 #include "rtsp_relay.h"
+#include "mrp_local.h"
 #include "rtsp_conn.h"
 #include "rtsp_crypto.h"
 #include "rtsp_handlers.h"
@@ -820,6 +821,7 @@ esp_err_t rtsp_server_start(void) {
     }
   }
 
+  mrp_local_init();
   if (!rtsp_relay_init())
     return ESP_ERR_NO_MEM;
   BaseType_t task_ret =

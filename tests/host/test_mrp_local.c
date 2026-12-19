@@ -44,11 +44,16 @@ static mrp_progress_t progress_clock;
 #define strlcpy(d, s, n)             snprintf(d, n, "%s", s)
 #define mdns_airplay_model()         "Fable1,1"
 #define mdns_airplay_relay_offered() true
+static unsigned copies;
+static bool device_status_artwork_matches(uint32_t seq) {
+  return seq == fake_art_seq && metadata.has_artwork;
+}
 static bool device_status_copy_artwork_seq(uint8_t **p, size_t *len,
                                            int *format, uint32_t seq) {
   (void)format;
   if (seq != fake_art_seq)
     return false;
+  ++copies;
   *len = 70000;
   *p = calloc(1, *len);
   return *p != NULL;
@@ -82,16 +87,25 @@ static bool rtsp_relay_write_local(rtsp_conn_t *c, uint32_t s, const uint8_t *p,
 }
 #define CONFIG_IDF_TARGET_ESP32S3 1
 #define CONFIG_FABLE_HIFI         1
+typedef int SemaphoreHandle_t;
+static int locked;
+#define xSemaphoreCreateMutex() 1
+#define xSemaphoreTake(m, t) assert(!locked++)
+#define xSemaphoreGive(m) assert(locked-- == 1)
 static unsigned previews;
+static bool change_during_preview;
 size_t mrp_artwork_preview(uint8_t *jpeg, size_t len, uint8_t *out,
                            size_t cap) {
   assert(jpeg && len == 70000 && cap < len && (uintptr_t)out % 16 == 0);
+  if (change_during_preview)
+    ++fake_art_seq;
   ++previews;
   return previews == 1 ? 128 : 0;
 }
 #include "mrp_local.c"
 
 int main(void) {
+  mrp_local_init();
   rtsp_conn_t c = {
       .rc_stream_cnt = 1, .encrypted_mode = true, .remote_control_only = true};
   const uint8_t hello[] = {8, 8, 15, 162, 1, 3, 18, 1, 65};
@@ -147,7 +161,21 @@ int main(void) {
   mrp_local_poll(&c);
   assert(covers == 1);
   const uint8_t art[] = {14, 8, 32, 170, 2, 9, 33, 0, 0, 0, 0, 0, 0, 116, 64};
-  assert(handle(art) && previews == 1 && c.rc_local->preview_len == 128);
+  assert(handle(art) && previews == 1 && preview_len == 128 && copies == 1);
+  // A second controller sees the same image without copying the original.
+  rtsp_conn_t c2 = c;
+  c2.rc_local = NULL;
+  assert(!mrp_local_handle(&c2, 1, hello, sizeof(hello)));
+  fake_now += HELLO_WAIT_US;
+  mrp_local_poll(&c2);
+  assert(mrp_local_handle(&c2, 1, art, sizeof(art)));
+  assert(copies == 1 && previews == 1 && !locked);
+  free(c2.rc_local);
+  uint8_t *image = NULL;
+  size_t len = 0;
+  metadata.has_artwork = false;
+  assert(!copy_cover(fake_art_seq, &image, &len) && !image && !locked);
+  metadata.has_artwork = true;
   // A refresh without a title change must eventually become visible.
   fake_art_seq++;
   mrp_local_poll(&c);
@@ -155,7 +183,7 @@ int main(void) {
   mrp_local_poll(&c);
   assert(c.rc_local->state.has_art && c.rc_local->art_seq == fake_art_seq);
   // A failed conversion must never reuse the previous cover.
-  assert(handle(art) && previews == 2 && !c.rc_local->preview_len);
+  assert(handle(art) && previews == 2 && !preview_len);
   fake_now += 800000;
   mrp_local_poll(&c);
   assert(covers == 1);
@@ -222,6 +250,12 @@ int main(void) {
   test_session.sid++;
   assert(handle(cmd) && commands == 1);
   free(c.rc_local);
+  metadata.has_artwork = true;
+  change_during_preview = true;
+  ++fake_art_seq;
+  assert(!copy_cover(fake_art_seq, &image, &len) && !image && !locked);
+  free(preview);
+  puts("PASS: shared preview, stale cache and replacement during conversion");
   puts("PASS: Mac-only fallback, native precedence, cover changes, disable, "
        "teardown and handover");
 }
