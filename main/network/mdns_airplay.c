@@ -26,7 +26,12 @@ static const char *TAG = "mdns_airplay";
 #else
 #define AIRPLAY_PROTOCOL_VERSION "2"
 #endif
-#define AIRPLAY_SOURCE_VERSION AIRPLAY_STOCK_SOURCE_VERSION
+static volatile bool s_raop_classic = true;
+static char pk_str[65];
+
+bool mdns_airplay_get_raop_classic(void) {
+  return s_raop_classic;
+}
 
 #ifndef CONFIG_AIRPLAY_FORCE_V1
 static const char *access_flags(hap_access_t access) {
@@ -47,7 +52,7 @@ esp_err_t mdns_airplay_publish_access(void) {
                                             access_level(access));
   if (err == ESP_OK)
     err = mdns_service_txt_item_set("_airplay", "_tcp", "flags", flags);
-  if (err == ESP_OK)
+  if (err == ESP_OK && !s_raop_classic)
     err = mdns_service_txt_item_set("_raop", "_tcp", "sf", flags);
   ESP_LOGI(TAG, "Home acl=%s flags=%s sf=%s -> %s", access_level(access), flags,
            flags, esp_err_to_name(err));
@@ -122,27 +127,84 @@ const char *mdns_airplay_source_version(void) {
   return profile.srcvers;
 }
 
-static esp_err_t publish_profile(int mode) {
+// A name registers the service at boot. Later changes replace the whole
+// record so no AP2-only keys survive a switch to the classic format.
+static esp_err_t raop_txt_set(const char *name, mdns_txt_item_t *txt,
+                              size_t count) {
+  if (name)
+    return mdns_service_add(name, "_raop", "_tcp", 7000, txt, count);
+  return mdns_service_txt_set("_raop", "_tcp", txt, count);
+}
+
+static esp_err_t publish_raop(const char *name,
+                              const airplay_profile_t *profile, bool classic) {
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+  if (!classic) {
+    char features_str[32];
+    airplay_profile_features_str(profile->features, features_str,
+                                 sizeof(features_str));
+    // Dual-mode: include et=1 (RSA) so RAOP-only clients (TuneBlade, AirMusic,
+    // shairtunes2, etc.) accept the advertisement, while keeping et=3,5 for
+    // AirPlay 2 FairPlay/MFi-SAP. ek=1 advertises that an RSA-encrypted key
+    // can be supplied via SDP rsaaeskey: at ANNOUNCE time.
+    mdns_txt_item_t raop_txt[] = {
+        {"am", mdns_airplay_model()},
+        {"cn", "0,1,2,3"},              // Audio codecs: PCM, ALAC, AAC, AAC-ELD
+        {"da", "true"},                 // Digest auth
+        {"ek", "1"},                    // Encryption key available (RSA)
+        {"et", "0,1,3,5"},              // Encryption types
+        {"ft", features_str},           // Features (same as airplay)
+        {"md", AIRPLAY_METADATA_TYPES}, // Metadata types
+        {"pk", pk_str},                 // Public key
+        {"sf", access_flags(hap_access_get())}, // Status flags
+        {"tp", "UDP"},                          // Transport protocol
+        {"vn", "65537"},                        // Version number
+        {"vs", profile->srcvers},
+        {"vv", AIRPLAY_PROTOCOL_VERSION},
+    };
+    return raop_txt_set(name, raop_txt, sizeof(raop_txt) / sizeof(raop_txt[0]));
+  }
+#else
+  (void)profile;
+  (void)classic;
+#endif
+  mdns_txt_item_t raop_txt[] = {
+      {"am", mdns_airplay_model()},
+      {"tp", "UDP"},                  // Transport protocol
+      {"sm", "false"},                // Sharing mode
+      {"sv", "false"},                // Server version (unused)
+      {"ek", "1"},                    // Encryption key available
+      {"et", "0,1"},                  // Encryption types: none, RSA
+      {"md", AIRPLAY_METADATA_TYPES}, // Metadata types
+      {"cn", "0,1"},                  // Audio codecs: PCM, ALAC
+      {"ch", "2"},                    // Channels
+      {"ss", "16"},                   // Sample size (bits)
+      {"sr", "44100"},                // Sample rate
+      {"vn", "3"},                    // Version number
+      {"txtvers", "1"},               // TXT record version
+  };
+  return raop_txt_set(name, raop_txt, sizeof(raop_txt) / sizeof(raop_txt[0]));
+}
+
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+static esp_err_t publish_profile(int mode, bool classic) {
   airplay_profile_t profile;
   if (airplay_profile_build(mode, AIRPLAY_STOCK_FEATURES, &profile)) {
     return ESP_ERR_INVALID_ARG;
   }
   char features_str[32];
   char fex[32];
-  airplay_profile_features_str(profile.features, features_str,
-                               sizeof(features_str));
+  airplay_profile_features_str(airplay_txt_features(profile.features, classic),
+                               features_str, sizeof(features_str));
   size_t fex_len = airplay_profile_fex(&profile, fex, sizeof(fex));
   esp_err_t err =
       mdns_service_txt_item_set("_airplay", "_tcp", "features", features_str);
   if (err == ESP_OK) {
-    err = mdns_service_txt_item_set("_raop", "_tcp", "ft", features_str);
+    err = publish_raop(NULL, &profile, classic);
   }
   if (err == ESP_OK) {
     err = mdns_service_txt_item_set("_airplay", "_tcp", "srcvers",
                                     profile.srcvers);
-  }
-  if (err == ESP_OK) {
-    err = mdns_service_txt_item_set("_raop", "_tcp", "vs", profile.srcvers);
   }
   if (err == ESP_OK) {
     if (fex_len > 0) {
@@ -158,6 +220,24 @@ static esp_err_t publish_profile(int mode) {
   return err;
 }
 
+#endif
+
+esp_err_t mdns_airplay_set_raop_classic(bool on) {
+#ifdef CONFIG_AIRPLAY_FORCE_V1
+  return on ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
+#else
+  if (on == s_raop_classic)
+    return ESP_OK;
+  esp_err_t err = publish_profile(s_probe_mode, on);
+  if (err != ESP_OK) {
+    (void)publish_profile(s_probe_mode, s_raop_classic);
+    return err;
+  }
+  s_raop_classic = on;
+  return ESP_OK;
+#endif
+}
+
 esp_err_t mdns_airplay_set_probe(int mode) {
 #ifdef CONFIG_AIRPLAY_FORCE_V1
   (void)mode;
@@ -166,10 +246,10 @@ esp_err_t mdns_airplay_set_probe(int mode) {
   if (mode < 0 || mode >= AIRPLAY_PROFILE_COUNT) {
     return ESP_ERR_INVALID_ARG;
   }
-  esp_err_t err = publish_profile(mode);
+  esp_err_t err = publish_profile(mode, s_raop_classic);
   if (err != ESP_OK) {
     // Never leave a half-published profile behind.
-    (void)publish_profile(AIRPLAY_PROFILE_STOCK);
+    (void)publish_profile(AIRPLAY_PROFILE_STOCK, s_raop_classic);
     s_probe_mode = AIRPLAY_PROFILE_STOCK;
     return err;
   }
@@ -204,9 +284,7 @@ esp_err_t mdns_airplay_set_home_ident(int on) {
 void mdns_airplay_init(void) {
   char mac_str[18];
   char device_id[18];
-  char features_str[32];
   char service_name[80];
-  char pk_str[65]; // 32 bytes = 64 hex chars + null
   char device_name[65];
   char hostname[MDNS_HOSTNAME_MAX_LEN + 1];
 
@@ -226,9 +304,8 @@ void mdns_airplay_init(void) {
     snprintf(pk_str + (size_t)i * 2, 3, "%02x", pk[i]);
   }
 
-  // Format features as "hi,lo" hex string
-  snprintf(features_str, sizeof(features_str), "0x%X,0x%X", AIRPLAY_FEATURES_LO,
-           AIRPLAY_FEATURES_HI);
+  airplay_profile_t profile;
+  mdns_airplay_get_profile(&profile);
 
   // Create service name for RAOP: <mac>@<name>
   uint8_t mac[6];
@@ -259,6 +336,11 @@ void mdns_airplay_init(void) {
   // Only registered for AirPlay 2 mode
   // ========================================
   hap_access_t access = hap_access_get();
+  char features_str[32], fex[32];
+  airplay_profile_features_str(
+      airplay_txt_features(profile.features, s_raop_classic), features_str,
+      sizeof(features_str));
+  size_t fex_len = airplay_profile_fex(&profile, fex, sizeof(fex));
   mdns_txt_item_t airplay_txt[] = {
       {"deviceid", device_id},
       {"features", features_str},
@@ -266,14 +348,15 @@ void mdns_airplay_init(void) {
       {"model", mdns_airplay_model()},
       {"pk", pk_str},
       {"pi", mdns_airplay_pairing_id()}, // Pairing identity UUID
-      {"srcvers", AIRPLAY_SOURCE_VERSION},
+      {"srcvers", profile.srcvers},
       {"vv", AIRPLAY_PROTOCOL_VERSION},
       {"acl", access_level(access)},
+      {"fex", fex}, // Optional, keep last.
   };
 
-  esp_err_t err =
-      mdns_service_add(device_name, "_airplay", "_tcp", 7000, airplay_txt,
-                       sizeof(airplay_txt) / sizeof(airplay_txt[0]));
+  esp_err_t err = mdns_service_add(
+      device_name, "_airplay", "_tcp", 7000, airplay_txt,
+      sizeof(airplay_txt) / sizeof(airplay_txt[0]) - (fex_len == 0));
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "Failed to add _airplay._tcp service: %s",
              esp_err_to_name(err));
@@ -285,59 +368,9 @@ void mdns_airplay_init(void) {
   // RAOP = Remote Audio Output Protocol
   // Service name format: <MAC>@<DeviceName>
   // ========================================
-#ifdef CONFIG_AIRPLAY_FORCE_V1
-  // AirPlay v1 (classic RAOP): match squeezelite-esp32 txt record format.
-  // No features, no pk, no HAP pairing — just classic RAOP fields.
-  mdns_txt_item_t raop_txt[] = {
-      {"am", mdns_airplay_model()},
-      {"tp", "UDP"},                  // Transport protocol
-      {"sm", "false"},                // Sharing mode
-      {"sv", "false"},                // Server version (unused)
-      {"ek", "1"},                    // Encryption key available
-      {"et", "0,1"},                  // Encryption types: none, RSA
-      {"md", AIRPLAY_METADATA_TYPES}, // Metadata types
-      {"cn", "0,1"},                  // Audio codecs: PCM, ALAC
-      {"ch", "2"},                    // Channels
-      {"ss", "16"},                   // Sample size (bits)
-      {"sr", "44100"},                // Sample rate
-      {"vn", "3"},                    // Version number
-      {"txtvers", "1"},               // TXT record version
-  };
-#else
-  // Dual-mode: include et=1 (RSA) so RAOP-only clients (TuneBlade, AirMusic,
-  // shairtunes2, etc.) accept the advertisement, while keeping et=3,5 for
-  // AirPlay 2 FairPlay/MFi-SAP. ek=1 advertises that an RSA-encrypted key
-  // can be supplied via SDP rsaaeskey: at ANNOUNCE time.
-  mdns_txt_item_t raop_txt[] = {
-      {"am", mdns_airplay_model()},
-      {"cn", "0,1,2,3"},              // Audio codecs: PCM, ALAC, AAC, AAC-ELD
-      {"da", "true"},                 // Digest auth
-      {"ek", "1"},                    // Encryption key available (RSA)
-      {"et", "0,1,3,5"},              // Encryption types
-      {"ft", features_str},           // Features (same as airplay)
-      {"md", AIRPLAY_METADATA_TYPES}, // Metadata types
-      {"pk", pk_str},                 // Public key
-      {"sf", access_flags(access)},   // Status flags
-      {"tp", "UDP"},                  // Transport protocol
-      {"vn", "65537"},                // Version number
-      {"vs", AIRPLAY_SOURCE_VERSION},
-      {"vv", AIRPLAY_PROTOCOL_VERSION},
-  };
-#endif
-
-  esp_err_t err_raop =
-      mdns_service_add(service_name, "_raop", "_tcp", 7000, raop_txt,
-                       sizeof(raop_txt) / sizeof(raop_txt[0]));
+  esp_err_t err_raop = publish_raop(service_name, &profile, s_raop_classic);
   if (err_raop != ESP_OK) {
     ESP_LOGE(TAG, "Failed to add _raop._tcp service: %s",
              esp_err_to_name(err_raop));
   }
-#ifndef CONFIG_AIRPLAY_FORCE_V1
-  // The TXT records above are the stock ones; apply the default profile.
-  if (s_probe_mode != AIRPLAY_PROFILE_STOCK &&
-      mdns_airplay_set_probe(s_probe_mode) != ESP_OK) {
-    ESP_LOGE(TAG, "default profile %d not published, stock instead",
-             s_probe_mode);
-  }
-#endif
 }

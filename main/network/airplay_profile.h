@@ -43,6 +43,12 @@ typedef struct {
 /* Returns 0, or -1 for an unknown mode. */
 int airplay_profile_build(int mode, uint64_t stock, airplay_profile_t *out);
 
+/* Apple Music on Windows selects classic RAOP when bit 9 is absent
+ * from the legacy TXT field. Leave the extended profile intact for AP2. */
+static inline uint64_t airplay_txt_features(uint64_t features, bool classic) {
+  return classic ? features & ~(1ULL << 9) : features;
+}
+
 /* "0x<lo>,0x<hi>" as used by the "features" and "ft" TXT keys. */
 void airplay_profile_features_str(uint64_t features, char *out, size_t cap);
 

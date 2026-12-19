@@ -178,6 +178,17 @@ static int send_all(int socket, const uint8_t *data, size_t len) {
   return 0;
 }
 
+// A classic AirPlay 1 client (it sent Apple-Challenge) sees an AirPort
+// Express version when raop=1; everyone else the advertised profile's.
+static const char *server_version(const rtsp_conn_t *conn) {
+#ifndef CONFIG_AIRPLAY_FORCE_V1
+  if (conn && conn->protocol_version == 1 && mdns_airplay_get_raop_classic()) {
+    return "105.1";
+  }
+#endif
+  return mdns_airplay_source_version();
+}
+
 int rtsp_send_response(int socket, rtsp_conn_t *conn, int status_code,
                        const char *status_text, int cseq,
                        const char *extra_headers, const char *body,
@@ -186,16 +197,15 @@ int rtsp_send_response(int socket, rtsp_conn_t *conn, int status_code,
   int header_len;
 
   if (extra_headers && body && body_len > 0) {
-    header_len =
-        snprintf(header, sizeof(header),
-                 "RTSP/1.0 %d %s\r\n"
-                 "CSeq: %d\r\n"
-                 "Server: AirTunes/%s\r\n"
-                 "%s"
-                 "Content-Length: %zu\r\n"
-                 "\r\n",
-                 status_code, status_text, cseq, mdns_airplay_source_version(),
-                 extra_headers, body_len);
+    header_len = snprintf(header, sizeof(header),
+                          "RTSP/1.0 %d %s\r\n"
+                          "CSeq: %d\r\n"
+                          "Server: AirTunes/%s\r\n"
+                          "%s"
+                          "Content-Length: %zu\r\n"
+                          "\r\n",
+                          status_code, status_text, cseq, server_version(conn),
+                          extra_headers, body_len);
   } else if (extra_headers) {
     header_len = snprintf(header, sizeof(header),
                           "RTSP/1.0 %d %s\r\n"
@@ -203,8 +213,8 @@ int rtsp_send_response(int socket, rtsp_conn_t *conn, int status_code,
                           "Server: AirTunes/%s\r\n"
                           "%s"
                           "\r\n",
-                          status_code, status_text, cseq,
-                          mdns_airplay_source_version(), extra_headers);
+                          status_code, status_text, cseq, server_version(conn),
+                          extra_headers);
   } else if (body && body_len > 0) {
     header_len = snprintf(header, sizeof(header),
                           "RTSP/1.0 %d %s\r\n"
@@ -212,18 +222,21 @@ int rtsp_send_response(int socket, rtsp_conn_t *conn, int status_code,
                           "Server: AirTunes/%s\r\n"
                           "Content-Length: %zu\r\n"
                           "\r\n",
-                          status_code, status_text, cseq,
-                          mdns_airplay_source_version(), body_len);
+                          status_code, status_text, cseq, server_version(conn),
+                          body_len);
   } else {
-    header_len =
-        snprintf(header, sizeof(header),
-                 "RTSP/1.0 %d %s\r\n"
-                 "CSeq: %d\r\n"
-                 "Server: AirTunes/%s\r\n"
-                 "\r\n",
-                 status_code, status_text, cseq, mdns_airplay_source_version());
+    header_len = snprintf(header, sizeof(header),
+                          "RTSP/1.0 %d %s\r\n"
+                          "CSeq: %d\r\n"
+                          "Server: AirTunes/%s\r\n"
+                          "\r\n",
+                          status_code, status_text, cseq, server_version(conn));
   }
 
+  if (header_len < 0 || (size_t)header_len >= sizeof(header)) {
+    ESP_LOGE(TAG, "RTSP response headers too long");
+    return -1;
+  }
   // Build complete response
   size_t total_len = (size_t)header_len + body_len;
   uint8_t *response = malloc(total_len);

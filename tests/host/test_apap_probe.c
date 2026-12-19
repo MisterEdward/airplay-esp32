@@ -156,6 +156,14 @@ static void test_info(void) {
     airplay_profile_t p;
     char fex[32] = {0};
     assert(airplay_profile_build(mode, stock, &p) == 0);
+    assert(airplay_txt_features(p.features, false) == p.features);
+    assert(airplay_txt_features(p.features, true) == (p.features & ~0x200ULL));
+    if (mode == AIRPLAY_PROFILE_RCA) {
+      char txt[32];
+      airplay_profile_features_str(airplay_txt_features(p.features, true), txt,
+                                   sizeof(txt));
+      assert(strcmp(txt, "0x405C4800,0x1801C340") == 0);
+    }
     assert(p.info_fex == (mode >= AIRPLAY_PROFILE_INFO_EX));
     /* Profile 5 adds extended bit 68 (receiver chooses anchor). */
     const char *want_fex =

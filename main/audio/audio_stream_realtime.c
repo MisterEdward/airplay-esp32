@@ -564,7 +564,7 @@ static esp_err_t realtime_start(audio_stream_t *stream, uint16_t port) {
   if (state->control_socket > 0) {
     state->control_task_handle = NULL;
     task_ret = xTaskCreatePinnedToCore(
-        control_receiver_task, "ctrl_recv", AUDIO_CTRL_STACK_SIZE, stream, 7,
+        control_receiver_task, "ctrl_recv", AUDIO_CTRL_STACK_SIZE, stream, 8,
         &state->control_task_handle, AUDIO_TASK_CORE);
     if (task_ret != pdPASS || !state->control_task_handle) {
       ESP_LOGE(TAG, "Failed to create control receiver task");

@@ -16,14 +16,12 @@
  */
 void mdns_airplay_init(void);
 
-/**
- * APAP/MDC discovery probe (volatile, default off, reset by any reboot).
- * Mode 0 is the stock profile; probe modes are described in airplay_profile.h.
- * Updates the "features"/"ft" TXT keys and "fex" live and makes /info report
- * the same features.  While a probe mode is set, the RTSP layer logs a
- * sanitized tree of every binary-plist request body.
- */
+/* Volatile profile. The legacy TXT field can differ from fex and /info. */
 esp_err_t mdns_airplay_set_probe(int mode);
+
+/* Volatile, enabled at boot. Disable to restore the full dual-mode TXT. */
+esp_err_t mdns_airplay_set_raop_classic(bool on);
+bool mdns_airplay_get_raop_classic(void);
 
 /* Advertised model and pairing identity (TXT, /info).  0: HomePod mini
  * model and a zero pi (the Home app hides it).  1: model Fable1,1 and a pi

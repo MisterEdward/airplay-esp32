@@ -1162,7 +1162,9 @@ void audio_receiver_realtime_flush(bool until_valid, uint32_t until_rtp) {
     receiver.discard_before_rtp = until_rtp;
     receiver.discard_before_rtp_valid = true;
   }
-  receiver.arm_gate_on_next_anchor = true;
+  // An old NTP sync packet can be queued behind a FLUSH. Its 10 s
+  // window must not override an explicit realtime RTP lower bound.
+  receiver.arm_gate_on_next_anchor = !(until_valid && ntp_clock_is_locked());
 }
 
 void audio_receiver_set_deferred_flush(uint32_t flush_until_ts) {
