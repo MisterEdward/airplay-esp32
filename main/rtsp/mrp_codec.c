@@ -1,0 +1,368 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "mrp_codec.h"
+#include <math.h>
+#include <string.h>
+
+typedef struct {
+  const uint8_t *p;
+  size_t n;
+} view_t;
+
+static bool read_int(view_t *v, uint64_t *value) {
+  *value = 0;
+  for (int i = 0; i <= 63 && v->n; i += 7) {
+    uint8_t b = *v->p++;
+    --v->n;
+    if (i == 63 && b > 1)
+      return false;
+    *value |= (uint64_t)(b & 127) << i;
+    if (!(b & 128))
+      return true;
+  }
+  return false;
+}
+
+static bool take(view_t *v, uint64_t n, view_t *out) {
+  if (n > v->n)
+    return false;
+  *out = (view_t){v->p, (size_t)n};
+  v->p += n;
+  v->n -= n;
+  return true;
+}
+
+typedef struct {
+  uint32_t number, wire;
+  uint64_t value;
+  view_t data;
+} field_t;
+
+static bool field(view_t *v, field_t *f) {
+  uint64_t tag, n;
+  if (!read_int(v, &tag) || tag < 8 || tag > UINT32_MAX)
+    return false;
+  *f = (field_t){.number = tag >> 3, .wire = tag & 7};
+  switch (f->wire) {
+  case 0:
+    return read_int(v, &f->value);
+  case 1:
+    return take(v, 8, &f->data);
+  case 2:
+    return read_int(v, &n) && take(v, n, &f->data);
+  case 5:
+    return take(v, 4, &f->data);
+  default:
+    return false;
+  }
+}
+
+static bool copy_id(char *dest, const field_t *f) {
+  if (f->wire != 2 || f->data.n > 64 || memchr(f->data.p, 0, f->data.n))
+    return false;
+  memcpy(dest, f->data.p, f->data.n);
+  dest[f->data.n] = 0;
+  return true;
+}
+
+bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req) {
+  view_t input = {*data, *len}, msg, body = {0};
+  uint64_t size;
+  if (!read_int(&input, &size) || !take(&input, size, &msg))
+    return false;
+  *req = (mrp_request_t){0};
+  field_t f;
+  unsigned ext = 0;
+  while (msg.n) {
+    if (!field(&msg, &f))
+      return false;
+    switch (f.number) {
+    case 1:
+      if (f.wire || f.value > UINT32_MAX || req->type)
+        return false;
+      req->type = f.value;
+      break;
+    case 2:
+      if (!copy_id(req->id, &f))
+        return false;
+      break;
+    case 6:
+    case 20:
+    case 21:
+    case 37:
+    case 55:
+      if (f.wire != 2 || ext)
+        return false;
+      ext = f.number;
+      body = f.data;
+      break;
+    }
+  }
+  if ((req->type == MRP_COMMAND && ext != 6) ||
+      (req->type == MRP_SET_VOLUME && ext != 55) ||
+      (req->type == MRP_DEVICE && ext != 20) ||
+      (req->type == MRP_SUBSCRIBE && ext != 21) ||
+      (req->type == MRP_QUEUE && (ext != 37 || body.n > 4096)))
+    return false;
+  if (req->type == MRP_QUEUE) {
+    req->request = body.p;
+    req->request_len = body.n;
+  }
+  bool has_value = false;
+  while (body.n) {
+    if (!field(&body, &f))
+      return false;
+    if (req->type == MRP_COMMAND && f.number == 1) {
+      if (has_value || f.wire || f.value > UINT32_MAX)
+        return false;
+      req->command = f.value;
+      has_value = true;
+    } else if (req->type == MRP_SET_VOLUME && f.number == 1) {
+      if (has_value || f.wire != 5)
+        return false;
+      memcpy(&req->volume, f.data.p, 4);
+      if (!isfinite(req->volume) || req->volume < 0 || req->volume > 1)
+        return false;
+      has_value = true;
+    } else if (req->type == MRP_SET_VOLUME && f.number == 2 &&
+               !copy_id(req->output, &f))
+      return false;
+  }
+  if ((req->type == MRP_COMMAND || req->type == MRP_SET_VOLUME) && !has_value)
+    return false;
+  *data = input.p;
+  *len = input.n;
+  return true;
+}
+
+typedef struct {
+  uint8_t *p;
+  size_t cap, n;
+  bool failed;
+} writer_t;
+
+static void put(writer_t *w, const void *p, size_t n) {
+  if (w->failed || n > w->cap - w->n || (n && !p)) {
+    w->failed = true;
+    return;
+  }
+  if (n)
+    memcpy(w->p + w->n, p, n);
+  w->n += n;
+}
+
+static void varint(writer_t *w, uint64_t v) {
+  do {
+    uint8_t b = (v & 127) | (v >= 128 ? 128 : 0);
+    put(w, &b, 1);
+    v >>= 7;
+  } while (v);
+}
+static void number(writer_t *w, unsigned key, uint64_t v) {
+  varint(w, key * 8);
+  varint(w, v);
+}
+static void bytes(writer_t *w, unsigned key, const void *p, size_t n) {
+  varint(w, key * 8 + 2);
+  varint(w, n);
+  put(w, p, n);
+}
+static void text(writer_t *w, unsigned key, const char *s) {
+  if (s && *s)
+    bytes(w, key, s, strlen(s));
+}
+static void real32(writer_t *w, unsigned key, float v) {
+  varint(w, key * 8 + 5);
+  put(w, &v, 4);
+}
+static void real64(writer_t *w, unsigned key, double v) {
+  varint(w, key * 8 + 1);
+  put(w, &v, 8);
+}
+
+// Reserve one length byte and expand only for larger messages. Firmware
+// targets and the host tests both use little-endian IEEE floats.
+static size_t begin(writer_t *w, unsigned key) {
+  if (key)
+    varint(w, key * 8 + 2);
+  size_t pos = w->n;
+  varint(w, 0);
+  return pos;
+}
+static void end(writer_t *w, size_t pos) {
+  if (w->failed)
+    return;
+  size_t n = w->n - pos - 1, extra = 0;
+  for (size_t i = n; i >= 128; i >>= 7)
+    ++extra;
+  if (extra > w->cap - w->n) {
+    w->failed = true;
+    return;
+  }
+  if (extra)
+    memmove(w->p + pos + 1 + extra, w->p + pos + 1, n);
+  w->n = pos;
+  varint(w, n);
+  w->n += n;
+}
+
+static void client(writer_t *w, unsigned key) {
+  size_t c = begin(w, key);
+  text(w, 2, "com.apple.Music");
+  text(w, 7, "Music");
+  end(w, c);
+}
+static void path(writer_t *w, unsigned key) {
+  size_t p = begin(w, key);
+  size_t o = begin(w, 1);
+  text(w, 2, "Local");
+  number(w, 3, 1280262988); // LOCL
+  end(w, o);
+  client(w, 2);
+  size_t player = begin(w, 3);
+  text(w, 1, "Music");
+  text(w, 2, "Music");
+  end(w, player);
+  end(w, p);
+}
+
+static void device(writer_t *w, const mrp_state_t *s) {
+  size_t d = begin(w, 20);
+  text(w, 1, s->group);
+  text(w, 2, s->name);
+  text(w, 3, "Mac");
+  text(w, 5, "com.apple.Music");
+  number(w, 7, 1);
+  number(w, 8, 64);
+  text(w, 12, "com.apple.Music");
+  number(w, 21, 9);
+  number(w, 22, 1);
+  number(w, 24, 1);
+  text(w, 26, s->group);
+  size_t rx = begin(w, 28);
+  text(w, 2, s->name);
+  text(w, 3, s->model);
+  text(w, 19, s->output);
+  number(w, 21, 7);
+  text(w, 26, s->group);
+  text(w, 39, s->model);
+  text(w, 42, s->group);
+  end(w, rx);
+  number(w, 29, 1);
+  text(w, 32, s->group);
+  text(w, 42, s->group);
+  number(w, 45, 1);
+  number(w, 46, 1);
+  end(w, d);
+}
+
+static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
+  size_t m = begin(w, 9);
+  if (!req) {
+    size_t commands = begin(w, 2);
+    for (unsigned i = 1; i <= 6; ++i) {
+      size_t cmd = begin(w, 1);
+      number(w, 1, i);
+      number(w, 2, 1);
+      end(w, cmd);
+    }
+    end(w, commands);
+  }
+  size_t queue = begin(w, 3);
+  number(w, 1, 0);
+  size_t item = begin(w, 2);
+  text(w, 1, s->item);
+  size_t meta = begin(w, 2);
+  text(w, 1, s->title);
+  number(w, 4, 1);
+  text(w, 6, s->album);
+  text(w, 7, s->artist);
+  text(w, 8, s->artist);
+  real64(w, 14, s->duration);
+  number(w, 19, s->has_art);
+  real64(w, 35, s->position);
+  real32(w, 39, s->paused ? 0 : 1);
+  number(w, 64, 1);
+  number(w, 65, 1);
+  if (s->has_art)
+    text(w, 80, s->item);
+  end(w, meta);
+  if (req && s->art_len)
+    bytes(w, 3, s->art, s->art_len);
+  text(w, 11, s->item);
+  end(w, item);
+  if (req)
+    text(w, 4, req->id);
+  path(w, 5);
+  text(w, 7, "Fable");
+  end(w, queue);
+  text(w, 5, "Music");
+  number(w, 6, s->paused ? 2 : 1);
+  path(w, 9);
+  if (req)
+    bytes(w, 10, req->request, req->request_len);
+  end(w, m);
+}
+
+size_t mrp_encode(uint8_t *buf, size_t cap, unsigned type, const char *uuid,
+                  const mrp_request_t *req, const mrp_state_t *s, bool ok) {
+  writer_t out = {.p = buf, .cap = cap}, *w = &out;
+  size_t frame = begin(w, 0);
+  number(w, 1, type);
+  if (req)
+    text(w, 2, req->id);
+  if (!ok)
+    number(w, 4, 6);
+  size_t m;
+  switch (type) {
+  case MRP_DEVICE:
+    device(w, s);
+    break;
+  case MRP_STATE:
+    state(w, s, req);
+    break;
+  case MRP_CLIENT:
+    m = begin(w, 50);
+    client(w, 1);
+    end(w, m);
+    break;
+  case MRP_PLAYER:
+    m = begin(w, 51);
+    path(w, 1);
+    end(w, m);
+    break;
+  case MRP_RESULT:
+    m = begin(w, 7);
+    number(w, 1, ok ? 0 : 10);
+    number(w, 2, ok ? 0 : 2);
+    end(w, m);
+    break;
+  case MRP_AVAILABLE:
+  case MRP_CAPABILITIES: {
+    m = begin(w, type == MRP_AVAILABLE ? 22 : 68);
+    size_t c = type == MRP_AVAILABLE ? 0 : begin(w, 1);
+    number(w, 1, 1);
+    number(w, 2, 2);
+    if (c) {
+      end(w, c);
+      text(w, 3, s->group);
+      text(w, 4, s->output);
+    }
+    end(w, m);
+    break;
+  }
+  case MRP_VOLUME:
+    m = begin(w, 56);
+    real32(w, 1, s->volume);
+    text(w, 2, s->group);
+    text(w, 3, s->output);
+    end(w, m);
+    break;
+  case 0:
+    break;
+  default:
+    return 0;
+  }
+  text(w, 85, uuid);
+  end(w, frame);
+  return w->failed ? 0 : w->n;
+}

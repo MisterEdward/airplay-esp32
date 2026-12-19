@@ -169,3 +169,8 @@ python3 tests/host/test_rtsp_claim.py "$out/rtsp_claim"
 "$out/rtsp_relay" >"$out/relay.log" || { cat "$out/relay.log"; exit 1; }
 grep '^PASS' "$out/relay.log"
 python3 tests/host/test_relay_plist.py "$out/relay_plist"
+
+$CC $FLAGS -I main/rtsp tests/host/test_mrp_codec.c main/rtsp/mrp_codec.c \
+  -o "$out/test_mrp_codec"
+"$out/test_mrp_codec" >"$out/frames.bin"
+echo "PASS: local MRP frames, truncation, commands and large artwork"

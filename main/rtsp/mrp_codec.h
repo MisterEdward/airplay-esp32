@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+// Only the subset needed to drive the existing AirPlay remote and report
+// the web player's state. Field numbers follow pyatv's MRP protobuf schemas.
+enum {
+  MRP_COMMAND = 1,
+  MRP_RESULT = 2,
+  MRP_STATE = 4,
+  MRP_DEVICE = 15,
+  MRP_SUBSCRIBE = 16,
+  MRP_AVAILABLE = 17,
+  MRP_QUEUE = 32,
+  MRP_CONNECTION = 38,
+  MRP_CLIENT = 46,
+  MRP_PLAYER = 47,
+  MRP_SET_VOLUME = 51,
+  MRP_VOLUME = 52,
+  MRP_CAPABILITIES = 64
+};
+
+typedef struct {
+  uint32_t type, command;
+  char id[65], output[65];
+  float volume;
+  const uint8_t *request;
+  size_t request_len;
+} mrp_request_t;
+
+typedef struct {
+  const char *name, *model, *group, *output, *title, *artist, *album;
+  const char *item;
+  float volume;
+  uint32_t duration, position;
+  bool paused, has_art;
+  const uint8_t *art;
+  size_t art_len;
+} mrp_state_t;
+
+bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req);
+
+// Write a single framed response or notification. A queue response carries
+// its original request, so the caller owns the input until this returns.
+size_t mrp_encode(uint8_t *buf, size_t cap, unsigned type, const char *uuid,
+                  const mrp_request_t *req, const mrp_state_t *state, bool ok);
