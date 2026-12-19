@@ -31,19 +31,24 @@ typedef struct {
   float volume;
   bool now_playing, volume_updates, output_updates;
   char queue_id[65];
+  bool include_metadata;
   const uint8_t *request;
   size_t request_len;
 } mrp_request_t;
 
 typedef struct {
   const char *name, *model, *group, *output, *title, *artist, *album;
-  const char *item, *endpoint, *sender_group;
+  const char *item, *art_id, *endpoint, *sender_group;
   float volume;
   uint32_t duration, position;
   bool paused, has_art;
   const uint8_t *art;
   size_t art_len;
 } mrp_state_t;
+
+// Read the dimensions of the original encoded cover without decoding pixels.
+bool mrp_art_size(const uint8_t *art, size_t n, unsigned *width,
+                  unsigned *height);
 
 bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req);
 

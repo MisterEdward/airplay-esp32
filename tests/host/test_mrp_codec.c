@@ -26,6 +26,7 @@ int main(void) {
                    .artist = "Artist",
                    .album = "Album",
                    .item = "track",
+                   .art_id = "cover",
                    .has_art = true,
                    .volume = .25,
                    .duration = 111,
@@ -43,6 +44,22 @@ int main(void) {
     check(buf, n, types[i]);
     assert(fwrite(buf, 1, n, stdout) == n);
   }
+  const uint8_t jpeg[] = {0xff, 0xd8, 0xff, 0xe1, 0, 4,  0, 0, 0xff, 0xff,
+                          0xc2, 0,    8,    8,    1, 64, 2, 0, 3};
+  const uint8_t png[] = "\211PNG\r\n\032\n\0\0\0\rIHDR\0\0\1\0\0\0\1\200";
+  unsigned width, height;
+  for (size_t i = 0; i < sizeof(jpeg); ++i)
+    assert(!mrp_art_size(jpeg, i, &width, &height));
+  for (size_t i = 0; i < sizeof(png) - 1; ++i)
+    assert(!mrp_art_size(png, i, &width, &height));
+  assert(mrp_art_size(png, sizeof(png), &width, &height));
+  assert(width == 256 && height == 384);
+  assert(mrp_art_size(jpeg, sizeof(jpeg), &width, &height));
+  assert(width == 512 && height == 320);
+  memcpy(art, jpeg, sizeof(jpeg));
+  art[5] = 0;
+  assert(!mrp_art_size(art, sizeof(art), &width, &height));
+  art[5] = 4;
   s.art = art;
   s.art_len = sizeof(art);
   size_t n = mrp_encode(buf, sizeof(buf), 4, uuid, &r, &s, true);
@@ -68,10 +85,11 @@ int main(void) {
     assert(r.volume_updates == !!(flags & 4));
     assert(r.output_updates == !!(flags & 16));
   }
-  const uint8_t request[] = {10, 8, 32, 170, 2, 5, 90, 3, 'q', 'i', 'd'};
+  const uint8_t request[] = {12, 8, 32, 170, 2, 7, 24, 1, 90, 3, 'q', 'i', 'd'};
   p = request;
   left = sizeof(request);
-  assert(mrp_next(&p, &left, &r) && !left && !strcmp(r.queue_id, "qid"));
+  assert(mrp_next(&p, &left, &r) && !left && r.include_metadata &&
+         !strcmp(r.queue_id, "qid"));
   uint8_t vol[] = {10, 8, 51, 186, 3, 5, 13, 0, 0, 0, 63};
   p = vol;
   left = sizeof(vol);

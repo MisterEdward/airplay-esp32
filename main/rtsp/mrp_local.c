@@ -38,7 +38,7 @@ typedef struct {
 struct mrp_local {
   uint32_t owner, revision, art_seq, test_peer;
   char name[64], group[64], output[37], item[40], endpoint[37];
-  char sender_group[64];
+  char sender_group[64], art_id[37];
   rtsp_metadata_t meta;
   mrp_state_t state;
   local_stream_t streams[LOCAL_STREAMS];
@@ -97,12 +97,16 @@ static bool snapshot(struct mrp_local *l) {
   device_status_metadata(&meta, &seq);
   mrp_state_t *s = &l->state;
   float volume = (session.volume_db + 30.f) / 30.f;
-  bool item =
-      !l->revision || seq != l->art_seq || strcmp(meta.title, l->meta.title) ||
-      strcmp(meta.artist, l->meta.artist) || strcmp(meta.album, l->meta.album);
+  bool item = !l->revision || strcmp(meta.title, l->meta.title) ||
+              strcmp(meta.artist, l->meta.artist) ||
+              strcmp(meta.album, l->meta.album);
   if (item)
     uuid(l->item);
-  if (item || session.stream_paused != s->paused ||
+  if (meta.has_artwork && (!s->has_art || seq != l->art_seq))
+    uuid(l->art_id);
+  // Music resends the cover on resume. A pending queue request must
+  // still resolve to the same song even if the image arrived separately.
+  if (item || seq != l->art_seq || session.stream_paused != s->paused ||
       meta.has_artwork != s->has_art || meta.duration_secs != s->duration ||
       meta.position_secs != s->position)
     ++l->revision;
@@ -115,6 +119,7 @@ static bool snapshot(struct mrp_local *l) {
                      .output = l->output,
                      .endpoint = l->endpoint,
                      .item = l->item,
+                     .art_id = l->art_id,
                      .title = l->meta.title,
                      .artist = l->meta.artist,
                      .album = l->meta.album,
@@ -133,6 +138,9 @@ static bool send_frame(rtsp_conn_t *conn, local_stream_t *slot, unsigned type,
   uint8_t *art = NULL;
   if (type == MRP_STATE && req && req->type == MRP_QUEUE && state.has_art) {
     device_status_copy_artwork(&art, &state.art_len, &format);
+    ESP_LOGD(TAG, "sid=%u queue id=%d requestId=%d metadata=%d artwork=%u",
+             (unsigned)conn->sid, !!req->id[0], !!req->queue_id[0],
+             req->include_metadata, (unsigned)state.art_len);
     state.art = art;
   }
   size_t cap = 2048 + state.art_len + (req ? req->request_len : 0);

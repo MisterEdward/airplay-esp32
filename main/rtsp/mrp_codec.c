@@ -121,6 +121,8 @@ bool mrp_next(const uint8_t **data, size_t *len, mrp_request_t *req) {
         req->volume_updates = f.value != 0;
       if (f.number == 5)
         req->output_updates = f.value != 0;
+    } else if (req->type == MRP_QUEUE && f.number == 3 && !f.wire) {
+      req->include_metadata = f.value != 0;
     } else if (req->type == MRP_QUEUE && f.number == 11) {
       if (!copy_id(req->queue_id, &f))
         return false;
@@ -304,6 +306,47 @@ static void output(writer_t *w, const mrp_state_t *s) {
   end(w, msg);
 }
 
+static unsigned be16(const uint8_t *p) {
+  return ((unsigned)p[0] << 8) | p[1];
+}
+
+bool mrp_art_size(const uint8_t *art, size_t n, unsigned *width,
+                  unsigned *height) {
+  if (!art || !width || !height || n < 2)
+    return false;
+  // PNG starts with a fixed IHDR. Fable only handles small album covers.
+  if (n >= 24 && !memcmp(art, "\211PNG\r\n\032\n\0\0\0\rIHDR", 16)) {
+    if (be16(art + 16) || be16(art + 20))
+      return false;
+    *width = be16(art + 18);
+    *height = be16(art + 22);
+    return *width && *height;
+  }
+  if (be16(art) != 0xffd8)
+    return false;
+  // Skip APP/EXIF and tables, stopping before compressed JPEG scan data.
+  size_t i = 2;
+  while (i < n && art[i] == 0xff) {
+    while (i < n && art[i] == 0xff)
+      ++i;
+    if (n - i < 3)
+      return false;
+    unsigned marker = art[i++];
+    size_t len = be16(art + i);
+    if (len < 2 || len > n - i || marker == 0xda || marker == 0xd9)
+      return false;
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      if (len < 8)
+        return false;
+      *height = be16(art + i + 3);
+      *width = be16(art + i + 5);
+      return *width && *height;
+    }
+    i += len;
+  }
+  return false;
+}
+
 static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
   size_t m = begin(w, 9);
   if (!req) {
@@ -321,24 +364,33 @@ static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
   size_t item = begin(w, 2);
   text(w, 1, s->item);
   size_t meta = begin(w, 2);
-  text(w, 1, s->title);
-  number(w, 4, 1);
-  text(w, 6, s->album);
-  text(w, 7, s->artist);
-  text(w, 8, s->artist);
-  real64(w, 14, s->duration);
-  number(w, 19, s->has_art);
-  real64(w, 35, s->position);
-  real32(w, 39, s->paused ? 0 : 1);
-  real32(w, 59, 1);
-  number(w, 64, 1);
-  number(w, 65, 1);
-  if (s->has_art)
-    text(w, 80, s->item);
+  // An artwork-only completion has an empty metadata submessage. Another
+  // artworkAvailable notification here can start a new fetch on the client.
+  if (!req || req->include_metadata) {
+    text(w, 1, s->title);
+    number(w, 4, 1);
+    text(w, 6, s->album);
+    text(w, 7, s->artist);
+    text(w, 8, s->artist);
+    real64(w, 14, s->duration);
+    number(w, 19, s->has_art);
+    real64(w, 35, s->position);
+    real32(w, 39, s->paused ? 0 : 1);
+    real32(w, 59, 1);
+    number(w, 64, 1);
+    number(w, 65, 1);
+    if (s->has_art)
+      text(w, 80, s->art_id);
+  }
   end(w, meta);
   if (req && s->art_len)
     bytes(w, 3, s->art, s->art_len);
   text(w, 11, s->item);
+  unsigned width, height;
+  if (req && mrp_art_size(s->art, s->art_len, &width, &height)) {
+    number(w, 13, width);
+    number(w, 14, height);
+  }
   end(w, item);
   if (req) {
     text(w, 4, req->queue_id[0] ? req->queue_id : req->id);
