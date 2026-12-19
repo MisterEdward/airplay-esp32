@@ -20,6 +20,7 @@
 #include "dac.h"
 #include "dacp_client.h"
 #include "rtsp_events.h"
+#include "rtsp_remote.h"
 #include "rtsp_server.h"
 #include "settings.h"
 
@@ -119,6 +120,9 @@ void playback_control_play_pause(void) {
       rtsp_server_request_resume();
       dacp_send_playpause();
       ESP_LOGI(TAG, "AirPlay play/pause sent via DACP");
+    } else if (rtsp_remote_send_command(RTSP_REMOTE_CMD_PLAY_PAUSE)) {
+      // AirPlay 2: the source pauses or resumes and reports it back
+      ESP_LOGI(TAG, "AirPlay play/pause sent via event channel");
     } else {
       // Fallback: mute/unmute the DAC locally when no DACP session
       if (!s_muted) {
@@ -182,8 +186,12 @@ void playback_control_volume_down(void) {
 void playback_control_next(void) {
   switch (s_source) {
   case PLAYBACK_SOURCE_AIRPLAY:
-    dacp_send_next();
-    ESP_LOGI(TAG, "AirPlay next track via DACP");
+    if (dacp_is_active()) {
+      dacp_send_next();
+      ESP_LOGI(TAG, "AirPlay next track via DACP");
+    } else if (rtsp_remote_send_command(RTSP_REMOTE_CMD_NEXT)) {
+      ESP_LOGI(TAG, "AirPlay next track via event channel");
+    }
     break;
 #ifdef CONFIG_BT_A2DP_ENABLE
   case PLAYBACK_SOURCE_BLUETOOTH:
@@ -198,8 +206,12 @@ void playback_control_next(void) {
 void playback_control_prev(void) {
   switch (s_source) {
   case PLAYBACK_SOURCE_AIRPLAY:
-    dacp_send_prev();
-    ESP_LOGI(TAG, "AirPlay prev track via DACP");
+    if (dacp_is_active()) {
+      dacp_send_prev();
+      ESP_LOGI(TAG, "AirPlay prev track via DACP");
+    } else if (rtsp_remote_send_command(RTSP_REMOTE_CMD_PREVIOUS)) {
+      ESP_LOGI(TAG, "AirPlay prev track via event channel");
+    }
     break;
 #ifdef CONFIG_BT_A2DP_ENABLE
   case PLAYBACK_SOURCE_BLUETOOTH:

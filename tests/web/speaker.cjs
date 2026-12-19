@@ -34,7 +34,7 @@ let peq = {output_bits:32,loudness:false,fine_volume:false,enabled:true,active:f
   const browser=await chromium.launch({headless:true});
   try {
     const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
-    const errors=[],posts=[],gets=[];
+    const errors=[],posts=[],gets=[],remoteCmds=[];
     let failStatus=false,failOta=false,unexpected=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('dialog',d=>d.accept());
@@ -45,7 +45,7 @@ let peq = {output_bits:32,loudness:false,fine_volume:false,enabled:true,active:f
       if(req.method()==='POST'){
         const allowed=['/api/wifi/config','/api/device/name','/api/ota/update','/api/led/brightness','/api/audio/channel',
           '/api/audio/dual','/api/pc/config','/api/pc/wake','/api/system/restart','/api/peq','/api/peq/import',
-          '/api/logs/level','/api/speedtest/upload','/api/eq','/api/audio/sub','/api/audio/biamp'];
+          '/api/logs/level','/api/speedtest/upload','/api/eq','/api/audio/sub','/api/audio/biamp','/api/remote'];
         if(!allowed.includes(p)){unexpected.push(p);return route.abort();}
         posts.push({path:p,body:req.postData()});
         if(p==='/api/ota/update')return route.fulfill({status:failOta?500:200,body:'OTA'});
@@ -58,6 +58,7 @@ let peq = {output_bits:32,loudness:false,fine_volume:false,enabled:true,active:f
         }
         if(p==='/api/peq/import')return route.fulfill({json:{success:true,bands:2,skipped:1}});
         if(p==='/api/pc/wake')return route.fulfill({json:{success:false,detail:'No wake path'}});
+        if(p==='/api/remote'){remoteCmds.push(url.searchParams.get('cmd'));return route.fulfill({json:{success:true}});}
         return route.fulfill({json:{success:true}});
       }
       if(req.method()!=='GET'){unexpected.push(req.method()+' '+p);return route.abort();}
@@ -117,6 +118,20 @@ let peq = {output_bits:32,loudness:false,fine_volume:false,enabled:true,active:f
     await page.waitForTimeout(4200);
     assert.equal(await page.locator('#track').innerText(),'Drift');
     assert.equal(await page.locator('#volume').innerText(),'Volume 10%');
+    assert.equal(await page.locator('#remote').isHidden(),true);
+    status.airplay.remote=true;
+    await page.locator('#remote:not([hidden])').waitFor({timeout:6000});
+    assert.equal(await page.locator('#remote-pp').getAttribute('aria-label'),'Pause');
+    await page.locator('#remote [data-cmd=next]').click();
+    await page.locator('#remote-pp:not([disabled])').waitFor();
+    await page.locator('#remote-pp').click();
+    await page.waitForTimeout(300);
+    assert.deepEqual(remoteCmds,['next','playpause']);
+    assert.equal(await page.locator('#remote-pp').getAttribute('aria-label'),'Play');
+    status.airplay.paused=true;
+    await page.waitForTimeout(4200);
+    assert.equal(await page.locator('#remote-pp').getAttribute('aria-label'),'Play');
+    status.airplay.paused=false;
     await page.locator('#artwork:not([hidden])').waitFor();
     assert.equal(await page.locator('#artwork').getAttribute('src'),'/api/now-playing/artwork?v=1');
     assert.equal(await page.locator('#artwork-fallback').isHidden(),true);

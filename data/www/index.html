@@ -125,6 +125,14 @@ body.listening .mast { position:absolute; inset:0 0 auto; color:#273f49 }
 .player-state { display:grid; text-align:right; justify-items:end; gap:4px; min-width:80px }
 .player-state strong { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:650 }
 .player-state small { font-size:13px; color:#405b63 }
+.remote { display:flex; gap:6px; margin:2px 0 1px }
+.remote button { width:34px; height:34px; min-height:0; padding:0; border-radius:50%; border:1px solid #ffffff70; background:#ffffff4d; color:#203944;
+ backdrop-filter:blur(6px); transition:background .2s, transform .12s }
+.remote button:hover:not(:disabled) { background:#ffffffa8; border-color:#ffffffc0 }
+.remote button:active:not(:disabled) { transform:scale(.92) }
+.remote button.main { width:40px; height:40px; background:#ffffff80 }
+.remote svg { width:16px; height:16px; fill:currentColor; display:block }
+.remote button.main svg { width:18px; height:18px }
 .progress { height:3px; border-radius:5px; background:#345a652b; overflow:hidden; margin-top:15px }
 .progress i { display:block; height:100%; background:#345c64; border-radius:5px; width:0 }
 .time-row { display:flex; justify-content:space-between; font-size:11px; color:#405b63; font-variant-numeric:tabular-nums; margin-top:4px }
@@ -143,6 +151,7 @@ body:not(.listening) .mast { border-bottom:1px solid var(--line); background:#fa
  .disc { width:49px; height:49px; border-radius:9px } /* 24px - (1px + 14px) */
  .player-main { gap:10px }
  .player-state { min-width:0 } .player-state strong { font-size:13px } .player-state small { font-size:11px }
+ .remote button { width:30px; height:30px } .remote button.main { width:34px; height:34px }
  #track { font-size:23px } #artist { font-size:12px }
  .scene-foot { margin-top:10px; font-size:10px }
 }
@@ -211,7 +220,12 @@ body:not(.listening) .mast { border-bottom:1px solid var(--line); background:#fa
 <circle cx="35" cy="35" r="26"/><circle cx="35" cy="35" r="22"/><circle cx="35" cy="35" r="18"/><circle cx="35" cy="35" r="14"/><circle cx="35" cy="35" r="10"/>
 </g><circle cx="35" cy="35" r="4" fill="#e1c4a4"/></svg></div>
 <div class="player-copy"><div class="eyebrow">Now playing</div><h2 id="track">Connecting…</h2><p id="artist">Reading speaker status</p></div>
-<div class="player-state"><strong><i class="dot" id="play-dot"></i><span id="play-state">Connecting</span></strong><small id="volume">—</small></div>
+<div class="player-state"><strong><i class="dot" id="play-dot"></i><span id="play-state">Connecting</span></strong>
+<div class="remote" id="remote" hidden>
+<button type="button" data-cmd="prev" aria-label="Previous track"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6L18 6v12z"/></svg></button>
+<button type="button" class="main" data-cmd="playpause" id="remote-pp" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="remote-pp-icon" d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg></button>
+<button type="button" data-cmd="next" aria-label="Next track"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
+</div><small id="volume">—</small></div>
 </div>
 <div id="timeline" hidden><div class="progress"><i id="progress"></i></div><div class="time-row"><span id="elapsed"></span><span id="duration"></span></div></div>
 </section>
@@ -375,6 +389,28 @@ function fluidStart(){const c=el('fluid');if(!c||fluid.raf)return;
 {const p=document.querySelector('.player');let pv=null;
  p?.addEventListener('pointermove',e=>{const r=p.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;fluid.m={x,y,vx:pv?(x-pv.x)*40:0,vy:pv?(y-pv.y)*40:0};pv={x,y}});
  p?.addEventListener('pointerleave',()=>{fluid.m=null;pv=null})}
+// AirPlay 2 remote: MediaRemote commands back to the sender (/api/remote).
+// The pause/play icon flips at once and the next status poll confirms it.
+const remoteIcon = { pause:'M7 5h4v14H7zm6 0h4v14h-4z', play:'M8 5v14l11-7z' };
+let remoteBusy = false;
+function setRemoteIcon(paused) {
+  el('remote-pp-icon').setAttribute('d', paused ? remoteIcon.play : remoteIcon.pause);
+  el('remote-pp').setAttribute('aria-label', paused ? 'Play' : 'Pause');
+}
+el('remote').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b || remoteBusy) return;
+  const cmd = b.dataset.cmd, buttons = el('remote').querySelectorAll('button');
+  remoteBusy = true; buttons.forEach(x => x.disabled = true);
+  if (cmd === 'playpause') setRemoteIcon(el('remote-pp').getAttribute('aria-label') === 'Pause');
+  try {
+    const r = await (await request('/api/remote?cmd=' + cmd, {method:'POST'})).json();
+    if (!r.success) throw Error(r.error || 'Not sent');
+  } catch (err) { console.warn('remote', cmd, err.message); }
+  finally {
+    remoteBusy = false; buttons.forEach(x => x.disabled = false);
+    setTimeout(refreshStatus, 700);
+  }
+});
 function showPlayback(d) {
   const out = d.output || {}, ap = d.airplay || {}, pc = d.pc || {}, np = d.now_playing || {};
   const source = out.source;
@@ -410,6 +446,8 @@ function showPlayback(d) {
   put('volume',volume === '—' ? 'Volume —' : 'Volume ' + volume);
   put('source-name',sourceLabel);
   el('play-dot').classList.toggle('on', state === 'Playing');
+  el('remote').hidden = !(source === 'airplay' && ap.connected && ap.remote);
+  if (!remoteBusy && ap.connected) setRemoteIcon(!!ap.paused);
   el('timeline').hidden = !showTime;
   el('network-dot').classList.add('on');
   if (pc.available) {

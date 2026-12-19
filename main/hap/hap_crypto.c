@@ -54,6 +54,18 @@ int hap_hkdf_sha512(const uint8_t *salt, size_t salt_len, const uint8_t *ikm,
   return 0;
 }
 
+// See hap.h
+void hap_derive_event_keys(hap_session_t *session, const uint8_t *secret,
+                           size_t secret_len) {
+  hap_hkdf_sha512((uint8_t *)"Events-Salt", 11, secret, secret_len,
+                  (uint8_t *)"Events-Write-Encryption-Key", 27,
+                  session->event_write_key, sizeof(session->event_write_key));
+  hap_hkdf_sha512((uint8_t *)"Events-Salt", 11, secret, secret_len,
+                  (uint8_t *)"Events-Read-Encryption-Key", 26,
+                  session->event_read_key, sizeof(session->event_read_key));
+  session->event_keys_valid = true;
+}
+
 esp_err_t hap_derive_audio_key(hap_session_t *session, uint8_t *audio_key,
                                size_t key_len) {
   if (!session || !audio_key || key_len < 16) {

@@ -56,6 +56,11 @@ $CC $FLAGS -I tests/host/fakes_ptp -I main/audio -I main/plist -I main/network \
   main/plist/bplist_dump.c main/plist/bplist_stream_reply.c \
   main/network/airplay_profile.c main/plist/base64.c \
   -o "$out/test_apap_probe"
+$CC $FLAGS -I tests/host/fakes_ptp -I main/audio -I main/plist -I main/network \
+  -I tests/host tests/host/test_remote_plist.c main/plist/bplist_builder.c \
+  -o "$out/test_remote_plist"
+mkdir -p "$out/remote" && "$out/test_remote_plist" "$out/remote" && \
+  python3 tests/host/test_remote_plist.py "$out/remote"
 $CC $FLAGS -I main/rtsp -I main/plist tests/host/test_mdc_codec.c \
   main/rtsp/mdc_codec.c main/plist/bplist_dump.c -o "$out/test_mdc_codec"
 "$out/test_mdc_codec"

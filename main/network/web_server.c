@@ -36,6 +36,7 @@
 #endif
 #include "rtsp_server.h"
 #include "rtsp_events.h"
+#include "rtsp_remote.h"
 #include "audio_output.h"
 #include "audio_receiver.h"
 #include "audio_trace.h"
@@ -1265,6 +1266,50 @@ static esp_err_t artwork_handler(httpd_req_t *req) {
   return err;
 }
 
+// POST /api/remote?cmd=playpause|play|pause|next|prev
+// Sends a MediaRemote command to the AirPlay 2 sender over the event channel.
+// Blocks for the sender's answer (at most ~1 s).
+static esp_err_t remote_handler(httpd_req_t *req) {
+  static const struct {
+    const char *name;
+    unsigned cmd;
+  } cmds[] = {{"play", RTSP_REMOTE_CMD_PLAY},
+              {"pause", RTSP_REMOTE_CMD_PAUSE},
+              {"playpause", RTSP_REMOTE_CMD_PLAY_PAUSE},
+              {"next", RTSP_REMOTE_CMD_NEXT},
+              {"prev", RTSP_REMOTE_CMD_PREVIOUS}};
+  char query[48] = {0}, name[16] = {0};
+  int cmd = -1;
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+      httpd_query_key_value(query, "cmd", name, sizeof(name)) == ESP_OK) {
+    for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
+      if (strcmp(name, cmds[i].name) == 0) {
+        cmd = (int)cmds[i].cmd;
+      }
+    }
+  }
+  if (cmd < 0) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                        "cmd must be playpause, play, pause, next or prev");
+    return ESP_FAIL;
+  }
+  bool ready = rtsp_remote_ready();
+  bool sent = ready && rtsp_remote_send_command((unsigned)cmd);
+  cJSON *json = cJSON_CreateObject();
+  cJSON_AddBoolToObject(json, "success", sent);
+  if (!sent) {
+    cJSON_AddStringToObject(json, "error",
+                            ready ? "The sender did not accept the command"
+                                  : "No AirPlay 2 event channel");
+  }
+  char *json_str = cJSON_PrintUnformatted(json);
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_send(req, json_str, HTTPD_RESP_USE_STRLEN);
+  free(json_str);
+  cJSON_Delete(json);
+  return ESP_OK;
+}
+
 static esp_err_t pc_wake_handler(httpd_req_t *req) {
   pc_wake_result_t r;
   esp_err_t err = pc_wake_trigger(&r);
@@ -2141,6 +2186,7 @@ esp_err_t web_server_start(uint16_t port) {
   config.max_uri_handlers += 3; // seek mode, reader stall and dropout history
   config.max_uri_handlers += 1; // debug capture / DAC mute
   config.max_uri_handlers += 1; // debug srp
+  config.max_uri_handlers += 2; // now-playing artwork, AirPlay 2 remote
 #ifdef CONFIG_AUDIO_PEQ
   config.max_uri_handlers += 4; // speaker EQ page, get, set, REW import
 #endif
@@ -2301,6 +2347,10 @@ esp_err_t web_server_start(uint16_t port) {
   httpd_uri_t dropouts_uri = {
       .uri = "/api/dropouts", .method = HTTP_GET, .handler = dropouts_handler};
   httpd_register_uri_handler(s_server, &dropouts_uri);
+
+  httpd_uri_t remote_uri = {
+      .uri = "/api/remote", .method = HTTP_POST, .handler = remote_handler};
+  httpd_register_uri_handler(s_server, &remote_uri);
 
   httpd_uri_t pc_wake_uri = {
       .uri = "/api/pc/wake", .method = HTTP_POST, .handler = pc_wake_handler};

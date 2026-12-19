@@ -18,6 +18,7 @@
 #include "log_stream.h"
 #include "ptp_clock.h"
 #include "rtsp_events.h"
+#include "rtsp_remote.h"
 #include "rtsp_server.h"
 #include "settings.h"
 
@@ -230,6 +231,10 @@ cJSON *device_status_build_json(void) {
     cJSON_AddBoolToObject(airplay, "stream_active", sess.stream_active);
     cJSON_AddBoolToObject(airplay, "paused", sess.stream_paused);
     cJSON_AddNumberToObject(airplay, "protocol", sess.protocol_version);
+    // The sender opened the event channel and the keys are there: play/pause
+    // and track skip can be sent back to it (rtsp_remote.c)
+    cJSON_AddBoolToObject(airplay, "remote", rtsp_remote_ready());
+    cJSON_AddNumberToObject(airplay, "remote_last", rtsp_remote_last_result());
     cJSON_AddNumberToObject(
         airplay, "connected_s",
         (double)((esp_timer_get_time() - sess.connected_us) / 1000000LL));

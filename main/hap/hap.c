@@ -116,6 +116,8 @@ void hap_session_free(hap_session_t *session) {
     session->srp = NULL;
   }
 
+  sodium_memzero(session->event_write_key, sizeof(session->event_write_key));
+  sodium_memzero(session->event_read_key, sizeof(session->event_read_key));
   sodium_memzero(session->device_secret_key,
                  sizeof(session->device_secret_key));
   sodium_memzero(session->session_secret_key,
