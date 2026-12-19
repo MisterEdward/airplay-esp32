@@ -474,6 +474,38 @@ void peq_process(peq_runtime_t *rt, const peq_design_t *next,
   }
 
   float *in = rt->in, *wet = rt->wet, *dry = rt->dry;
+#ifdef CONFIG_FABLE_HIFI
+  // In steady state each side needs just one scratch plane. Read both
+  // channels before writing either one, including on unaligned tails.
+  if (!fade) {
+    for (size_t base = 0; base < frames; base += PEQ_CHUNK) {
+      int n = (int)(frames - base < PEQ_CHUNK ? frames - base : PEQ_CHUNK);
+      float *block = pcm + 2 * base;
+      int vector_end = 0;
+#ifdef FABLE_PIE
+      if (fable_pie_ready && !((uintptr_t)block & 15)) {
+        for (; vector_end + 4 <= n; vector_end += 4)
+          split_four(block + 2 * vector_end, in + vector_end, wet + vector_end);
+      }
+#endif
+      for (int k = vector_end; k < n; k++) {
+        in[k] = block[2 * k];
+        wet[k] = block[2 * k + 1];
+      }
+      run_cascade(&rt->cur, 0, rt->st[0], in, n);
+      run_cascade(&rt->cur, 1, rt->st[1], wet, n);
+#ifdef FABLE_PIE
+      for (int k = 0; k < vector_end; k += 4)
+        join_four(in + k, wet + k, block + 2 * k);
+#endif
+      for (int k = vector_end; k < n; k++) {
+        block[2 * k] = in[k];
+        block[2 * k + 1] = wet[k];
+      }
+    }
+    return;
+  }
+#endif
   for (int ch = 0; ch < PEQ_CHANNELS; ch++) {
     peq_state_t old_st[PEQ_MAX_BANDS];
     if (fade) {
@@ -482,17 +514,7 @@ void peq_process(peq_runtime_t *rt, const peq_design_t *next,
     for (size_t base = 0; base < frames; base += PEQ_CHUNK) {
       int n = (int)(frames - base < PEQ_CHUNK ? frames - base : PEQ_CHUNK);
       bool signal = false;
-      int offset = 0;
-#ifdef FABLE_PIE
-      if (fable_pie_ready && !((uintptr_t)pcm & 15)) {
-        for (; offset + 4 <= n; offset += 4) {
-          float *left = (ch ? wet : in) + offset;
-          float *right = (ch ? in : wet) + offset;
-          split_four(pcm + 2 * (base + offset), left, right);
-        }
-      }
-#endif
-      for (int k = offset; k < n; k++) {
+      for (int k = 0; k < n; k++) {
         render_sample_t s = pcm[(base + (size_t)k) * 2 + (size_t)ch];
         in[k] = (float)s;
         signal |= s != 0;

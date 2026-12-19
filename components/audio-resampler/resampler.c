@@ -185,7 +185,12 @@ Resample *resampleInit(int numChannels, int numTaps, int numFilters,
 
   cxt->lowpassRatio = lowpassRatio;
   cxt->numChannels = numChannels;
+#ifdef CONFIG_FABLE_HIFI
+  // Keep seven windows of new samples plus one window of history.
+  cxt->numSamples = numTaps * 8;
+#else
   cxt->numSamples = numTaps * 16;
+#endif
   cxt->numFilters = numFilters;
   cxt->numTaps = numTaps;
   cxt->flags = flags;
@@ -801,8 +806,26 @@ ResampleResult resampleProcessInterleaved(Resample *cxt,
       postfillAllChannels(cxt);
     }
 
+    // The Fable filter bank has one row for every 147/160 input step.
+    // Share phase and coefficient loads across channels. Keep the general
+    // path for arbitrary ratios, fractional seeks and precise accumulators.
+    bool exact = false;
+    int tick = 0;
+#if defined(CONFIG_FABLE_HIFI) && !defined(ENABLE_EXTRAPOLATION)
+    if (cxt->numChannels == 2 && cxt->numTaps == 28 &&
+        cxt->numFilters == 160 && ratio == (double)160 / 147 &&
+        (cxt->flags & RESAMPLE_FIXED_RATIO) && (cxt->flags & INCLUDE_LOWPASS) &&
+        cxt->subsample == subsample_no_interpolate) {
+      double phase = cxt->outputOffset * 160.0;
+      if (phase >= (half_taps - 1) * 160 && phase <= cxt->numSamples * 160) {
+        tick = (int)(phase + 0.5);
+        exact = fabs(phase - tick) < 1.e-7;
+      }
+    }
+#endif
     while (numOutputFrames > 0) {
-      if (cxt->outputOffset + offset2 >= cxt->inputIndex - half_taps) {
+      int limit = cxt->inputIndex - half_taps;
+      if (exact ? tick >= limit * 160 : cxt->outputOffset + offset2 >= limit) {
         if (numInputFrames > 0) {
           if (cxt->inputIndex == cxt->numSamples) {
             for (i = 0; i < cxt->numChannels; ++i) {
@@ -811,7 +834,10 @@ ResampleResult resampleProcessInterleaved(Resample *cxt,
                       cxt->numTaps * sizeof(artsample_t));
             }
 
-            cxt->outputOffset -= cxt->numSamples - cxt->numTaps;
+            if (exact)
+              tick -= (cxt->numSamples - cxt->numTaps) * 160;
+            else
+              cxt->outputOffset -= cxt->numSamples - cxt->numTaps;
             cxt->inputIndex -= cxt->numSamples - cxt->numTaps;
           }
 
@@ -842,6 +868,21 @@ ResampleResult resampleProcessInterleaved(Resample *cxt,
         } else {
           break;
         }
+      } else if (exact) {
+        int start = tick / 160 - half_taps + 1;
+        const artsample_t *coeff = cxt->filters[tick % 160];
+        const artsample_t *left = cxt->buffers[0] + start;
+        const artsample_t *right = cxt->buffers[1] + start;
+        float l = 0.f, r = 0.f;
+        for (int k = 0; k < 28; k++) {
+          l += coeff[k] * left[k];
+          r += coeff[k] * right[k];
+        }
+        *output++ = l;
+        *output++ = r;
+        tick += 147;
+        res.output_generated++;
+        numOutputFrames--;
       } else {
 #ifdef ENABLE_EXTRAPOLATION
         // if we are extrapolating backwards and haven't yet, now is the time
@@ -860,6 +901,10 @@ ResampleResult resampleProcessInterleaved(Resample *cxt,
       }
     }
 
+    if (exact) {
+      cxt->outputOffset = tick / 160.0;
+      return res;
+    }
     cxt->outputOffset += offset2;
 
     if (cxt->flags & RESAMPLER_SNAP_OFFSET) {

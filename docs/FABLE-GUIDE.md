@@ -876,3 +876,17 @@ mapping twice at reconnect. All AirPlay senders use this range, even before
 identification. USB uses the same mapping for the UAC driver’s 0–100 value,
 including a capped default before the first host command. The OS may apply
 its own taper or attenuate the stream before sending it.
+
+### Stereo performance checks
+
+Run `/usr/bin/python3 scripts/fable/bench.py` during steady AirPlay playback.
+Repeat on the same sender, track, EQ, codec and network. Task percentages are
+per core. The report excludes idle samples from medians, but counts packet
+and dropout deltas over the entire interval. Avoid other task monitors.
+
+The steady EQ path splits and rejoins both channels once per chunk. The boot
+self-test checks both PIE shuffles before enabling either. Preset changes
+still use the crossfade path. Fixed stereo 44.1 to 48 kHz with 28 taps uses
+147 ticks per output frame and 160 ticks per input frame, sharing one FIR
+row between both float accumulators. The two delay lines now use 1792 bytes
+in total. The PSRAM coefficient bank and network buffer sizes are unchanged.

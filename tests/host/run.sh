@@ -24,7 +24,7 @@ $CC $FLAGS -DCONFIG_FABLE_HIFI -I main/audio -I components/audio-resampler \
   tests/host/test_listening.c main/audio/audio_peq.c main/audio/audio_envelope.c \
   -lm -o "$out/test_listening"
 "$out/test_listening"
-$CC $FLAGS -D_DEFAULT_SOURCE -Wno-sign-compare -I components/audio-resampler \
+$CC $FLAGS -DCONFIG_FABLE_HIFI -D_DEFAULT_SOURCE -Wno-sign-compare -I components/audio-resampler \
   tests/host/test_resample_hifi.c components/audio-resampler/resampler.c \
   -lm -o "$out/test_resample_hifi"
 "$out/test_resample_hifi"
