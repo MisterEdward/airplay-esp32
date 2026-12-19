@@ -218,12 +218,13 @@ static void end(writer_t *w, size_t pos) {
   w->n += n;
 }
 
-static void client(writer_t *w, unsigned key) {
+static void client(writer_t *w, unsigned key, bool details) {
   size_t c = begin(w, key);
   // A single logical player. Use the same client key in every path.
   number(w, 1, 1);
   text(w, 2, "com.apple.Music");
-  text(w, 7, "Music");
+  if (details)
+    text(w, 7, "Music");
   end(w, c);
 }
 static void path(writer_t *w, unsigned key) {
@@ -232,7 +233,7 @@ static void path(writer_t *w, unsigned key) {
   text(w, 2, "Local");
   number(w, 3, 1280262988); // LOCL
   end(w, o);
-  client(w, 2);
+  client(w, 2, false);
   size_t player = begin(w, 3);
   text(w, 1, "Music");
   text(w, 2, "Music");
@@ -250,7 +251,7 @@ static void device(writer_t *w, const mrp_state_t *s) {
   text(w, 3, "Mac");
   text(w, 5, "com.apple.mediaremoted");
   number(w, 7, 1);
-  number(w, 8, 64);
+  number(w, 8, MRP_OUTPUT);
   text(w, 12, "com.apple.Music");
   number(w, 21, 9);
   number(w, 22, 1);
@@ -266,7 +267,7 @@ static void device(writer_t *w, const mrp_state_t *s) {
   text(w, 42, s->group);
   end(w, rx);
   number(w, 29, 1);
-  text(w, 32, s->group);
+  text(w, 32, s->sender_group);
   number(w, 38, 1);
   text(w, 42, s->group);
   number(w, 45, 1);
@@ -274,6 +275,33 @@ static void device(writer_t *w, const mrp_state_t *s) {
   number(w, 47, 2);
   text(w, 50, s->name);
   end(w, d);
+}
+
+// A cluster-aware controller matches the output by psi, not by the
+// identifier of the sender. Keep its group consistent with DEVICE_INFO
+// and the volume messages. Only advertise the single physical output.
+static void output(writer_t *w, const mrp_state_t *s) {
+  size_t msg = begin(w, 69);
+  size_t d = begin(w, 3);
+  text(w, 1, s->name);
+  text(w, 2, s->output);
+  text(w, 3, s->group);
+  text(w, 4, s->model);
+  number(w, 7, 1); // remotely controllable
+  number(w, 8, 0); // the receiver is not the group leader
+  number(w, 9, 1);
+  number(w, 10, 1); // AirPlay
+  number(w, 11, !strcmp(s->model, "AudioAccessory5,1") ? 12 : 1);
+  number(w, 14, 0);
+  number(w, 19, 1);
+  number(w, 20, 1); // can relay the control channel
+  number(w, 29, 1); // buffered AirPlay
+  text(w, 43, s->output);
+  text(w, 51, s->group);
+  number(w, 56, 1); // pickable
+  number(w, 57, 1);
+  end(w, d);
+  end(w, msg);
 }
 
 static void state(writer_t *w, const mrp_state_t *s, const mrp_request_t *req) {
@@ -350,9 +378,13 @@ size_t mrp_encode(uint8_t *buf, size_t cap, unsigned type, const char *uuid,
   case MRP_STATE:
     state(w, s, req);
     break;
+  case MRP_OUTPUT:
+    output(w, s);
+    break;
   case MRP_CLIENT:
-    m = begin(w, 50);
-    client(w, 1);
+  case MRP_UPDATE_CLIENT:
+    m = begin(w, type == MRP_CLIENT ? 50 : 59);
+    client(w, 1, type == MRP_UPDATE_CLIENT);
     end(w, m);
     break;
   case MRP_PLAYER:

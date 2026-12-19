@@ -21,6 +21,7 @@ int main(void) {
                    .output = "output",
                    .endpoint = "device",
                    .group = "endpoint",
+                   .sender_group = "sender",
                    .title = "Piesă",
                    .artist = "Artist",
                    .album = "Album",
@@ -30,7 +31,7 @@ int main(void) {
                    .duration = 111,
                    .position = 12};
   mrp_request_t r = {.id = "abc"};
-  unsigned types[] = {15, 17, 64, 52, 46, 47, 4, 2, 0};
+  unsigned types[] = {15, 65, 17, 64, 52, 46, 55, 47, 4, 2, 0};
   for (size_t i = 0; i < sizeof(types) / sizeof(*types); ++i) {
     const mrp_request_t *request =
         types[i] == 15 || types[i] == 2 || types[i] == 0 ? &r : NULL;

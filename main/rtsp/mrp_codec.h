@@ -20,7 +20,9 @@ enum {
   MRP_PLAYER = 47,
   MRP_SET_VOLUME = 51,
   MRP_VOLUME = 52,
-  MRP_CAPABILITIES = 64
+  MRP_UPDATE_CLIENT = 55,
+  MRP_CAPABILITIES = 64,
+  MRP_OUTPUT = 65
 };
 
 typedef struct {
@@ -35,7 +37,7 @@ typedef struct {
 
 typedef struct {
   const char *name, *model, *group, *output, *title, *artist, *album;
-  const char *item, *endpoint;
+  const char *item, *endpoint, *sender_group;
   float volume;
   uint32_t duration, position;
   bool paused, has_art;

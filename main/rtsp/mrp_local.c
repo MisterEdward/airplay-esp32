@@ -28,7 +28,7 @@ typedef struct {
   uint32_t stream;
   int64_t deadline;
   char id[65];
-  bool now_playing, volume_updates;
+  bool now_playing, volume_updates, output_updates;
   float volume;
   uint32_t revision;
 } local_stream_t;
@@ -38,6 +38,7 @@ typedef struct {
 struct mrp_local {
   uint32_t owner, revision, art_seq, test_peer;
   char name[64], group[64], output[37], item[40], endpoint[37];
+  char sender_group[64];
   rtsp_metadata_t meta;
   mrp_state_t state;
   local_stream_t streams[LOCAL_STREAMS];
@@ -110,6 +111,7 @@ static bool snapshot(struct mrp_local *l) {
   *s = (mrp_state_t){.name = l->name,
                      .model = mdns_airplay_model(),
                      .group = l->group,
+                     .sender_group = l->sender_group,
                      .output = l->output,
                      .endpoint = l->endpoint,
                      .item = l->item,
@@ -155,21 +157,25 @@ static void publish(rtsp_conn_t *conn, local_stream_t *slot, bool initial) {
       slot->volume_updates && (initial || l->state.volume != slot->volume);
   bool track = slot->now_playing && l->meta.title[0] &&
                (initial || l->revision != slot->revision);
-  if (!volume && !track)
+  bool output = initial && slot->output_updates;
+  if (!volume && !track && !output)
     return;
-  unsigned types[6];
+  unsigned types[8];
   size_t count = 0;
+  if (output)
+    types[count++] = MRP_OUTPUT;
   if (initial && volume) {
     types[count++] = MRP_AVAILABLE;
     types[count++] = MRP_CAPABILITIES;
   }
-  if (track && (initial || !slot->revision))
-    types[count++] = MRP_CLIENT;
   if (volume)
     types[count++] = MRP_VOLUME;
   if (track) {
-    if (initial || !slot->revision)
+    if (initial || !slot->revision) {
+      types[count++] = MRP_CLIENT;
+      types[count++] = MRP_UPDATE_CLIENT;
       types[count++] = MRP_PLAYER;
+    }
     types[count++] = MRP_STATE;
   }
   const size_t cap = 4096;
@@ -250,10 +256,12 @@ static void process(rtsp_conn_t *conn, local_stream_t *slot,
     send_frame(conn, slot, MRP_DEVICE, r, true);
     break;
   case MRP_SUBSCRIBE:
-    ESP_LOGD(TAG, "sid=%u subscribe player=%d volume=%d", (unsigned)conn->sid,
-             r->now_playing, r->volume_updates);
+    ESP_LOGD(TAG, "sid=%u subscribe player=%d volume=%d output=%d",
+             (unsigned)conn->sid, r->now_playing, r->volume_updates,
+             r->output_updates);
     slot->now_playing = r->now_playing;
     slot->volume_updates = r->volume_updates;
+    slot->output_updates = r->output_updates;
     if (!slot->now_playing)
       slot->revision = 0;
     publish(conn, slot, true);
@@ -309,6 +317,12 @@ bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
       free(l);
       return false;
     }
+    // With a single AirPlay speaker iOS uses pi as its output group,
+    // even when the sender advertises a different groupUUID in SETUP.
+    // Keep that sender UUID for senderDefaultGroupUID and the TXT record.
+    strlcpy(l->sender_group, l->group, sizeof(l->sender_group));
+    if (mdns_airplay_get_home_ident())
+      strlcpy(l->group, mdns_airplay_pairing_id(), sizeof(l->group));
     l->owner = session.sid;
     if (session.source_ip != conn->client_ip)
       l->test_peer = conn->client_ip;
