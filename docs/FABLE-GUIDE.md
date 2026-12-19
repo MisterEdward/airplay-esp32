@@ -842,8 +842,9 @@ frames in eight-byte units in both the DMA callback and writer.
 
 Under Sound, Fine volume applies (g + g²)/2 to linear gain g. The sender
 still displays its original volume. Dynamic Loudness blends two gentle
-shelves according to effective gain, strongest at -24 dB and below, flat by
--9 dB. Both default off and persist with the deferred EQ save. They are
+shelves according to effective gain, strongest through the lowest volume
+step and tapering to flat at 35% of the shared sender bar. Both default off
+and persist with the deferred EQ save. They are
 independent of PEQ bypass. Use the same volume and disable both for sweeps.
 See scripts/fable/measure/README.md for multi-position measurements.
 

@@ -17,18 +17,20 @@ static inline int32_t listening_gain(int32_t q, unsigned flags) {
 }
 
 // Two complementary one-pole shelves at 130 Hz and 5 kHz for 48 kHz PCM.
-// Max boost +4.6/+2.3 dB at -24 dB, taper to flat by -9 dB.
+// Max boost +4.6/+2.3 dB through the lowest volume step (Q15 128), taper to
+// flat at 35% of the shared sender bar (Q15 2298, playback_gain(0.35)).
 // Keep both channels on the same smoothing trajectory across UI changes.
 static inline void listening_process(listening_t *state, float *pcm,
                                      size_t frames, int32_t q, unsigned flags) {
-  float target = (flags & LISTEN_LOUDNESS) ? (11627.f - q) / 9560.f : 0.f;
+  float target =
+      (flags & LISTEN_LOUDNESS) ? (2298.f - q) * (1.f / 2170.f) : 0.f;
   target = fminf(1.f, fmaxf(0.f, target));
   if (!target && !state->mix)
     return;
   for (size_t i = 0; i < frames; i++) {
     state->mix += (target - state->mix) * 0.0007f;
     // Also bound the compensation during a rapid upward volume step.
-    float m = fminf(state->mix, (32768 - q) * (1.f / 21141.f));
+    float m = fminf(state->mix, (32768 - q) * (1.f / 30470.f));
     for (int c = 0; c < 2; c++) {
       float x = pcm[2 * i + c];
       state->low[c] += .0168735f * (x - state->low[c]);
