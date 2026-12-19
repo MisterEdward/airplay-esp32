@@ -975,23 +975,15 @@ document.addEventListener('visibilitychange', () => {
 });
 function updatePlayer(d) {
   const { airplay: ap, pc, output, now_playing: np, timing: t } = d;
-  const usb = output.source === 'usb',
+  // The arbiter parks on USB even with the computer switched off.
+  const usb = output.source === 'usb' && pc.streaming,
     connected = !usb && ap.connected;
   const waiting = connected && !ap.paused && !!t.dropout_cause;
-  const playing = usb ? pc.streaming : connected && !ap.paused && d.arbiter.airplay_playing;
-  const state = usb
-    ? playing
-      ? 'Playing'
-      : 'USB connected'
-    : waiting
-      ? 'Buffering'
-      : connected
-        ? ap.paused
-          ? 'Paused'
-          : playing
-            ? 'Playing'
-            : 'Connected'
-        : 'Ready';
+  const playing = usb || (connected && !ap.paused && d.arbiter.airplay_playing);
+  let state = 'Ready';
+  if (connected) state = ap.paused ? 'Paused' : 'Connected';
+  if (playing) state = 'Playing';
+  if (waiting) state = 'Buffering';
   const source = usb
     ? 'USB'
     : connected

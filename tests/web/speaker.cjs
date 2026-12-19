@@ -109,6 +109,11 @@ const events = [
     assert(!requests.includes('/api/dropouts'));
     assert(!requests.includes('/api/tasks'));
     assert.equal(await page.locator('#listen-state').innerText(), 'Ready');
+    sample.output.source = 'usb';
+    sample.pc.pc_state = 'off';
+    await page.evaluate(() => loadStatus());
+    assert.equal(await page.locator('#listen-state').innerText(), 'Ready');
+    assert.equal(await page.locator('#listen-volume').innerText(), '—');
     await fit(390);
     await snap('phone');
     await fit(320);
