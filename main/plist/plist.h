@@ -239,6 +239,40 @@ bool bplist_find_real(const uint8_t *plist, size_t plist_len, const char *key,
 bool bplist_find_string(const uint8_t *plist, size_t plist_len, const char *key,
                         char *out_str, size_t out_capacity);
 
+/**
+ * Find a value inside the dictionary stored under the top-level key dict_key
+ * (or the top-level dictionary itself when dict_key is NULL), e.g. the
+ * ConfigurationDictionary of POST /configure. Bounds-checked against the
+ * whole document, so safe on untrusted input.
+ * The bool variant also accepts an integer (non-zero is true).
+ */
+bool bplist_find_nested_bool(const uint8_t *plist, size_t plist_len,
+                             const char *dict_key, const char *key,
+                             bool *out_value);
+bool bplist_find_nested_int(const uint8_t *plist, size_t plist_len,
+                            const char *dict_key, const char *key,
+                            int64_t *out_value);
+bool bplist_find_nested_string(const uint8_t *plist, size_t plist_len,
+                               const char *dict_key, const char *key,
+                               char *out_str, size_t out_capacity);
+// A data value, by reference into the plist (no copy): *out points at its
+// first byte. Bounds-checked.
+bool bplist_find_nested_data_ref(const uint8_t *plist, size_t plist_len,
+                                 const char *dict_key, const char *key,
+                                 const uint8_t **out, size_t *out_len);
+
+/**
+ * Call fn for every string object in the document (ASCII, or UTF-16 that is
+ * all ASCII; at most 63 characters), whatever array or dictionary holds it --
+ * e.g. the peer addresses of SETPEERS (an array of strings) and SETPEERSX
+ * (dictionaries with an Addresses array).  Keys are strings too.  Bounds-
+ * checked, so safe on untrusted input.  Returns the number of calls, or 0 for
+ * a document that is not a valid binary plist.
+ */
+size_t bplist_for_each_string(const uint8_t *plist, size_t plist_len,
+                              void (*fn)(const char *str, void *ctx),
+                              void *ctx);
+
 // ========================================
 // Binary plist builders (for AirPlay SETUP responses)
 // ========================================
@@ -270,6 +304,26 @@ size_t bplist_build_media_remote_command(uint8_t *out, size_t capacity,
 // Volume notification ("dvlc"), volume 0.0-1.0
 size_t bplist_build_volume_command(uint8_t *out, size_t capacity,
                                    double volume);
+
+// Answer to a remote-control connection's SETUP of a type 130 MediaRemote
+// data stream, as Shairport Sync gives it:
+// {streams: [{streamID: stream_id, type: 130, dataPort: data_port}]}.
+size_t bplist_build_remote_control_stream_setup(uint8_t *out, size_t capacity,
+                                                uint32_t stream_id,
+                                                uint16_t data_port);
+
+// MediaRemote relay (format from Shairport Sync's mrp_relay.c).
+// {params: {data: <data>}}: the body of a relayed POST /command.
+size_t bplist_build_command_data(uint8_t *out, size_t capacity,
+                                 const uint8_t *data, size_t data_len);
+// {type: remoteConrolSessionCreate (sic), streamID, clientTypeUUID,
+// clientUUID}: asks the source for a MediaRemote session on stream_id.
+size_t bplist_build_session_create(uint8_t *out, size_t capacity,
+                                   uint32_t stream_id,
+                                   const char *client_type_uuid,
+                                   const char *client_uuid);
+// {}: the answer to a relayed message, as an AirPort Express gives it.
+size_t bplist_build_empty_dict(uint8_t *out, size_t capacity);
 
 /**
  * Build stream SETUP response bplist (with streams array)
