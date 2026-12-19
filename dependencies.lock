@@ -33,6 +33,25 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 2.3.3
+  espressif/esp_new_jpeg:
+    component_hash: e1e7e6991193c41ed6c9fc386702aa7821433319e7aa9c3147cd3236310cd69c
+    dependencies: []
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32
+    - esp32s2
+    - esp32s3
+    - esp32s31
+    - esp32p4
+    - esp32c2
+    - esp32c3
+    - esp32c5
+    - esp32c6
+    - esp32c61
+    - esp32h4
+    version: 1.0.2
   espressif/led_strip:
     component_hash: 28621486f77229aaf81c71f5e15d6fbf36c2949cf11094e07090593e659e7639
     dependencies:
@@ -117,11 +136,12 @@ dependencies:
 direct_dependencies:
 - espressif/esp_audio_codec
 - espressif/esp_lvgl_port
+- espressif/esp_new_jpeg
 - espressif/led_strip
 - espressif/libsodium
 - espressif/mdns
 - espressif/usb_device_uac
 - lvgl/lvgl
-manifest_hash: 5e907f6a7449f560ee0d6d407fb03dcb729d61b80a1c9ce03ed2d34a9545e5d2
+manifest_hash: 1bba40874e258152e425ccabc9361d47004875f2a30207abeba2aa3798a7a400
 target: esp32s3
 version: 2.0.0

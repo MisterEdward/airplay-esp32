@@ -39,7 +39,7 @@ static bool device_status_copy_artwork_seq(uint8_t **p, size_t *len,
   (void)format;
   if (seq != fake_art_seq)
     return false;
-  *len = 16;
+  *len = 70000;
   *p = calloc(1, *len);
   return *p != NULL;
 }
@@ -52,7 +52,7 @@ static bool device_status_copy_artwork_seq(uint8_t **p, size_t *len,
 #define mdns_airplay_pairing_id()               "group"
 #define settings_get_device_name(n, c)          0
 #define ESP_OK                                  0
-#define heap_caps_calloc(a, b, c)               calloc(a, b)
+#define heap_caps_aligned_calloc(n, a, b, c)    calloc(a, b)
 #define heap_caps_malloc(a, b)                  malloc(a)
 #define ESP_LOGD(tag, ...)                      ((void)(tag))
 #define bplist_find_nested_data_ref(b, n, x, y, p, q) \
@@ -69,6 +69,15 @@ static bool rtsp_relay_write_local(rtsp_conn_t *c, uint32_t s, const uint8_t *p,
     covers += msg.type == MRP_UPDATE_ITEM;
   }
   return true;
+}
+#define CONFIG_IDF_TARGET_ESP32S3 1
+#define CONFIG_FABLE_HIFI         1
+static unsigned previews;
+size_t mrp_artwork_preview(uint8_t *jpeg, size_t len, uint8_t *out,
+                           size_t cap) {
+  assert(jpeg && len == 70000 && cap < len && (uintptr_t)out % 16 == 0);
+  ++previews;
+  return previews == 1 ? 128 : 0;
 }
 #include "mrp_local.c"
 
@@ -127,14 +136,16 @@ int main(void) {
   fake_now += 800000;
   mrp_local_poll(&c);
   assert(covers == 1);
+  const uint8_t art[] = {14, 8, 32, 170, 2, 9, 33, 0, 0, 0, 0, 0, 0, 116, 64};
+  assert(handle(art) && previews == 1 && c.rc_local->preview_len == 128);
   // A refresh without a title change must eventually become visible.
   fake_art_seq++;
   mrp_local_poll(&c);
   fake_now += COVER_LEAD_US;
   mrp_local_poll(&c);
   assert(c.rc_local->state.has_art && c.rc_local->art_seq == fake_art_seq);
-  const uint8_t art[] = {14, 8, 32, 170, 2, 9, 33, 0, 0, 0, 0, 0, 0, 116, 64};
-  assert(handle(art));
+  // A failed conversion must never reuse the previous cover.
+  assert(handle(art) && previews == 2 && !c.rc_local->preview_len);
   fake_now += 800000;
   mrp_local_poll(&c);
   assert(covers == 1);

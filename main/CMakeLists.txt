@@ -162,6 +162,11 @@ set( DEPS
     list(APPEND DEPS esp_eth)
 #endif()
 
+if(CONFIG_IDF_TARGET_ESP32S3 AND CONFIG_FABLE_HIFI)
+    list(APPEND SRC_FILES "rtsp/mrp_artwork.c")
+    list(APPEND DEPS espressif__esp_new_jpeg)
+endif()
+
 idf_component_register(
     SRCS ${SRC_FILES}
     INCLUDE_DIRS ${INC_DIRS}

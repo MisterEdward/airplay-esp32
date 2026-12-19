@@ -10,6 +10,10 @@
 #include "esp_timer.h"
 #include "mdns_airplay.h"
 #include "mrp_codec.h"
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_FABLE_HIFI)
+#include "mrp_artwork.h"
+#define PREVIEW_CAP (48 * 1024)
+#endif
 #include "plist.h"
 #include "rtsp_relay.h"
 #include "rtsp_remote.h"
@@ -48,6 +52,11 @@ struct mrp_local {
   rtsp_metadata_t meta;
   mrp_state_t state;
   local_stream_t streams[LOCAL_STREAMS];
+#ifdef PREVIEW_CAP
+  uint32_t preview_seq;
+  size_t preview_len;
+  _Alignas(16) uint8_t preview[PREVIEW_CAP];
+#endif
 };
 
 // The native relay stays enabled independently of this Mac-only fallback.
@@ -151,22 +160,43 @@ static bool snapshot(struct mrp_local *l) {
 static bool send_frame(rtsp_conn_t *conn, local_stream_t *slot, unsigned type,
                        const mrp_request_t *req, bool ok) {
   mrp_state_t state = conn->rc_local->state;
-  int format;
+  struct mrp_local *l = conn->rc_local;
+  bool queue = type == MRP_STATE && req && req->type == MRP_QUEUE;
   uint8_t *art = NULL;
-  if (type == MRP_UPDATE_ITEM) {
-    if (!device_status_copy_artwork_seq(&art, &state.art_len, &format,
-                                        conn->rc_local->art_seq))
+  if (type == MRP_UPDATE_ITEM ||
+      (queue && state.has_art && (req->artwork_width || req->artwork_height))) {
+    int format;
+    if (device_status_copy_artwork_seq(&art, &state.art_len, &format,
+                                       l->art_seq)) {
+      state.art = art;
+#ifdef PREVIEW_CAP
+      // Check the sequence under the web card lock even on cache hits. Never
+      // run the codec under that lock or in the audio sender's RTSP task.
+      if (state.art_len > PREVIEW_CAP) {
+        if (l->preview_seq != l->art_seq) {
+          int64_t start = esp_timer_get_time();
+          l->preview_seq = l->art_seq;
+          l->preview_len = mrp_artwork_preview(art, state.art_len, l->preview,
+                                               sizeof(l->preview));
+          ESP_LOGD(TAG, "sid=%u preview %u -> %u in %u ms", (unsigned)conn->sid,
+                   (unsigned)state.art_len, (unsigned)l->preview_len,
+                   (unsigned)((esp_timer_get_time() - start) / 1000));
+          (void)start;
+        }
+        if (l->preview_len) {
+          state.art = l->preview;
+          state.art_len = l->preview_len;
+        }
+      }
+#endif
+    } else if (type == MRP_UPDATE_ITEM) {
       return false;
-    state.art = art;
-  } else if (type == MRP_STATE && req && req->type == MRP_QUEUE) {
-    if (state.has_art && (req->artwork_width || req->artwork_height))
-      device_status_copy_artwork_seq(&art, &state.art_len, &format,
-                                     conn->rc_local->art_seq);
+    }
+  }
+  if (queue)
     ESP_LOGD(TAG, "sid=%u queue %dx%d metadata=%d artwork=%u",
              (unsigned)conn->sid, req->artwork_width, req->artwork_height,
              req->include_metadata, (unsigned)state.art_len);
-    state.art = art;
-  }
   size_t cap = 2048 + state.art_len + (req ? req->request_len : 0);
   uint8_t *buf = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   char id[37];
@@ -363,7 +393,8 @@ bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
     if (!mrp_local_enabled() || !rtsp_server_get_session_info(&session) ||
         strncmp(session.source_model, "Mac", 3) != 0)
       return false;
-    l = heap_caps_calloc(1, sizeof(*l), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    l = heap_caps_aligned_calloc(16, 1, sizeof(*l),
+                                 MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!l)
       return false;
     if (!mdns_airplay_relay_ids(l->group, l->output) ||

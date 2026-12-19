@@ -398,6 +398,10 @@ accepts `kb` for the next SETUP and the following volatile switches.
   provide seeking or access to the full Music queue. A native reply
   takes priority before the fallback starts. Other senders always use
   the native relay.
+  On the S3 HiFi build the controller task makes one 320 px preview per
+  controller and artwork sequence for 512 px JPEGs over 48 KiB. Check the
+  debug log for `preview` and `queue`. If conversion fails the original is
+  sent. The web card and native relay always keep the original.
   Open `http://192.168.68.104/api/debug/seek_mode?mrp=0` to turn off
   local replies for this boot. Active local controllers disconnect,
   audio keeps playing. Use `mrp=1` to enable it for new controller
