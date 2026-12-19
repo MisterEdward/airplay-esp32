@@ -43,6 +43,19 @@ static relay_entry_t s_map[RELAY_MAX_STREAMS];
 static uint32_t s_next_stream = 1;
 static SemaphoreHandle_t s_lock;
 
+// An optional receiver subscription has its own stream, never a controller
+// slot. Only the event task does I/O, on the connection it already owns.
+typedef struct {
+  mrp_mac_t mac;
+  uint32_t sid;
+  int64_t due;
+  uint8_t frame[1100];
+} receiver_t;
+static receiver_t *pending;
+static uint32_t receiver_stream;
+static bool armed;
+static bool scheduled;
+
 bool rtsp_relay_init(void) {
   if (s_lock == NULL) {
     s_lock = xSemaphoreCreateMutex();
@@ -144,6 +157,97 @@ static bool extract_data(const uint8_t *body, size_t body_len,
          *len > 0;
 }
 
+static bool create_stream(uint32_t stream) {
+  char client[40];
+  random_uuid(client, sizeof(client));
+  uint8_t create[RELAY_CREATE_MAX];
+  size_t n = bplist_build_session_create(create, sizeof(create), stream,
+                                          RELAY_CLIENT_TYPE_UUID, client);
+  return n && rtsp_remote_post_stream(create, n, 0);
+}
+
+bool rtsp_relay_armed(void) {
+  return __atomic_load_n(&armed, __ATOMIC_ACQUIRE);
+}
+
+void rtsp_relay_arm(bool enable) {
+  __atomic_store_n(&armed, enable, __ATOMIC_RELEASE);
+}
+
+void rtsp_relay_prepare(uint32_t sid, const mrp_mac_t *info) {
+  if (!rtsp_relay_armed() || !sid || !info)
+    return;
+  receiver_t *p = heap_caps_malloc(sizeof(*p),
+                                   MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!p)
+    return;
+  p->mac = *info;
+  p->sid = sid;
+  p->due = 0;
+  lock();
+  if (!pending && !receiver_stream &&
+      __atomic_exchange_n(&armed, false, __ATOMIC_ACQ_REL)) {
+    pending = p;
+    __atomic_store_n(&scheduled, true, __ATOMIC_RELEASE);
+    p = NULL;
+  }
+  unlock();
+  free(p);
+}
+
+void rtsp_relay_record(uint32_t sid, int64_t now) {
+  if (!__atomic_load_n(&scheduled, __ATOMIC_ACQUIRE))
+    return;
+  lock();
+  if (pending && pending->sid == sid && !pending->due) {
+    pending->due = now + 4000000;
+    ESP_LOGI(TAG, "Mac receiver session scheduled after RECORD");
+  }
+  unlock();
+}
+
+void rtsp_relay_poll(int64_t now) {
+  if (!__atomic_load_n(&scheduled, __ATOMIC_ACQUIRE))
+    return;
+  lock();
+  receiver_t *p = pending;
+  if (!p || !p->due || now < p->due) {
+    unlock();
+    return;
+  }
+  pending = NULL;
+  __atomic_store_n(&scheduled, false, __ATOMIC_RELEASE);
+  uint32_t stream = receiver_stream = s_next_stream++;
+  unlock();
+
+  bool ok = create_stream(stream);
+  const unsigned types[] = {MRP_DEVICE, MRP_CONNECTION, MRP_SUBSCRIBE};
+  for (size_t i = 0; ok && i < sizeof(types) / sizeof(types[0]); ++i) {
+    lock();
+    bool active = receiver_stream == stream;
+    unlock();
+    if (!active) {
+      ok = false;
+      break;
+    }
+    char device[37], request[37], uuid[37];
+    random_uuid(device, sizeof(device));
+    random_uuid(request, sizeof(request));
+    random_uuid(uuid, sizeof(uuid));
+    size_t n = mrp_mac_encode(p->frame, sizeof(p->frame), types[i], &p->mac,
+                              device, request, uuid);
+    size_t len = 0;
+    uint8_t *body = n ? wrap_data(p->frame, n, &len) : NULL;
+    ok = body && rtsp_remote_post_stream(body, len, stream);
+    free(body);
+    ESP_LOGI(TAG, "Mac receiver stream %u type %u accepted=%d",
+             (unsigned)stream, types[i], ok);
+  }
+  if (!ok)
+    ESP_LOGW(TAG, "Mac receiver session stopped");
+  free(p);
+}
+
 void rtsp_relay_from_controller(rtsp_conn_t *conn, uint32_t controller_stream,
                                 const uint8_t *body, size_t body_len) {
   const uint8_t *data = NULL;
@@ -177,14 +281,7 @@ void rtsp_relay_from_controller(rtsp_conn_t *conn, uint32_t controller_stream,
   }
 
   if (created) {
-    char client_uuid[40];
-    random_uuid(client_uuid, sizeof(client_uuid));
-    // About 215 bytes with two 36-character UUIDs.
-    uint8_t create[RELAY_CREATE_MAX];
-    size_t create_len =
-        bplist_build_session_create(create, sizeof(create), source_stream,
-                                    RELAY_CLIENT_TYPE_UUID, client_uuid);
-    if (!create_len || !rtsp_remote_post_stream(create, create_len, 0)) {
+    if (!create_stream(source_stream)) {
       // The sender can go away between SETUP and the first POST. A failed
       // create must not use a slot or turn a retry into an orphaned POST.
       lock();
@@ -277,6 +374,14 @@ bool rtsp_relay_from_source(uint32_t source_stream, const uint8_t *body,
   }
   char types[64];
   describe_types(data, len, types, sizeof(types));
+  lock();
+  bool receiver = source_stream && source_stream == receiver_stream;
+  unlock();
+  if (receiver) {
+    ESP_LOGI(TAG, "Mac receiver reply %u: %zu bytes, types %s",
+             (unsigned)source_stream, len, types);
+    return true;
+  }
   size_t plist_len = 0;
   uint8_t *plist = wrap_data(data, len, &plist_len);
   if (!plist) {
@@ -356,5 +461,10 @@ void rtsp_relay_reset(void) {
   lock();
   memset(s_map, 0, sizeof(s_map));
   s_next_stream = 1;
+  receiver_stream = 0;
+  receiver_t *old = pending;
+  pending = NULL;
+  __atomic_store_n(&scheduled, false, __ATOMIC_RELEASE);
   unlock();
+  free(old);
 }

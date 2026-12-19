@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // MediaRemote relay, as Shairport Sync's mrp_relay.c does it (and an AirPort
-// Express before it): nothing is made up here, messages are only passed on.
+// Express before it). Controller messages are relayed unchanged.
+// An optional subscription initiated by the receiver uses its own stream.
 //
 // A controller (a remote-control connection: another iPhone or iPad, or the
 // playing iPhone's own) sends MediaRemote messages as POST /command with
@@ -18,8 +19,16 @@
 #include <stdint.h>
 
 #include "rtsp_conn.h"
+#include "mrp_codec.h"
 
 bool rtsp_relay_init(void);
+
+// Optional receiver subscription. Only for the next eligible Mac session.
+void rtsp_relay_arm(bool enable);
+bool rtsp_relay_armed(void);
+void rtsp_relay_prepare(uint32_t sid, const mrp_mac_t *info);
+void rtsp_relay_record(uint32_t sid, int64_t now);
+void rtsp_relay_poll(int64_t now);
 
 // POST /command on a remote-control connection.
 void rtsp_relay_from_controller(rtsp_conn_t *conn, uint32_t controller_stream,

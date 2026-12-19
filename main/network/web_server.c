@@ -38,6 +38,7 @@
 #include "rtsp_events.h"
 #include "rtsp_remote.h"
 #include "mrp_local.h"
+#include "rtsp_relay.h"
 #include "lwip/sockets.h"
 #include "audio_output.h"
 #include "audio_receiver.h"
@@ -1478,8 +1479,9 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
   }
   if (parsed == ESP_OK) {
     const char *names[] = {"guard", "seq",      "fade",  "history", "cut",
-                           "ramp",  "holdover", "blend", "fast",    "mrp"};
-    int switches[] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+                           "ramp",  "holdover", "blend", "fast",    "mrp",
+                           "prime"};
+    int switches[] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
       esp_err_t found =
           httpd_query_key_value(query, names[i], value, sizeof(value));
@@ -1490,7 +1492,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
         return httpd_resp_send_err(
             req, HTTPD_400_BAD_REQUEST,
             "guard, seq, fade, history, cut, ramp, "
-            "holdover, blend, fast and mrp must be 0 or 1");
+            "holdover, blend, fast, mrp and prime must be 0 or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1581,14 +1583,16 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     }
     if (switches[9] >= 0)
       mrp_local_set_enabled(switches[9]);
+    if (switches[10] >= 0)
+      rtsp_relay_arm(switches[10]);
   }
-  char body[352];
+  char body[384];
   snprintf(body, sizeof(body),
            "{\"verify\":%s,\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,"
            "\"fade\":%s,"
            "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,\"blend\":%s,"
            "\"fast\":%s,\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s,"
-           "\"home\":%d,\"mrp\":%s,\"raop\":%s}",
+           "\"home\":%d,\"mrp\":%s,\"prime\":%s,\"raop\":%s}",
            mdns_fast_verify() ? "true" : "false",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
@@ -1605,6 +1609,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            rtsp_mdc_get_verbose() ? "true" : "false",
            mdns_airplay_get_home_ident(),
            mrp_local_enabled() ? "true" : "false",
+           rtsp_relay_armed() ? "true" : "false",
            mdns_airplay_get_raop_classic() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");

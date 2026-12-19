@@ -97,7 +97,7 @@ bool rtsp_codec_configure(int64_t type_id, audio_format_t *fmt,
 }
 
 // Event port task state
-#define EVENT_STACK_SIZE 3072
+#define EVENT_STACK_SIZE 5120 // event client and optional MRP subscription
 // How often the event task re-checks its stop flag.  shutdown() of the
 // LISTENING socket evidently does not wake lwIP's select() on it, so once the
 // sender had closed the event connection the task only saw the flag at its
@@ -420,6 +420,9 @@ static void event_port_task(void *pvParameters) {
 
       // Monitor connection for disconnection
       while (event_client_socket >= 0 && !event_task_should_stop) {
+        rtsp_relay_poll(esp_timer_get_time());
+        if (event_task_should_stop)
+          break;
         fd_set cfds;
         FD_ZERO(&cfds);
         FD_SET(event_client_socket, &cfds);
@@ -2062,6 +2065,27 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
                group_uuid[0] ? group_uuid : "absent",
                relay_flag(has_leader, leader));
       mdns_airplay_set_relay(relay, group_uuid, leader);
+      if (relay && rtsp_relay_armed() && conn->encrypted_mode &&
+          !strncmp(conn->source_model, "Mac", 3)) {
+        char timing[16] = "";
+        bplist_find_string(body, body_len, "timingProtocol", timing,
+                           sizeof(timing));
+        if (!strcmp(timing, "PTP")) {
+          mrp_mac_t mac = {0};
+          strlcpy(mac.name, conn->source_name, sizeof(mac.name));
+          strlcpy(mac.group, group_uuid, sizeof(mac.group));
+          strlcpy(mac.model, mdns_airplay_model(), sizeof(mac.model));
+          bplist_find_string(body, body_len, "osBuildVersion", mac.build,
+                             sizeof(mac.build));
+          bplist_find_string(body, body_len, "sessionCorrelationUUID",
+                             mac.session, sizeof(mac.session));
+          ESP_LOGI(RELAY_TAG, "Mac receiver SETUP build=%d session=%d",
+                   !!mac.build[0], !!mac.session[0]);
+          if (settings_get_device_name(mac.speaker, sizeof(mac.speaker)) ==
+              ESP_OK)
+            rtsp_relay_prepare(conn->sid, &mac);
+        }
+      }
     }
 
     if (is_bplist) {
@@ -2325,6 +2349,7 @@ static void handle_record(int socket, rtsp_conn_t *conn,
            latency_samples);
 
   rtsp_send_response(socket, conn, 200, "OK", req->cseq, headers, NULL, 0);
+  rtsp_relay_record(conn->sid, esp_timer_get_time());
 }
 
 // ============================================================================

@@ -161,6 +161,7 @@ STUB
 for test in relay_plist rtsp_claim rtsp_relay; do
   source=""
   if [ "$test" != relay_plist ]; then source="main/rtsp/$test.c"; fi
+  if [ "$test" = rtsp_relay ]; then source="$source main/rtsp/mrp_codec.c"; fi
   $CC $FLAGS -I "$out/mrp" -I main/rtsp -I main/plist -I main/hap \
     -include tests/host/fakes_relay.h "tests/host/test_$test.c" $source \
     main/plist/bplist_parser.c main/plist/bplist_builder.c -o "$out/$test"

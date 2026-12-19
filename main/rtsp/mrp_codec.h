@@ -56,6 +56,17 @@ typedef struct {
   size_t art_len;
 } mrp_state_t;
 
+// Receiver-initiated stream for a Mac sender. The SETUP values are
+// independent of any phone's DEVICE_INFO or playback subscription.
+typedef struct {
+  char name[48], build[32], session[64], group[64];
+  char speaker[64], model[48];
+} mrp_mac_t;
+
+size_t mrp_mac_encode(uint8_t *buf, size_t cap, unsigned type,
+                      const mrp_mac_t *mac, const char *device,
+                      const char *request, const char *uuid);
+
 // Read the dimensions of the original encoded cover without decoding pixels.
 bool mrp_art_size(const uint8_t *art, size_t n, unsigned *width,
                   unsigned *height);

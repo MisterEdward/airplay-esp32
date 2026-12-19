@@ -258,6 +258,78 @@ static void end(writer_t *w, size_t pos) {
   w->n += n;
 }
 
+// Shairport Sync development 321d017, mrp/mrp_relay.c (Mike Brady).
+// Re-encode the Mac variant of its receiver hello with our bounded writer.
+// This describes the source to itself. Do not copy these capabilities to
+// the limited local player we expose to a controller.
+size_t mrp_mac_encode(uint8_t *buf, size_t cap, unsigned type,
+                      const mrp_mac_t *mac, const char *device,
+                      const char *request, const char *uuid) {
+  writer_t out = {.p = buf, .cap = cap}, *w = &out;
+  size_t frame = begin(w, 0);
+  number(w, 1, type);
+  if (type != MRP_CONNECTION)
+    text(w, 2, request);
+  if (type == MRP_DEVICE) {
+    size_t d = begin(w, 20);
+    text(w, 1, device);
+    text(w, 2, mac->name);
+    text(w, 3, "Mac");
+    text(w, 4, mac->build);
+    text(w, 5, "com.apple.mediaremoted");
+    number(w, 7, 1);
+    number(w, 8, 139);
+    number(w, 9, 1);
+    text(w, 12, "com.apple.Music");
+    number(w, 13, 1);
+    number(w, 14, 1);
+    number(w, 17, 3);
+    number(w, 21, 9);
+    number(w, 22, 0);
+    number(w, 24, 1);
+    text(w, 26, mac->group);
+    size_t speaker = begin(w, 28);
+    text(w, 2, mac->speaker);
+    text(w, 3, mac->model);
+    number(w, 21, UINT64_MAX);
+    text(w, 26, mac->group);
+    text(w, 39, mac->model);
+    text(w, 42, mac->group);
+    end(w, speaker);
+    number(w, 29, 1);
+    number(w, 30, 0);
+    text(w, 31, "com.apple.podcasts");
+    text(w, 32, mac->session);
+    number(w, 37, 0);
+    number(w, 38, 1);
+    number(w, 40, 0);
+    text(w, 42, mac->group);
+    text(w, 43, "com.apple.iBooksX");
+    number(w, 45, 1);
+    number(w, 46, 1);
+    number(w, 47, 2);
+    number(w, 49, 1);
+    number(w, 51, 0);
+    number(w, 55, 1);
+    number(w, 58, 1);
+    end(w, d);
+  } else if (type == MRP_CONNECTION) {
+    size_t m = begin(w, 42);
+    number(w, 1, 2);
+    end(w, m);
+  } else if (type == MRP_SUBSCRIBE) {
+    size_t m = begin(w, 21);
+    for (unsigned i = 1; i <= 6; ++i)
+      number(w, i, i & 1);
+    end(w, m);
+  } else {
+    return 0;
+  }
+  text(w, 85, uuid);
+  end(w, frame);
+  return w->failed ? 0 : w->n;
+}
+
 static void client(writer_t *w, unsigned key, bool details) {
   size_t c = begin(w, key);
   // A single logical player. Use the same client key in every path.

@@ -458,6 +458,72 @@ static void test_full_map(void) {
          streams);
 }
 
+static void test_receiver(void) {
+  rtsp_relay_reset();
+  const mrp_mac_t mac = {.name = "Mac", .model = "AudioAccessory5,1",
+                         .speaker = "Bedroom Speakers"};
+  assert(!rtsp_relay_armed());
+  rtsp_relay_prepare(7, &mac);
+  rtsp_relay_record(7, 1000);
+  rtsp_relay_poll(5000000);
+  assert(!s_posted_n);
+  rtsp_relay_arm(true);
+  rtsp_relay_prepare(7, &mac);
+  assert(!rtsp_relay_armed());
+  rtsp_relay_record(8, 1);
+  rtsp_relay_poll(5000000);
+  assert(!s_posted_n);
+  rtsp_relay_record(7, 6000000);
+  rtsp_relay_record(7, 7000000);
+  rtsp_relay_poll(9999999);
+  assert(!s_posted_n);
+  rtsp_relay_poll(10000000);
+  rtsp_relay_poll(11000000);
+  assert(s_posted_n == 4);
+  expect_create(&s_posted[0], 1, NULL);
+  const unsigned want[] = {15, 38, 16};
+  for (int i = 0; i < 3; ++i) {
+    const posted_t *p = &s_posted[i + 1];
+    const uint8_t *data;
+    size_t len;
+    mrp_request_t r;
+    assert(p->stream_id == 1);
+    assert(bplist_find_nested_data_ref(p->plist, p->len, "params", "data",
+                                       &data, &len));
+    assert(mrp_next(&data, &len, &r) && !len && r.type == want[i]);
+    if (i == 2)
+      assert(r.now_playing && r.volume_updates && r.output_updates);
+  }
+  clear_calls();
+  uint8_t body[128];
+  size_t len = command_body(body, sizeof(body), 1);
+  controller_t phone;
+  controller_init(&phone, 0xA1);
+  rtsp_relay_from_controller(&phone.conn, 1, body, len);
+  expect_create(&s_posted[0], 2, NULL);
+  assert(rtsp_relay_from_source(1, body, len) && !s_written_n);
+  assert(rtsp_relay_from_source(2, body, len) && s_written_n == 1);
+  controller_close(&phone);
+  clear_calls();
+  rtsp_relay_reset();
+  rtsp_relay_arm(true);
+  rtsp_relay_prepare(9, &mac);
+  rtsp_relay_record(9, 1);
+  rtsp_relay_reset();
+  rtsp_relay_poll(8000000);
+  assert(!s_posted_n);
+  rtsp_relay_arm(true);
+  rtsp_relay_prepare(10, &mac);
+  rtsp_relay_record(10, 1);
+  s_post_ok = false;
+  rtsp_relay_poll(8000000);
+  assert(s_posted_n == 1);
+  s_post_ok = true;
+  clear_calls();
+  rtsp_relay_reset();
+  puts("PASS: receiver delay, one-shot, refusal, reset and isolated replies");
+}
+
 int main(void) {
   srand(1);
   rtsp_relay_init();
@@ -466,6 +532,7 @@ int main(void) {
   test_event_socket();
   test_silent_mac();
   test_full_map();
+  test_receiver();
   assert(!mock_locked);
   return 0;
 }
