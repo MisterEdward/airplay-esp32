@@ -44,6 +44,9 @@ void rtsp_relay_set_event_client(rtsp_conn_t *conn, int sock);
 // sockets are closed.
 void rtsp_relay_forget(rtsp_conn_t *conn);
 
+// TEARDOWN can retire just one channel on a persistent connection.
+void rtsp_relay_forget_stream(rtsp_conn_t *conn, uint32_t stream);
+
 // The source has gone, and its sessions with it: forget every stream. The
 // server closes the controller connections; they come back when the relay
 // is advertised again.

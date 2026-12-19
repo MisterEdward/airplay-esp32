@@ -444,7 +444,10 @@ static void test_full_map(void) {
   rtsp_relay_from_controller(&a.conn, 100, body, len);
   assert(s_posted_n == 1 && s_posted[0].stream_id == 1);
   clear_calls();
-  rtsp_relay_forget(&a.conn);
+  rtsp_relay_forget_stream(&a.conn, 100);
+  assert(!rtsp_relay_from_source(1, body, len));
+  assert(rtsp_relay_from_source(2, body, len));
+  clear_calls();
   rtsp_relay_from_controller(&a.conn, 200, body, len);
   assert(s_posted_n == 2);
   expect_create(&s_posted[0], 9, NULL);

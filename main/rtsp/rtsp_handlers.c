@@ -837,6 +837,35 @@ static bool remote_control_ignores(const char *method) {
   return false;
 }
 
+// Controllers open another channel after a stream-only TEARDOWN without
+// closing RTSP. Retire only the named mapping, never the source or its audio.
+static void rc_teardown(rtsp_conn_t *conn, const rtsp_request_t *req) {
+  size_t count = 0;
+  if (!req->body || !bplist_get_streams_count(req->body, req->body_len, &count))
+    return;
+  for (size_t i = 0; i < count && i < 8; ++i) {
+    bplist_kv_info_t fields[4];
+    size_t n = 0;
+    if (!bplist_get_stream_kv_info(req->body, req->body_len, i, fields, 4, &n))
+      continue;
+    int64_t stream = 0, type = 0;
+    for (size_t j = 0; j < n && j < 4; ++j) {
+      if (fields[j].value_type != BPLIST_VALUE_INT)
+        continue;
+      if (!strcmp(fields[j].key, "streamID"))
+        stream = fields[j].int_value;
+      if (!strcmp(fields[j].key, "type"))
+        type = fields[j].int_value;
+    }
+    if (type == 130 && stream > 0 && stream <= conn->rc_stream_cnt) {
+      mrp_local_forget_stream(conn, stream);
+      rtsp_relay_forget_stream(conn, stream);
+      ESP_LOGD(RELAY_TAG, "sid=%u retired controller stream %u",
+               (unsigned)conn->sid, (unsigned)stream);
+    }
+  }
+}
+
 int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
                   size_t raw_len) {
   rtsp_request_t req;
@@ -852,7 +881,10 @@ int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
            (unsigned)req.body_len, conn->stream_paused, conn->stream_active);
 
   if (conn->remote_control_only && remote_control_ignores(req.method)) {
-    ESP_LOGD(RELAY_TAG, "Remote control: ignoring %s", req.method);
+    if (conn->encrypted_mode && !strcmp(req.method, "TEARDOWN"))
+      rc_teardown(conn, &req);
+    else
+      ESP_LOGD(RELAY_TAG, "Remote control: ignoring %s", req.method);
     rtsp_send_ok(socket, conn, req.cseq);
     return 0;
   }

@@ -8,3 +8,4 @@
 bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
                       size_t len);
 void mrp_local_poll(rtsp_conn_t *conn);
+void mrp_local_forget_stream(rtsp_conn_t *conn, uint32_t stream);

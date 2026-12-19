@@ -334,6 +334,14 @@ void rtsp_relay_set_event_client(rtsp_conn_t *conn, int sock) {
   unlock();
 }
 
+void rtsp_relay_forget_stream(rtsp_conn_t *conn, uint32_t stream) {
+  lock();
+  relay_entry_t *entry = controller_entry(conn, stream);
+  if (entry)
+    entry->conn = NULL;
+  unlock();
+}
+
 void rtsp_relay_forget(rtsp_conn_t *conn) {
   lock();
   for (int i = 0; i < RELAY_MAX_STREAMS; i++) {

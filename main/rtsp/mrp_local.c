@@ -166,6 +166,16 @@ static void publish(rtsp_conn_t *conn, local_stream_t *slot, bool initial) {
            sent);
 }
 
+void mrp_local_forget_stream(rtsp_conn_t *conn, uint32_t stream) {
+  struct mrp_local *l = conn->rc_local;
+  if (!l)
+    return;
+  for (size_t i = 0; i < LOCAL_STREAMS; ++i) {
+    if (l->streams[i].stream == stream)
+      l->streams[i] = (local_stream_t){0};
+  }
+}
+
 void mrp_local_poll(rtsp_conn_t *conn) {
   struct mrp_local *l = conn->rc_local;
   if (!l || conn->rc_event_client < 0 || !snapshot(l))
