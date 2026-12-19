@@ -32,10 +32,14 @@
 #define RESEND_MAX_REQUESTS 16
 #define RESEND_REPORT_US    1000000
 
+// Realtime ALAC decodes inline. With 48 kHz resampling on the S3, the
+// renderer and receiver together used 95-99% of core 1. Keep the receiver
+// on the network core like buffered decode, leaving control beside I2S.
+#define AUDIO_RECV_CORE 0
 #if CONFIG_FREERTOS_UNICORE
-#define AUDIO_TASK_CORE 0
+#define AUDIO_CTRL_CORE 0
 #else
-#define AUDIO_TASK_CORE 1
+#define AUDIO_CTRL_CORE 1
 #endif
 
 // Packet buffers are allocated once from SPIRAM. Tasks are created dynamically:
@@ -548,7 +552,7 @@ static esp_err_t realtime_start(audio_stream_t *stream, uint16_t port) {
   state->task_handle = NULL;
   BaseType_t task_ret = xTaskCreatePinnedToCore(
       receiver_task, "audio_recv", AUDIO_RECV_STACK_SIZE, stream, 8,
-      &state->task_handle, AUDIO_TASK_CORE);
+      &state->task_handle, AUDIO_RECV_CORE);
   if (task_ret != pdPASS || !state->task_handle) {
     ESP_LOGE(TAG, "Failed to create receiver task");
     if (state->control_socket > 0) {
@@ -565,7 +569,7 @@ static esp_err_t realtime_start(audio_stream_t *stream, uint16_t port) {
     state->control_task_handle = NULL;
     task_ret = xTaskCreatePinnedToCore(
         control_receiver_task, "ctrl_recv", AUDIO_CTRL_STACK_SIZE, stream, 8,
-        &state->control_task_handle, AUDIO_TASK_CORE);
+        &state->control_task_handle, AUDIO_CTRL_CORE);
     if (task_ret != pdPASS || !state->control_task_handle) {
       ESP_LOGE(TAG, "Failed to create control receiver task");
       close(state->control_socket);
