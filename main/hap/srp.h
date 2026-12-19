@@ -127,12 +127,10 @@ int srp_mod_n(mbedtls_mpi *r, const mbedtls_mpi *x);
 /**
  * Spare server keys for the next transient pair-setup (srp_pool.c).
  *
- * srp_pool_start() starts a low-priority task that keeps one precomputed
- * {salt, b, v, B} for "Pair-Setup"/"3939" ready, so M1 does no modexp.
- * srp_pool_take() moves it into @p session (true) or returns false (pool
- * empty, other credentials, or pool not started); either way it schedules a
- * refill a little later so the refill never competes with the M3 that
- * follows.
+ * A low-priority task prepares independent, single-use sets for transient
+ * pairing (three on Fable, one elsewhere). A take moves the oldest set to
+ * the caller and wipes its slot. On a miss the caller computes as usual.
+ * Refill waits for a quiet interval after the last request.
  */
 void srp_pool_start(void);
 

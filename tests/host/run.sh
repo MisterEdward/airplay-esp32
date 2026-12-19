@@ -120,6 +120,13 @@ if [ -f "$MBEDTLS/library/bignum.c" ]; then
     -I "$MBEDTLS/include" tests/host/test_srp.c main/hap/srp.c \
     "$out"/mbed_*.o -o "$out/test_srp"
   "$out/test_srp"
+  mkdir -p "$out/pool/freertos"
+  for h in FreeRTOS semphr task; do touch "$out/pool/freertos/$h.h"; done
+  for profile in -UCONFIG_FABLE_HIFI -DCONFIG_FABLE_HIFI; do
+    $CC $FLAGS "$profile" -I "$out/pool" -I tests/host/fakes_srp -I main/hap \
+      -I "$MBEDTLS/include" tests/host/test_srp_pool.c -o "$out/test_srp_pool"
+    "$out/test_srp_pool"
+  done
 else
   echo "test_srp: skipped (no mbedtls at $MBEDTLS)"
 fi

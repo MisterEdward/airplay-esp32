@@ -1,4 +1,4 @@
-// One precomputed set of SRP server keys for the next transient pair-setup.
+// Precomputed SRP server keys for transient pair-setup.
 //
 // A transient M1 needs a fresh salt, secret b, verifier v = g^x and public
 // key B = k*v + g^b: two modexps (~150 ms on the S3) that depend on nothing
@@ -26,50 +26,70 @@ static const char *TAG = "srp_pool";
 #define SRP_POOL_STACK           4096
 #define SRP_POOL_PRIO            1
 
+// Fable sees an idle probe, the audio sender and its own MediaRemote
+// controller pair in under a second. Each needs a fresh set. Other boards
+// keep the single slot and the same RAM budget as before.
+#ifdef CONFIG_FABLE_HIFI
+#define SRP_POOL_DEPTH 3
+#else
+#define SRP_POOL_DEPTH 1
+#endif
+
 static const char *const POOL_USER = "Pair-Setup";
 static const char *const POOL_PASS = "3939";
 
 static SemaphoreHandle_t s_lock;
 static TaskHandle_t s_task;
-static srp_session_t s_spare; // guarded by s_lock
-static bool s_spare_ready;    // guarded by s_lock
-static srp_session_t s_work;  // pool task only
+// A single producer, multiple RTSP tasks. Only the producer uses s_work.
+static srp_session_t s_spare[SRP_POOL_DEPTH];
+static size_t s_head, s_count;
+static unsigned s_generation;
+static srp_session_t s_work;
+
+static bool refill_one(void) {
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  bool full = s_count == SRP_POOL_DEPTH;
+  unsigned generation = s_generation;
+  xSemaphoreGive(s_lock);
+  if (full)
+    return false;
+
+  // Never hold the lock over a calculation. A take can only make more
+  // room, but a flush invalidates even the set still being prepared.
+  int64_t t0 = esp_timer_get_time();
+  if (srp_start(&s_work, POOL_USER, POOL_PASS) != ESP_OK) {
+    sodium_memzero(&s_work, sizeof(s_work));
+    ESP_LOGW(TAG, "precompute failed; M1 will compute inline");
+    return false;
+  }
+  int64_t took = esp_timer_get_time() - t0;
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  bool valid = generation == s_generation;
+  if (valid) {
+    s_spare[(s_head + s_count) % SRP_POOL_DEPTH] = s_work;
+    ++s_count;
+  }
+  size_t count = s_count;
+  xSemaphoreGive(s_lock);
+  sodium_memzero(&s_work, sizeof(s_work));
+
+  if (valid)
+    ESP_LOGI(TAG, "spare keys ready: %u/%d total=%lld us", (unsigned)count,
+             SRP_POOL_DEPTH, (long long)took);
+  return valid && count < SRP_POOL_DEPTH;
+}
 
 static void pool_task(void *arg) {
   (void)arg;
-  bool first = true;
+  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   for (;;) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    if (!first) {
-      vTaskDelay(pdMS_TO_TICKS(SRP_POOL_REFILL_DELAY_MS));
-    }
-    first = false;
-
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    bool ready = s_spare_ready;
-    xSemaphoreGive(s_lock);
-    if (ready) {
+    bool more = refill_one();
+    if (!ulTaskNotifyTake(pdTRUE, more ? 0 : portMAX_DELAY))
       continue;
+    // Start the delay again on each take so a burst of pairings gets
+    // uninterrupted access to the accelerator for the following M3s.
+    while (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(SRP_POOL_REFILL_DELAY_MS))) {
     }
-
-    int64_t t0 = esp_timer_get_time();
-    memset(&s_work, 0, sizeof(s_work));
-    if (srp_start(&s_work, POOL_USER, POOL_PASS) != ESP_OK) {
-      ESP_LOGW(TAG, "precompute failed; M1 will compute inline");
-      continue;
-    }
-    int64_t took = esp_timer_get_time() - t0;
-    int64_t gx_us = s_work.t1_us;
-    int64_t gb_us = s_work.t2_us;
-
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    s_spare = s_work;
-    s_spare_ready = true;
-    xSemaphoreGive(s_lock);
-    sodium_memzero(&s_work, sizeof(s_work));
-
-    ESP_LOGI(TAG, "spare keys ready: g^x=%lld g^b=%lld total=%lld us",
-             (long long)gx_us, (long long)gb_us, (long long)took);
   }
 }
 
@@ -97,7 +117,8 @@ void srp_pool_flush(void) {
   }
   xSemaphoreTake(s_lock, portMAX_DELAY);
   sodium_memzero(&s_spare, sizeof(s_spare));
-  s_spare_ready = false;
+  s_head = s_count = 0;
+  ++s_generation;
   xSemaphoreGive(s_lock);
   xTaskNotifyGive(s_task);
 }
@@ -110,10 +131,11 @@ bool srp_pool_take(srp_session_t *session, const char *username,
   }
   bool took = false;
   xSemaphoreTake(s_lock, portMAX_DELAY);
-  if (s_spare_ready) {
-    *session = s_spare;
-    sodium_memzero(&s_spare, sizeof(s_spare));
-    s_spare_ready = false;
+  if (s_count) {
+    *session = s_spare[s_head];
+    sodium_memzero(&s_spare[s_head], sizeof(s_spare[s_head]));
+    s_head = (s_head + 1) % SRP_POOL_DEPTH;
+    --s_count;
     took = true;
   }
   xSemaphoreGive(s_lock);
