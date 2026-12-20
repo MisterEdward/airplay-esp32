@@ -255,6 +255,19 @@ bool bplist_find_nested_int(const uint8_t *plist, size_t plist_len,
 bool bplist_find_nested_string(const uint8_t *plist, size_t plist_len,
                                const char *dict_key, const char *key,
                                char *out_str, size_t out_capacity);
+// AirPlay bit 50. Artwork borrows the request body until the handler
+// returns. Presence flags distinguish a partial time update from a seek to 0.
+typedef struct {
+  char title[64], artist[64], album[64];
+  uint64_t store, subscription, artist_id, album_id;
+  double elapsed, duration;
+  bool replace, has_elapsed, has_duration, has_lyrics, lyrics;
+  const uint8_t *art;
+  size_t art_len;
+} bplist_npi_t;
+
+bool bplist_now_playing(const uint8_t *plist, size_t len, bplist_npi_t *out);
+
 // A data value, by reference into the plist (no copy): *out points at its
 // first byte. Bounds-checked.
 bool bplist_find_nested_data_ref(const uint8_t *plist, size_t plist_len,

@@ -478,11 +478,16 @@ static void content_item(writer_t *w, unsigned key, const mrp_state_t *s,
       number(w, 24, 1);
     real64(w, 35, s->position);
     real32(w, 39, s->paused ? 0 : 1);
-    if (s->store_id) {
+    if (s->store_id)
       number(w, 54, s->store_id);
-      if (s->lyrics_available)
-        number(w, 55, s->store_id);
-    }
+    if (s->subscription_id)
+      number(w, 55, s->subscription_id);
+    else if (s->store_id && s->lyrics_available)
+      number(w, 55, s->store_id);
+    if (s->artist_id)
+      number(w, 56, s->artist_id);
+    if (s->album_id)
+      number(w, 57, s->album_id);
     real32(w, 59, 1);
     number(w, 64, 1);
     number(w, 65, 1);

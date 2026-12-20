@@ -55,3 +55,26 @@ for cut in range(len(whole)):
 print("PASS: relay {params: {data}} bodies up to 70000 bytes, session "
       "request and empty answer; params.data read in place, every "
       "truncation refused")
+
+
+def npi(fields, policy="update", cmd="updateMRNowPlayingInfo"):
+    values = {"kMRMediaRemoteNowPlayingInfo" + k: v for k, v in fields.items()}
+    packet = {"type": cmd, "params": {"type": "npi-text",
+              "mergePolicy": policy, "params": values}}
+    return subprocess.run([program, "npi"], stdout=subprocess.PIPE,
+                          input=plistlib.dumps(packet, fmt=binary))
+
+
+full = npi(dict(Title="Piesă 🎶", Artist="Apple", Album="Test", Duration=210,
+                ElapsedTime=10.625, iTunesStoreIdentifier=1234,
+                iTunesStoreSubscriptionAdamIdentifier=5678,
+                ArtistiTunesStoreAdamIdentifier=12, AlbumiTunesStoreAdamIdentifier=21,
+                LyricsAvailable=True, ArtworkData=b"x" * 70000), "replace")
+assert full.returncode == 0
+assert full.stdout.decode() == "Piesă 🎶|Apple|Test|1|1|10.625|210.000|1234|5678|12|21|70000|1|1"
+assert npi(dict(ElapsedTime=0)).stdout.startswith(b"|||0|1|0.000|")
+assert npi(dict(ElapsedTime=float("nan"))).stdout.startswith(b"|||0|0|0.000|")
+assert npi(dict(ElapsedTime=-1)).stdout.startswith(b"|||0|0|0.000|")
+assert npi(dict(Title="x" * 62 + "🎶")).stdout.startswith(b"x" * 62 + b"|")
+assert npi({}, cmd="updateMRSupportedCommands").returncode == 2
+print("PASS: Now Playing full, partial, timing, Unicode and large cover")

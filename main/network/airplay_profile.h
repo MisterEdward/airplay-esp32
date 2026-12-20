@@ -27,7 +27,9 @@
 #define AIRPLAY_PROFILE_MDC_450 3
 #define AIRPLAY_PROFILE_INFO_EX 4
 #define AIRPLAY_PROFILE_RCA     5
-#define AIRPLAY_PROFILE_COUNT   6
+// Mode 6 keeps the RCA timing profile but requests plist metadata.
+#define AIRPLAY_PROFILE_NPI     6
+#define AIRPLAY_PROFILE_COUNT   7
 #define AIRPLAY_PROFILE_EXT_MAX 8
 
 typedef struct {

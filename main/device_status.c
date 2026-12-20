@@ -70,15 +70,33 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
       // messages; merge so one update does not wipe the others or reset age_s.
       bool updated_meta = false;
       const rtsp_metadata_t *m = &data->metadata;
+      if (m->npi && (m->replace ||
+                     (m->title[0] && strcmp(m->title, s_meta.title)))) {
+        clear_artwork_locked();
+        memset(&s_meta, 0, sizeof(s_meta));
+        s_meta_valid = false;
+        s_progress.anchor_us = 0;
+      }
       if ((m->title[0] && strcmp(m->title, s_meta.title)) ||
           (m->artist[0] && strcmp(m->artist, s_meta.artist)) ||
           (m->album[0] && strcmp(m->album, s_meta.album)) ||
           (m->store_id && m->store_id != s_meta.store_id)) {
         s_meta.store_id = 0;
+        s_meta.subscription_id = 0;
+        s_meta.album_id = 0;
+        s_meta.artist_id = 0;
         s_meta.lyrics_available = false;
       }
-      if (m->store_id && m->title[0])
+      if (m->store_id && (m->title[0] || m->npi))
         s_meta.store_id = m->store_id;
+      if (m->subscription_id)
+        s_meta.subscription_id = m->subscription_id;
+      if (m->album_id)
+        s_meta.album_id = m->album_id;
+      if (m->artist_id)
+        s_meta.artist_id = m->artist_id;
+      if (m->has_lyrics)
+        s_meta.lyrics_available = m->lyrics_available;
       if (data->metadata.title[0]) {
         strlcpy(s_meta.title, data->metadata.title, sizeof(s_meta.title));
         updated_meta = true;
@@ -91,9 +109,12 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
         strlcpy(s_meta.album, data->metadata.album, sizeof(s_meta.album));
         updated_meta = true;
       }
-      if (data->metadata.duration_secs) {
-        s_meta.duration_secs = data->metadata.duration_secs;
-        s_meta.position_secs = data->metadata.position_secs;
+      if (m->duration_secs) {
+        s_meta.duration_secs = m->duration_secs;
+        updated_meta = true;
+      }
+      if (m->npi ? m->has_elapsed : m->duration_secs != 0) {
+        s_meta.position_secs = m->position_secs;
         s_meta.position_fraction_ms = m->position_fraction_ms;
         mrp_progress_set(&s_progress, esp_timer_get_time());
         updated_meta = true;

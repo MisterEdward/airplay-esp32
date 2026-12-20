@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <inttypes.h>
+#include <math.h>
 #include <string.h>
 
 #include "plist.h"
@@ -1347,7 +1348,7 @@ static bool bplist_doc_lookup(const bplist_doc_t *doc, uint64_t dict_offset,
   const uint8_t *val_refs = key_refs + count * doc->ref_size;
   for (size_t i = 0; i < count; i++) {
     uint64_t key_offset = 0;
-    char found[64];
+    char found[96];
     if (!bplist_doc_object(
             doc, read_be_int(key_refs + i * doc->ref_size, doc->ref_size),
             &key_offset) ||
@@ -1433,16 +1434,9 @@ bool bplist_find_nested_string(const uint8_t *plist, size_t plist_len,
          bplist_read_string(plist, doc.len, offset, out_str, out_capacity);
 }
 
-bool bplist_find_nested_data_ref(const uint8_t *plist, size_t plist_len,
-                                 const char *dict_key, const char *key,
-                                 const uint8_t **out, size_t *out_len) {
-  bplist_doc_t doc;
-  uint64_t offset = 0;
-  if (!bplist_find_nested(plist, plist_len, dict_key, key, &doc, &offset) ||
-      offset >= plist_len) {
-    return false;
-  }
-  plist_len = doc.len;
+static bool bplist_data_ref(const uint8_t *plist, size_t plist_len,
+                            uint64_t offset, const uint8_t **out,
+                            size_t *out_len) {
   const uint8_t marker = plist[offset];
   if ((marker & 0xF0) != BPLIST_DATA) {
     return false;
@@ -1466,6 +1460,128 @@ bool bplist_find_nested_data_ref(const uint8_t *plist, size_t plist_len,
   }
   *out = plist + pos;
   *out_len = (size_t)len;
+  return true;
+}
+
+bool bplist_find_nested_data_ref(const uint8_t *plist, size_t plist_len,
+                                 const char *dict_key, const char *key,
+                                 const uint8_t **out, size_t *out_len) {
+  bplist_doc_t doc;
+  uint64_t offset = 0;
+  if (!bplist_find_nested(plist, plist_len, dict_key, key, &doc, &offset) ||
+      offset >= plist_len) {
+    return false;
+  }
+  return bplist_data_ref(plist, doc.len, offset, out, out_len);
+}
+
+// The generic plist reader expects ASCII keys. Now Playing values may be
+// UTF-16BE. Keep a complete UTF-8 prefix, including surrogate pairs.
+static void npi_string(const bplist_doc_t *d, uint64_t dict, const char *key,
+                       char *out, size_t cap) {
+  uint64_t off;
+  if (!bplist_doc_lookup(d, dict, key, &off))
+    return;
+  unsigned type = d->plist[off] & 0xf0;
+  if (type != BPLIST_STRING && type != BPLIST_UNICODE)
+    return;
+  size_t count, hdr;
+  if (!bplist_parse_count(d->plist, d->len, off, &count, &hdr))
+    return;
+  size_t pos = (size_t)off + hdr, used = 0;
+  size_t width = type == BPLIST_UNICODE ? 2 : 1;
+  if (pos > d->len || count > (d->len - pos) / width)
+    return;
+  for (size_t i = 0; i < count; ++i) {
+    uint32_t cp = read_be_int(d->plist + pos + i * width, width);
+    if (!cp)
+      break;
+    if (cp >= 0xd800 && cp <= 0xdbff) {
+      if (++i >= count)
+        break;
+      uint32_t low = read_be_int(d->plist + pos + i * width, width);
+      if (low < 0xdc00 || low > 0xdfff)
+        break;
+      cp = 0x10000 + ((cp - 0xd800) << 10) + low - 0xdc00;
+    } else if (cp >= 0xdc00 && cp <= 0xdfff) {
+      break;
+    }
+    size_t n = cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+    if (used + n >= cap)
+      break;
+    for (size_t j = n - 1; j > 0; --j) {
+      out[used + j] = (char)(0x80 | (cp & 63));
+      cp >>= 6;
+    }
+    const uint8_t prefix[] = {0, 0, 0xc0, 0xe0, 0xf0};
+    out[used] = (char)(prefix[n] | cp);
+    used += n;
+  }
+  out[used] = 0;
+}
+
+static uint64_t npi_id(const bplist_doc_t *d, uint64_t dict, const char *key) {
+  uint64_t off;
+  int64_t value;
+  if (!bplist_doc_lookup(d, dict, key, &off) ||
+      !bplist_read_int(d->plist, d->len, off, &value) || value <= 0)
+    return 0;
+  return (uint64_t)value;
+}
+
+static bool npi_time(const bplist_doc_t *d, uint64_t dict, const char *key,
+                     double *out) {
+  uint64_t off;
+  double time;
+  if (!bplist_doc_lookup(d, dict, key, &off))
+    return false;
+  if (!bplist_read_real(d->plist, d->len, off, &time)) {
+    int64_t seconds;
+    if (!bplist_read_int(d->plist, d->len, off, &seconds))
+      return false;
+    time = (double)seconds;
+  }
+  if (!isfinite(time) || time < 0 || time > UINT32_MAX)
+    return false;
+  *out = time;
+  return true;
+}
+
+bool bplist_now_playing(const uint8_t *plist, size_t len, bplist_npi_t *out) {
+  bplist_doc_t d;
+  uint64_t dict, off;
+  char type[40], policy[16];
+  if (!out || !bplist_find_nested_string(plist, len, NULL, "type", type,
+                                          sizeof(type)) ||
+      strcmp(type, "updateMRNowPlayingInfo") ||
+      !bplist_find_nested_string(plist, len, "params", "type", type,
+                                 sizeof(type)) ||
+      strcmp(type, "npi-text") ||
+      !bplist_find_nested(plist, len, "params", "params", &d, &dict) ||
+      (plist[dict] & 0xf0) != BPLIST_DICT)
+    return false;
+  memset(out, 0, sizeof(*out));
+  out->replace = bplist_find_nested_string(plist, len, "params", "mergePolicy",
+                                           policy, sizeof(policy)) &&
+                 !strcmp(policy, "replace");
+#define NPI "kMRMediaRemoteNowPlayingInfo"
+  npi_string(&d, dict, NPI "Title", out->title, sizeof(out->title));
+  npi_string(&d, dict, NPI "Artist", out->artist, sizeof(out->artist));
+  npi_string(&d, dict, NPI "Album", out->album, sizeof(out->album));
+  out->store = npi_id(&d, dict, NPI "iTunesStoreIdentifier");
+  out->subscription = npi_id(&d, dict, NPI "iTunesStoreSubscriptionAdamIdentifier");
+  out->artist_id = npi_id(&d, dict, NPI "ArtistiTunesStoreAdamIdentifier");
+  out->album_id = npi_id(&d, dict, NPI "AlbumiTunesStoreAdamIdentifier");
+  out->has_duration = npi_time(&d, dict, NPI "Duration", &out->duration);
+  out->has_elapsed = npi_time(&d, dict, NPI "ElapsedTime", &out->elapsed);
+  if (bplist_doc_lookup(&d, dict, NPI "LyricsAvailable", &off) &&
+      (plist[off] == 8 || plist[off] == 9)) {
+    out->has_lyrics = true;
+    out->lyrics = plist[off] == 9;
+  }
+  if (bplist_doc_lookup(&d, dict, NPI "ArtworkData", &off))
+    bplist_data_ref(plist, d.len, off, &out->art, &out->art_len);
+#undef NPI
   return true;
 }
 

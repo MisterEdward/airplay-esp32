@@ -51,6 +51,26 @@ static int extract(void) {
 int main(int argc, char **argv) {
   request_t req = {0};
   uint8_t *data = NULL;
+  if (argc == 2 && strcmp(argv[1], "npi") == 0) {
+    static uint8_t input[128 * 1024];
+    size_t n = fread(input, 1, sizeof(input), stdin);
+    bplist_npi_t info;
+    if (!bplist_now_playing(input, n, &info))
+      return 2;
+    if (n < 4096) {
+      bplist_npi_t tmp;
+      for (size_t i = 0; i < n; ++i)
+        if (bplist_now_playing(input, i, &tmp))
+          return 3;
+    }
+    printf("%s|%s|%s|%d|%d|%.3f|%.3f|%llu|%llu|%llu|%llu|%zu|%d|%d",
+           info.title, info.artist, info.album, info.replace, info.has_elapsed,
+           info.elapsed, info.duration, (unsigned long long)info.store,
+           (unsigned long long)info.subscription,
+           (unsigned long long)info.artist_id, (unsigned long long)info.album_id,
+           info.art_len, info.has_lyrics, info.lyrics);
+    return 0;
+  }
   if (argc == 2 && strcmp(argv[1], "extract") == 0) {
     return extract();
   }

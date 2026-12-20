@@ -38,7 +38,8 @@ typedef struct {
   uint32_t duration_secs;           // Total track duration in seconds
   uint16_t position_fraction_ms;    // Fraction from an RTP progress report
   uint32_t position_secs;           // Current playback position in seconds
-  uint64_t store_id;
+  uint64_t store_id, subscription_id, album_id, artist_id;
+  bool npi, replace, has_elapsed, has_lyrics;
   bool lyrics_available;
   bool has_artwork;                 // Whether artwork is available
   bool clear_artwork;               // Sender cleared artwork (e.g. image/none)

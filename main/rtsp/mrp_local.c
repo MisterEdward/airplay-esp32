@@ -207,6 +207,8 @@ static bool snapshot(struct mrp_local *l) {
   // still resolve to the same song even if the image arrived separately.
   if (item || seq != l->art_seq || session.stream_paused != s->paused ||
       meta.store_id != s->store_id ||
+      meta.subscription_id != s->subscription_id ||
+      meta.album_id != s->album_id || meta.artist_id != s->artist_id ||
       meta.lyrics_available != s->lyrics_available ||
       meta.has_artwork != s->has_art || meta.duration_secs != s->duration ||
       meta.position_secs != l->meta.position_secs ||
@@ -228,6 +230,9 @@ static bool snapshot(struct mrp_local *l) {
       .artist = l->meta.artist,
       .album = l->meta.album,
       .store_id = meta.store_id,
+      .subscription_id = meta.subscription_id,
+      .artist_id = meta.artist_id,
+      .album_id = meta.album_id,
       .lyrics_available = meta.lyrics_available,
       .duration = meta.duration_secs,
       .position = mrp_progress_position(

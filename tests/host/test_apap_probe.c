@@ -168,6 +168,11 @@ static void test_info(void) {
     /* Profile 5 adds extended bit 68 (receiver chooses anchor). */
     const char *want_fex =
         mode == AIRPLAY_PROFILE_RCA ? "AEpcQEDDARgQAQ" : "AEpcQEDDARgAAQ";
+    if (mode == AIRPLAY_PROFILE_NPI) {
+      want_fex = "AEpcQEDDBRgQAQ";
+      assert(airplay_profile_build(mode, stock | 0x38000, &p) == 0);
+      assert(p.features == 0x1805C340405C4A00ULL);
+    }
     if (p.info_fex) {
       assert(airplay_profile_fex(&p, fex, sizeof(fex)) == 14);
       assert(strcmp(fex, want_fex) == 0);
