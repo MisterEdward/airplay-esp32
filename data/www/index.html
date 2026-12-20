@@ -225,13 +225,24 @@ body:has(#lyrics[open]) { overflow:hidden }
   -webkit-mask-image:linear-gradient(transparent,#000 13%,#000 85%,transparent) }
 #lyr-lines::-webkit-scrollbar { display:none }
 #lyr-lines::before,#lyr-lines::after { content:""; display:block; height:18% }
-#lyr-lines.timed::before { height:38% }
-#lyr-lines.timed::after { height:58% }
+/* Park the first glyph about a tenth of the way down. Fade by distance
+   within the viewport, including while rows are moving past one another. */
+#lyr-lines.timed {
+  --type:clamp(25px,min(8.15vw,5.25dvh),44px);
+  --fade:linear-gradient(transparent, #000 10%, #000 27%, #000c 51%, #0004 86%, transparent);
+  mask-image:var(--fade); -webkit-mask-image:var(--fade);
+}
+#lyr-lines.timed.manual {
+  --fade:linear-gradient(transparent,#000 9%,#000 85%,transparent)
+}
+#lyr-lines.timed::before { font-size:var(--type); height:max(0px,calc(10% - .65em)) }
+#lyr-lines.timed::after { height:100% }
 #lyr-lines p { font-size:clamp(26px,5vw,41px); font-weight:680; letter-spacing:-.028em;
   line-height:1.22; overflow-wrap:anywhere; padding:.41em 0; white-space:pre-line;
-  transition:opacity .28s,transform .28s; transform-origin:left center }
-#lyr-lines.timed p { opacity:.5; transform:scale(.94) }
-#lyr-lines.timed p[aria-current] { opacity:1; transform:none; text-shadow:0 2px 22px #ffffff25 }
+  transition:opacity .14s ease-out }
+#lyr-lines.timed p { opacity:.43; font-size:var(--type); font-weight:700; line-height:1.19; padding:0 }
+#lyr-lines.timed p[aria-current] { opacity:1 }
+#lyr-lines.timed.rolling p[aria-current] { opacity:.43; transition-duration:65ms }
 #lyr-lines.timed.manual p { opacity:.8 }
 #lyr-lines.timed.manual p[aria-current] { opacity:1 }
 #lyr-notice { position:absolute; inset:10%; display:flex; flex-direction:column; text-align:center;
@@ -256,6 +267,7 @@ body:has(#lyrics[open]) { overflow:hidden }
 }
 @media(max-height:500px) {
  .lyr-top { padding-top:8px } #lyr-art { width:38px; height:38px }
+ #lyr-lines.timed { --type:21px }
  #lyr-lines p { font-size:21px; padding:.22em 0 } .lyr-tools { margin-top:4px }
  .lyr-foot { padding-bottom:8px } .lyr-stage { margin-top:4px }
 }
@@ -279,13 +291,12 @@ body:has(#lyrics[open]) { overflow:hidden }
 #lyr-feedback:not(:empty),#control-message:not(:empty) { font-size:13px; font-weight:600; text-align:center; padding:6px }
 #lyrics #lyr-lines button { display:block; text-align:left; font:inherit; letter-spacing:inherit;
   white-space:inherit; color:inherit; background:none; border:none; width:100%;
-  border-radius:10px; padding:.41em 0; min-height:0; opacity:1; touch-action:manipulation }
-#lyr-lines.timed p { padding:0 }
+  border-radius:10px; padding:.53em 0; min-height:0; opacity:1; touch-action:manipulation }
 #lyr-lines.timed p:has(:focus-visible),#lyr-lines.timed p:has(.pending),
-#lyr-lines.seekable p:active { opacity:1; filter:none }
+#lyr-lines.seekable p:active { opacity:1 }
 #lyrics #lyr-lines button.pending { text-shadow:0 0 18px #fffa }
 @media(hover:hover) {
-  #lyr-lines.seekable p:hover { opacity:.95; filter:none }
+  #lyr-lines.seekable p:hover { opacity:.95 }
 }
 @media(max-height:460px),(max-width:360px) {
   #lyr-hint { display:none }
@@ -306,8 +317,6 @@ body:has(#lyrics[open]) { overflow:hidden }
 @media(prefers-reduced-motion:no-preference) {
   #lyrics[open] { animation:rise .38s cubic-bezier(.17,.8,.22,1) }
   @keyframes rise { from { opacity:0; transform:translateY(30px) scale(.978) } }
-  #lyr-lines.timed p { transition:opacity .42s ease, transform .55s cubic-bezier(.18,.84,.25,1),filter .38s }
-  #lyr-lines.timed:not(.manual) p:not([aria-current],:hover,:focus-within,:has(.pending)) { filter:blur(.65px) }
 }
 </style></head>
 <body class="listening">
@@ -962,36 +971,41 @@ const lyricsView = (() => {
       (duration ? Math.abs(t.duration-duration) : 0);
     return options.sort((a,b)=>score(b)-score(a))[0];
   }
-  // Move the scroll origin once, then let each nearby row settle in turn.
-  // Keep the text scale independent from its vertical motion.
-  let motions = [];
+  // Keep the playhead (active) separate from the line moving into place.
+  // The reference takes about half a second, with ~20 ms between rows.
+  const rollMs = 500, rippleMs = 20;
+  let motions = [], target = -1;
   function stopMotion() {
     for (const animation of motions) animation.cancel();
     motions = [];
   }
-  function follow(animate) {
-    const node = lines.children[active];
-    if (!node || manual) return;
-    const height = lines.clientHeight, before = lines.scrollTop;
-    const origin = node.offsetTop;
-    const smooth = animate && !reduceMotion.matches && node.animate;
-    const rows = [];
+  function follow(index, duration = 0) {
+    if (manual) return;
+    const node = lines.children[index];
+    const smooth = node && duration > 0 && !reduceMotion.matches && node.animate;
+    const rows = [], height = lines.clientHeight;
     if (smooth) {
-      for (let i=Math.max(0,active-12);i<=Math.min(active+14,times.length-1);i++) {
+      // Measure before cancelling a previous animation, including on rapid seeks.
+      for (let i=Math.max(0,index-12);i<=Math.min(index+18,times.length-1);i++) {
         const row = lines.children[i];
-        if (Math.abs(row.offsetTop-node.offsetTop) <= height*1.35)
+        if (Math.abs(row.offsetTop-node.offsetTop) <= height*1.5)
           rows.push([row,row.getBoundingClientRect().top,i]);
       }
     }
     stopMotion();
-    lines.scrollTop = origin - height*.36;
-    if (!smooth || Math.abs(before-lines.scrollTop)<1) return;
-    const travel = Math.min(140,height*.42);
+    target = index;
+    lines.scrollTop = node ? node.offsetTop - lines.firstElementChild.offsetTop : 0;
+    if (!smooth) return;
+    const travel = Math.max(height*.65,node.offsetHeight);
     const offsets = rows.map(([row,y])=>Math.max(-travel,Math.min(travel,y-row.getBoundingClientRect().top)));
-    motions = rows.map(([row,,i],idx)=>row.animate(
-      [{translate:'0 '+offsets[idx]+'px'},{translate:'0 0'}],
-      {duration:670, delay:Math.min(6,Math.max(0,i-active+1))*28,
-       easing:'cubic-bezier(.2,.8,.18,1)',fill:'backwards'}));
+    const step = rippleMs * duration / rollMs;
+    for (const [j,[row,,i]] of rows.entries()) {
+      if (Math.abs(offsets[j]) < .5) continue;
+      motions.push(row.animate(
+        [{translate:'0 '+offsets[j]+'px'},{translate:'0 0'}],
+        {duration,delay:Math.min(10,Math.max(0,i-index+1))*step,
+         easing:'cubic-bezier(.22,.25,.23,1)',fill:'backwards'}));
+    }
   }
   let seekSid = 0, seeking = null;
   function setSeekable(sid) {
@@ -1037,33 +1051,50 @@ const lyricsView = (() => {
     }
   });
   function tick() {
+    clearTimeout(timer);
     if (!panel.open || !song || document.hidden || !statusOkay) return;
     const pos = Math.min(song.duration_s || Infinity,clock+(moving ? (performance.now()-sampled)/1000 : 0));
     put('lyr-clock',clockText(pos));
     el('lyr-progress').style.width = (song.duration_s ? 100*pos/song.duration_s : 0)+'%';
+    if (moving) timer=setTimeout(tick,100);
     if (!times.length) return;
     let lo = 0, hi = times.length;
     while (lo < hi) {
       const m = (lo+hi)>>1;
       if (times[m] <= pos+shift) lo=m+1; else hi=m;
     }
-    const next = lo-1;
-    if (next === active) return;
-    const animate = active >= 0;
-    lines.children[active]?.removeAttribute('aria-current');
-    active = next;
-    if (active >= 0) {
-      lines.children[active].setAttribute('aria-current','true');
-      follow(animate);
-    } else if (!manual) lines.scrollTop=0;
+    const previous = active;
+    active = lo-1;
+    if (active !== previous) {
+      lines.children[previous]?.removeAttribute('aria-current');
+      lines.children[active]?.setAttribute('aria-current','true');
+    }
+    // Only anticipate continuous playback. Do not advance the lyric clock,
+    // a paused song, a user browsing the text, or the seek timestamps.
+    const left = (times[lo] - pos - shift)*1000;
+    const lead = Math.min(rollMs,(times[lo]-times[active])*480);
+    const roll = moving && !manual && !seeking && !reduceMotion.matches &&
+      active >= 0 && left <= lead && left > 0 && times[lo]-shift < song.duration_s;
+    const destination = roll ? lo : active;
+    lines.classList.toggle('rolling',roll);
+    if (!manual && destination !== target) {
+      follow(destination,roll ? left : previous >= 0 ? rollMs : 0);
+    }
+    // Land precisely at the two boundaries between regular clock ticks.
+    const until = roll ? left : left-lead;
+    if (moving && until > 0 && until < 100) {
+      clearTimeout(timer);
+      timer=setTimeout(tick,Math.ceil(until));
+    }
   }
   function browse() {
-    if (!times.length) return;
-    stopMotion(); manual=true; lines.classList.add('manual'); el('lyr-follow').hidden=false;
+    if (!times.length || manual) return;
+    stopMotion(); manual=true; lines.classList.remove('rolling');
+    lines.classList.add('manual'); el('lyr-follow').hidden=false;
   }
   function resume() {
     manual=false; lines.classList.remove('manual'); el('lyr-follow').hidden=true;
-    if (active < 0) lines.scrollTop=0; else follow(true);
+    follow(active,rollMs);
   }
   for (const event of ['touchmove','wheel'])
     lines.addEventListener(event,browse,{passive:true});
@@ -1073,7 +1104,10 @@ const lyricsView = (() => {
   });
   lines.addEventListener('focusin',e=>{ if(e.target.matches('button:focus-visible')) browse(); });
   el('lyr-follow').onclick=resume;
-  window.addEventListener('resize',()=>{if(panel.open)follow(false)});
+  new ResizeObserver(()=>{ if(panel.open && times.length) follow(target); }).observe(lines);
+  reduceMotion.addEventListener('change',()=>{
+    if (panel.open) { stopMotion(); tick(); }
+  });
   function adjust(v) {
     shift=Math.max(-10,Math.min(10,v));
     put('lyr-offset',(shift>0?'+':'')+shift.toFixed(1)+' s');
@@ -1189,7 +1223,7 @@ const lyricsView = (() => {
     delay=setTimeout(()=>load(key,np),250);
   }
   function close() {
-    cancel(); clearInterval(timer); clearInterval(poll);
+    cancel(); clearTimeout(timer); clearInterval(poll);
     seekSid=0;
     lines.replaceChildren(); currentKey=null; song=null; canvasKey='';
     el('lyr-art').hidden=true;
@@ -1197,7 +1231,7 @@ const lyricsView = (() => {
   toggle.onclick=()=>{
     panel.showModal(); currentKey=null;
     update(snapshot); refreshStatus();
-    timer=setInterval(tick,100); poll=setInterval(refreshStatus,1000);
+    poll=setInterval(refreshStatus,1000);
   };
   el('lyr-retry').onclick=()=>{ loaded=null; currentKey=null; update(snapshot); };
   el('lyr-close').onclick=()=>panel.close();
