@@ -97,3 +97,67 @@ int main(void) {
   puts("PASS: stop during recv, accept, early close and slow reader");
 }
 """)
+
+server = "rtsp/rtsp_server"
+run("handover", r"""
+typedef struct {
+  bool claimed, should_stop, is_old, remote_control;
+  void *task, *conn;
+} client_slot_t;
+#define RTSP_MAX_CLIENTS 4
+static client_slot_t clients[RTSP_MAX_CLIENTS], *pending_slot;
+static int current_slot, elapsed, release_at, claims, cancel_at;
+static bool server_running = true;
+#define mdns_airplay_set_relay(...) ((void)0)
+static void rtsp_conn_claim(void *conn) {
+  assert(locked && conn && !clients[0].claimed);
+  ++claims;
+}
+static void signal_old_client_stop(int i) {
+  assert(locked && clients[i].claimed);
+  clients[i].should_stop = clients[i].is_old = true;
+}
+static void close_remote_controls(void) { assert(locked); }
+static void vTaskDelay(int ms);
+""" + part(server, "#define HANDOVER_WAIT_MS", "// Guards slot->conn")
+    + part(server, "static bool claim_session(", "// Process buffered RTSP")
+    + r"""
+static void vTaskDelay(int ms) {
+  elapsed += ms;
+  assert(!locked && current_slot == 0 && !claims);
+  assert(!clients[1].claimed && pending_slot == &clients[1]);
+  if (elapsed == 20) {
+    // A third request cannot jump the queue or evict the reservation.
+    assert(pick_slot_for_new_client() == 2);
+    assert(!claim_session(&clients[2]) && clients[2].should_stop);
+  }
+  if (elapsed == release_at) clients[0].claimed = false;
+  if (elapsed == cancel_at) clients[1].should_stop = true;
+}
+static void start(void) {
+  for (int i = 0; i < RTSP_MAX_CLIENTS; ++i)
+    clients[i] = (client_slot_t){.task=clients, .conn=&clients[i]};
+  clients[0].claimed = true;
+  elapsed = current_slot = claims = cancel_at = 0;
+}
+int main(void) {
+  for (release_at = 20; release_at <= 2520; release_at += 20) {
+    start();
+    bool ok = claim_session(&clients[1]);
+    assert(!locked && !pending_slot);
+    assert(ok == (release_at <= 2500));
+    assert(claims == ok && current_slot == ok && clients[1].claimed == ok);
+    assert(elapsed <= 2500);
+    if (!ok) {
+      assert(clients[1].should_stop && clients[0].claimed);
+      clients[0].claimed = false;
+      assert(claim_session(&clients[3]) && claims == 1);
+    }
+  }
+  start();
+  cancel_at = 80;
+  assert(!claim_session(&clients[1]) && !pending_slot && !claims);
+  assert(clients[0].claimed && elapsed == 80);
+  puts("PASS: release through 2500 ms, timeout, retry, A/B/C and cancellation");
+}
+""")
