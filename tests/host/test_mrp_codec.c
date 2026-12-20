@@ -1,3 +1,4 @@
+#include "mrp_artwork.h"
 #include "mrp_codec.h"
 #include <assert.h>
 #include <stdio.h>
@@ -84,6 +85,13 @@ int main(void) {
   assert(width == 256 && height == 384);
   assert(mrp_art_size(jpeg, sizeof(jpeg), &width, &height));
   assert(width == 512 && height == 320);
+  assert(!mrp_preview_size(width, height));
+  assert(mrp_preview_size(512, 512));
+  assert(mrp_preview_size(600, 600));
+  assert(!mrp_preview_size(600, 512));
+  assert(!mrp_preview_size(512, 600));
+  assert(!mrp_preview_size(601, 601));
+  assert(!mrp_preview_size(0, 0));
   memcpy(art, jpeg, sizeof(jpeg));
   art[5] = 0;
   assert(!mrp_art_size(art, sizeof(art), &width, &height));

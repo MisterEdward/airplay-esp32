@@ -441,7 +441,7 @@ accepts `kb` for the next SETUP and the following volatile switches.
   `/api/dropouts` for gaps after the seek. A native reply takes priority
   before the fallback starts. Other senders always use the native relay.
   On the S3 HiFi build the controller tasks share one 320 px preview per
-  artwork sequence for 512 px JPEGs over 48 KiB. Check the debug log for
+  artwork sequence for square 512 or 600 px JPEGs over 48 KiB. Check for
   one `preview seq=` line and multiple `queue` replies with the same size
   across controllers. The cache validates against the current artwork
   even on hits. A clear or a sequence change during conversion invalidates
