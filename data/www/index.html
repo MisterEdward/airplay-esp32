@@ -118,18 +118,18 @@ body.listening { background:#789ca6; min-height:100dvh }
 body.listening .mast { position:absolute; inset:0 0 auto; color:#273f49 }
 #scene { position:relative; min-height:100vh; min-height:100dvh; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; padding:clamp(124px,19vh,200px) clamp(20px,5vw,80px) clamp(26px,5vh,60px) }
 .landscape { position:absolute; inset:0; width:100%; height:100%; z-index:0 }
-.scene-title,.player,.scene-foot { position:relative; z-index:1 }
+.scene-title,.player { position:relative; z-index:1 }
 .scene-title { display:grid; gap:9px; align-self:flex-start; color:#29424a }
 .scene-title h1 { font-size:clamp(42px,6.1vw,90px); font-weight:560; letter-spacing:-.042em; text-shadow:0 1px 14px #e6e9d54a }
 .scene-title .eyebrow { color:#405c62; letter-spacing:.19em }
-.player { width:min(820px,100%); align-self:center; padding:22px 22px 15px; border-radius:30px; isolation:isolate; overflow:hidden;
+.player { width:min(820px,100%); align-self:center; padding:24px 26px 20px; border-radius:30px; isolation:isolate; overflow:hidden;
  background:linear-gradient(115deg,#e9f4edb8 0%,#d1e4df96 33%,#f4dfc3a6 61%,#b5d5d6a8 100%);
  border:1px solid #ffffffc4; box-shadow:inset 0 1px 2px #fff,inset 0 -2px 6px #f4ffff60,0 16px 42px #203b4d38,0 2px 6px #243e4d24;
  backdrop-filter:blur(24px) saturate(135%); -webkit-backdrop-filter:blur(24px) saturate(135%); color:#203944 }
-.player-main { display:flex; align-items:center; gap:17px; min-width:0 }
-/* Concentric with .player: 30px radius - (1px border + 22px pad) inset = 7px */
-.disc { width:68px; height:68px; flex:none; align-self:flex-start; border-radius:7px; overflow:hidden; box-shadow:0 3px 8px #28485330;
- background:linear-gradient(145deg,#7197a0,#426675 50%,#284b5b) }
+.player-main,.player-song { display:flex; align-items:center; gap:20px; min-width:0 }
+.player-song { flex:1 }
+.disc { width:88px; aspect-ratio:1; flex:none; border-radius:13px; overflow:hidden;
+  box-shadow:0 3px 8px #28485330; background:linear-gradient(145deg,#7197a0,#426675 50%,#284b5b) }
 .disc svg,.disc img { width:100%; height:100%; display:block }
 .disc img { object-fit:cover }
 .player::before { content:''; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none; opacity:0; transition:opacity .9s ease;
@@ -141,26 +141,42 @@ body.listening .mast { position:absolute; inset:0 0 auto; color:#273f49 }
 .player.tinted .disc { box-shadow:0 4px 10px rgb(var(--art-ink) / .32) }
 .progress i { transition:background .9s ease }
 .player-copy { min-width:0; flex:1 }
-.player-copy .eyebrow { color:#405d64; font-size:10px; letter-spacing:.14em }
-#track { font-size:clamp(22px,3vw,34px); font-weight:600; letter-spacing:-.032em; line-height:1.15; overflow-wrap:anywhere; margin:2px 0 }
-#artist { font-size:14px; color:#405c65; overflow-wrap:anywhere }
-.player-state { display:grid; text-align:right; justify-items:end; gap:4px; min-width:80px }
-.player-state strong { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:650 }
-.player-state small { font-size:13px; color:#405b63 }
-.remote { display:flex; gap:6px; margin:2px 0 1px }
-.remote button { width:34px; height:34px; min-height:0; padding:0; border-radius:50%; border:1px solid #ffffff70; background:#ffffff4d; color:#203944;
- backdrop-filter:blur(6px); transition:background .2s, transform .12s }
-.remote button:hover:not(:disabled) { background:#ffffffa8; border-color:#ffffffc0 }
-.remote button:active:not(:disabled) { transform:scale(.92) }
-.remote button.main { width:40px; height:40px; background:#ffffff80 }
-.remote svg { width:16px; height:16px; fill:currentColor; display:block }
-.remote button.main svg { width:18px; height:18px }
+#track { font-size:clamp(23px,3vw,29px); font-weight:650; letter-spacing:-.033em;
+  line-height:1.12; text-wrap:balance; overflow-wrap:anywhere }
+#artist { margin-top:5px; font-size:16px; font-weight:500; line-height:1.32; color:#38545e;
+  overflow-wrap:anywhere }
+.player:has(#sender:not([hidden])) #artist { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.sender { display:flex; gap:6px; align-items:center; align-self:flex-start;
+  max-width:26%; padding-top:2px; color:#254a56; font-size:14px; font-weight:600 }
+.sender svg { width:21px; height:21px; flex:none }
+#source-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#timeline { display:flex; align-items:center; gap:13px; margin:18px 0 12px; color:#38545e;
+  font-variant-numeric:tabular-nums; font-size:12px; font-weight:550 }
+#timeline .progress { flex:1; height:4px; margin:0 }
+.player-controls { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:center; gap:12px }
+.player-controls:has(> :not([hidden])) { margin-top:14px }
+#open-lyrics { grid-column:1; grid-row:1; justify-self:start; gap:7px; padding:0 14px;
+  min-height:40px; background:#ffffff40; border:1px solid #ffffff72; font-weight:600 }
+#open-lyrics svg { width:18px; height:18px; fill:currentColor }
+.remote { grid-column:2; grid-row:1; display:flex; align-items:center; gap:12px }
+.remote button { color:inherit; width:46px; height:46px; padding:0; border:0;
+  background:transparent; transition:transform .15s,background .2s }
+.remote button.main { width:54px; height:54px; background:#203944; color:#fff;
+  box-shadow:0 3px 10px #18384024,inset 0 1px 0 #ffffff35 }
+.remote svg { width:25px; height:25px; fill:currentColor; display:block }
+.remote button.main svg { width:26px; height:26px }
+@media(hover:hover) {
+  .remote button:hover:not(:disabled),#open-lyrics:hover { background:#ffffff70 }
+  .remote button.main:hover:not(:disabled) { background:#305562 }
+}
+.remote button:active:not(:disabled),#open-lyrics:active { transform:scale(.92) }
+.player-controls .level,#volume { grid-column:3; grid-row:1; justify-self:end }
+.player-controls .level { width:min(100%,192px); gap:9px; font-weight:600 }
+#volume { color:#38545e; font-weight:550; white-space:nowrap }
 .progress { height:3px; border-radius:5px; background:#345a652b; overflow:hidden; margin-top:15px }
 .progress i { display:block; height:100%; background:#345c64; border-radius:5px; width:0 }
 .time-row { display:flex; justify-content:space-between; font-size:11px; color:#405b63; font-variant-numeric:tabular-nums; margin-top:4px }
-.scene-foot { color:#e7f0ec; display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:12px; letter-spacing:.02em; margin-top:14px }
-.scene-foot .pill { background:#263e4a50; color:#f0f5ef; border:1px solid #ffffff38; backdrop-filter:blur(8px) }
-.scene-foot .dot.on { background:#a7dfbd; box-shadow:0 0 0 3px #a7dfbd2b }
 body:not(.listening) .mast { border-bottom:1px solid var(--line); background:#faf9f4 }
 #scene .bottom { width:min(820px,100%); align-self:center; position:relative; z-index:1 }
 #scene .bottom .player { width:100% }
@@ -169,17 +185,33 @@ body:not(.listening) .mast { border-bottom:1px solid var(--line); background:#fa
  #scene { padding-top:148px; padding-bottom:22px; background:#73959e }
  .scene-title h1 { font-size:clamp(39px,10vw,62px) }
  .landscape { width:100%; height:100% }
- .player { padding:14px 14px 12px; border-radius:24px }
- .disc { width:49px; height:49px; border-radius:9px } /* 24px - (1px + 14px) */
- .player-main { gap:10px }
- .player-state { min-width:0 } .player-state strong { font-size:13px } .player-state small { font-size:11px }
- .remote button { width:30px; height:30px } .remote button.main { width:34px; height:34px }
- #track { font-size:23px } #artist { font-size:12px }
- .scene-foot { margin-top:10px; font-size:10px }
+ .player { padding:18px; border-radius:26px }
+ .disc { width:76px; border-radius:11px }
+ .player-main,.player-song { gap:14px }
+ #track { font-size:22px } #artist { font-size:14px }
+ .remote { gap:5px }
+ .remote button.main { width:50px; height:50px }
+ .player-controls .level { gap:6px }
 }
-@media(max-width:380px) {
- .player-state small { display:none }
- .scene-foot span:last-child { display:none }
+@media(max-width:580px) {
+ #scene { gap:28px; padding:clamp(110px,16vh,148px) 16px max(20px,env(safe-area-inset-bottom)) }
+ .player { display:grid; grid-template-columns:auto minmax(0,1fr);
+   grid-template-areas:"lyrics sender" "song song" "clock clock" "transport transport" "level level" "feedback feedback";
+   align-items:center; padding:16px 18px }
+ .player-main,.player-controls { display:contents }
+ .player-song { grid-area:song }
+ .player:has(.sender:not([hidden]),#open-lyrics:not([hidden])) .player-song { margin-top:12px }
+ #artist .album { display:none }
+ .sender { grid-area:sender; max-width:100%; align-self:center; justify-self:end; padding:0; font-size:13px }
+ #timeline { grid-area:clock; margin:16px 0 0; gap:10px }
+ .remote { grid-area:transport; justify-self:center; gap:16px; margin-top:10px }
+ #open-lyrics { grid-area:lyrics; padding:0 12px; min-height:40px; font-size:13px }
+ .player-controls .level,#volume { grid-area:level; margin-top:8px }
+ .player-controls .level { width:100%; gap:10px; margin:8px 0 -6px }
+ #control-message { grid-area:feedback }
+ #control-message:empty { display:none }
+ .disc { width:clamp(62px,19vw,84px) }
+ #track { font-size:clamp(18px,5.25vw,23px) }
 }
 .event { border-bottom:1px solid var(--line); padding:10px 0 }
 .event summary { display:flex; align-items:center; justify-content:space-between; gap:12px; list-style:none }
@@ -191,11 +223,6 @@ body:not(.listening) .mast { border-bottom:1px solid var(--line); background:#fa
 .event > p,.event > .fields { margin:10px 0 }
 
 /* Lyrics is opt-in. The speaker supplies the clock. The browser renders LRC. */
-#open-lyrics { gap:6px; min-height:32px; padding:4px 14px; margin:1px 0 -3px;
-  color:#183d46; font-size:13px; background:#fff6; border-color:#fff8 }
-#open-lyrics svg { width:17px; height:17px; fill:currentColor }
-.time-row { align-items:center }
-#timeline:has(#elapsed[hidden]) .time-row { justify-content:center }
 body:has(#lyrics[open]) { overflow:hidden }
 #lyrics { width:min(780px,100%); max-width:none; height:min(870px,94dvh); max-height:none;
   margin:auto; padding:0; border:0; border-radius:32px; color:#fff; background:#182f3c;
@@ -239,7 +266,11 @@ body:has(#lyrics[open]) { overflow:hidden }
 #lyr-lines.timed::after { height:100% }
 #lyr-lines p { font-size:clamp(26px,5vw,41px); font-weight:680; letter-spacing:-.028em;
   line-height:1.22; overflow-wrap:anywhere; padding:.41em 0; white-space:pre-line;
-  transition:opacity .14s ease-out }
+  transition:opacity .14s ease-out,filter .36s cubic-bezier(.22,.7,.25,1) }
+/* Keep the incoming line sharp by the time the highlight changes. */
+#lyr-lines.timed:not(.manual) p:not([aria-current],:active,:has(:focus-visible,.pending)) {
+  filter:var(--softness,none)
+}
 #lyr-lines.timed p { opacity:.43; font-size:var(--type); font-weight:700; line-height:1.19; padding:0 }
 #lyr-lines.timed p[aria-current] { opacity:1 }
 #lyr-lines.timed.rolling p[aria-current] { opacity:.43; transition-duration:65ms }
@@ -285,7 +316,7 @@ body:has(#lyrics[open]) { overflow:hidden }
 .level input:active::-webkit-slider-thumb { transform:scale(1.25) }
 .level input::-moz-range-thumb { width:16px; height:16px; border:0; border-radius:50%;
   background:#fff; box-shadow:0 1px 5px #15344155 }
-.player .level { margin:5px 0 -7px }
+
 #lyrics .level { color:#fffffff2; --rail:#ffffff40; margin:4px 0 -10px }
 #lyr-hint { display:block; font-size:12px; font-weight:500; color:#ffffffb8; margin-top:2px }
 #lyr-feedback:not(:empty),#control-message:not(:empty) { font-size:13px; font-weight:600; text-align:center; padding:6px }
@@ -303,16 +334,6 @@ body:has(#lyrics[open]) { overflow:hidden }
   #lyrics .level { margin:-3px 0 }
   #lyr-sync button { width:36px; height:36px }
   #lyr-sync #lyr-offset { width:50px }
-}
-@media(max-width:540px) {
-  .player-main { display:grid; grid-template-columns:49px minmax(0,1fr); align-items:center }
-  .player-state { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between }
-  .player-state:has(.remote:not([hidden])) small { display:none }
-  .player-state .remote { margin:0 }
-  .remote button { width:38px; height:38px }
-  .remote button.main { width:42px; height:42px }
-  .progress { margin-top:12px }
-  #scene { gap:28px; padding-top:clamp(112px,17vh,148px) }
 }
 @media(prefers-reduced-motion:no-preference) {
   #lyrics[open] { animation:rise .38s cubic-bezier(.17,.8,.22,1) }
@@ -361,30 +382,42 @@ body:has(#lyrics[open]) { overflow:hidden }
 
 <div class="scene-title"><span class="eyebrow">Fable audio system</span><h1>Listening room</h1></div>
 <div class="bottom">
-<section class="player" aria-label="Now playing"><canvas id="fluid" aria-hidden="true"></canvas>
+<section class="player" aria-label="Now playing" aria-describedby="play-state"><canvas id="fluid" aria-hidden="true"></canvas>
 <div class="player-main">
+<div class="player-song">
 <div class="disc" aria-hidden="true">
 <img id="artwork" alt="" hidden>
 <svg id="artwork-fallback" viewBox="0 0 70 70"><defs><linearGradient id="discLight" x2="1" y2="1"><stop stop-color="#f6c39b"/><stop offset="1" stop-color="#a1c9c4"/></linearGradient></defs>
 <g fill="none" stroke="url(#discLight)" stroke-width="1.25" opacity=".8">
 <circle cx="35" cy="35" r="26"/><circle cx="35" cy="35" r="22"/><circle cx="35" cy="35" r="18"/><circle cx="35" cy="35" r="14"/><circle cx="35" cy="35" r="10"/>
 </g><circle cx="35" cy="35" r="4" fill="#e1c4a4"/></svg></div>
-<div class="player-copy"><div class="eyebrow">Now playing</div><h2 id="track">Connecting…</h2><p id="artist">Reading speaker status</p></div>
-<div class="player-state"><strong><i class="dot" id="play-dot"></i><span id="play-state">Connecting</span></strong>
-<div class="remote" id="remote" hidden>
-<button type="button" data-cmd="prev" aria-label="Previous track"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6L18 6v12z"/></svg></button>
-<button type="button" class="main" data-cmd="playpause" id="remote-pp" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="remote-pp-icon" d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg></button>
-<button type="button" data-cmd="next" aria-label="Next track"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
-</div><small id="volume">—</small></div>
+<div class="player-copy"><h2 id="track">Connecting…</h2><p id="artist">Reading speaker status</p></div>
 </div>
-<div id="timeline" hidden><div class="progress"><i id="progress"></i></div><div class="time-row"><span id="elapsed"></span><button type="button" id="open-lyrics" aria-haspopup="dialog" aria-controls="lyrics" title="Look up lyrics with LRCLIB" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M6 3a4 4 0 0 0-4 4v8a4 4 0 0 0 4 4h1v3l5-3h6a4 4 0 0 0 4-4V7a4 4 0 0 0-4-4H6zm1 5h4v4l-2 2H7l2-2H7zm6 0h4v4l-2 2h-2l2-2h-2z"/></svg>Lyrics</button><span id="duration"></span></div></div>
+<div class="sender" id="sender" hidden>
+<svg id="airplay-icon" viewBox="0 0 24 24" fill="none" aria-label="AirPlay" role="img">
+<path d="M5.2 18.35a9.5 9.5 0 1 1 13.6 0M7.55 15.96a6.2 6.2 0 1 1 8.9 0M9.9 13.6a2.9 2.9 0 1 1 4.2 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+<path d="M11.45 15.2q.55-.8 1.1 0l4.45 6.2q.55.8-.45.8h-9.1q-1 0-.45-.8z" fill="currentColor"/>
+</svg><span id="source-name" dir="auto"></span></div>
+</div>
+<span id="play-state" hidden>Connecting</span>
+<div id="timeline" hidden>
+  <span id="elapsed"></span><div class="progress"><i id="progress"></i></div><span id="duration"></span>
+</div>
+<div class="player-controls">
+<button type="button" id="open-lyrics" aria-haspopup="dialog" aria-controls="lyrics" title="Look up lyrics with LRCLIB" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M6 3a4 4 0 0 0-4 4v8a4 4 0 0 0 4 4h1v3l5-3h6a4 4 0 0 0 4-4V7a4 4 0 0 0-4-4H6zm1 5h4v4l-2 2H7l2-2H7zm6 0h4v4l-2 2h-2l2-2h-2z"/></svg>Lyrics</button>
+<div class="remote" id="remote" hidden>
+<button type="button" data-cmd="prev" aria-label="Previous track"><svg viewBox="0 0 24 24"><path transform="translate(24 0) scale(-1 1)" d="M2.2 5.3q0-1.6 1.45-.8L13 11V5.3q0-1.6 1.4-.8l8.4 6.6q1.15.9 0 1.8l-8.4 6.6q-1.4.8-1.4-.8V13l-9.35 6.5q-1.45.8-1.45-.8z"/></svg></button>
+<button type="button" class="main" data-cmd="playpause" id="remote-pp" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="remote-pp-icon" d="M5 5.5Q5 4 6.5 4H9q1.5 0 1.5 1.5v13Q10.5 20 9 20H6.5Q5 20 5 18.5zm8.5 0Q13.5 4 15 4h2.5Q19 4 19 5.5v13q0 1.5-1.5 1.5H15q-1.5 0-1.5-1.5z"/></svg></button>
+<button type="button" data-cmd="next" aria-label="Next track"><svg viewBox="0 0 24 24"><path d="M2.2 5.3q0-1.6 1.45-.8L13 11V5.3q0-1.6 1.4-.8l8.4 6.6q1.15.9 0 1.8l-8.4 6.6q-1.4.8-1.4-.8V13l-9.35 6.5q-1.45.8-1.45-.8z"/></svg></button>
+</div>
+<small id="volume" hidden></small>
 <label class="level" hidden>
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M15.5 9q2.5 3 0 6M18.5 6q5 6 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
 <input type="range" min="0" max="100" step="1" value="0" aria-label="Speaker volume"><output></output>
 </label>
+</div>
 <p id="control-message" role="status"></p>
 </section>
-<div class="scene-foot"><span class="pill"><i class="dot" id="network-dot"></i><span id="room-name">Fable speaker</span></span><span id="source-name">Checking source</span></div>
 </div>
 </main>
 <main id="sound-view" class="sheet" hidden>
@@ -816,7 +849,7 @@ function fluidStart(){const c=el('fluid');if(!c||fluid.raf||pageName!=='listen')
  p?.addEventListener('pointerleave',()=>{fluid.m=null;pv=null})}
 // AirPlay 2 remote: MediaRemote commands back to the sender (/api/remote).
 // The pause/play icon flips at once and the next status poll confirms it.
-const remoteIcon = { pause:'M7 5h4v14H7zm6 0h4v14h-4z', play:'M8 5v14l11-7z' };
+const remoteIcon = { pause:'M5 5.5Q5 4 6.5 4H9q1.5 0 1.5 1.5v13Q10.5 20 9 20H6.5Q5 20 5 18.5zm8.5 0Q13.5 4 15 4h2.5Q19 4 19 5.5v13q0 1.5-1.5 1.5H15q-1.5 0-1.5-1.5z', play:'M6 5.6q0-2.2 2-1.1l11.5 6.4q1.8 1.1 0 2.2L8 19.5q-2 1.1-2-1.1z' };
 let remoteBusy = false;
 function setRemoteIcon(paused) {
   el('remote-pp-icon').setAttribute('d', paused ? remoteIcon.play : remoteIcon.pause);
@@ -895,11 +928,11 @@ const speakerVolume = (() => {
       owner = sid;
       for (const range of ranges) range.parentElement.hidden = !owner;
     }
-    el('volume').hidden = !!owner;
     if (owner) {
       actual = Math.max(0,Math.min(100,Math.round((ap.volume_db+30)/.3)));
       if (drag?.sid !== owner && !saving && !queued) paint(actual);
     }
+    return !!owner;
   };
 })();
 let messageTimer;
@@ -993,6 +1026,18 @@ const lyricsView = (() => {
       }
     }
     stopMotion();
+    // Only filter rows near the viewport. Far-away lyrics need no layers.
+    if (target !== index) {
+      for (let i=Math.max(0,target-12); i<=Math.min(target+18,times.length-1); i++)
+        lines.children[i].style.removeProperty('--softness');
+      if (index >= 0) {
+        for (let i=Math.max(0,index-12); i<=Math.min(index+18,times.length-1); i++) {
+          const distance = Math.abs(i-index);
+          if (distance) lines.children[i].style.setProperty('--softness',
+            'blur('+Math.min(.19,.019*distance**1.55)+'em)');
+        }
+      }
+    }
     target = index;
     lines.scrollTop = node ? node.offsetTop - lines.firstElementChild.offsetTop : 0;
     if (!smooth) return;
@@ -1212,7 +1257,7 @@ const lyricsView = (() => {
     controlMessage('');
     cancel();
     currentKey=key;
-    times=[]; active=-1;
+    times=[]; active=-1; target=-1;
     lines.replaceChildren(); lines.className=''; lines.scrollTop=0;
     resume(); adjust(0);
     el('lyr-sync').hidden=true; el('lyr-time').hidden=!song?.duration_s;
@@ -1224,7 +1269,7 @@ const lyricsView = (() => {
   }
   function close() {
     cancel(); clearTimeout(timer); clearInterval(poll);
-    seekSid=0;
+    seekSid=0; times=[]; target=-1;
     lines.replaceChildren(); currentKey=null; song=null; canvasKey='';
     el('lyr-art').hidden=true;
   }
@@ -1247,13 +1292,15 @@ function showPlayback(d) {
   const source = out.source;
   const showCover = ap.connected && source !== 'usb' && np.valid && np.has_artwork && np.artwork_seq > 0;
   setArtwork(showCover ? String(np.artwork_seq) : '');
-  let state = 'Ready', title = 'Nothing playing', description = 'Send audio with AirPlay or connect a source.', volume = '—', sourceLabel = 'No active source';
-  let showTime = false;
+  let state = 'Ready', title = 'Nothing playing', description = 'Send audio with AirPlay or connect a source.', volume = '—', sourceLabel = '';
+  let showTime = false, album = '';
   if (source === 'airplay' && ap.connected) {
-    sourceLabel = 'AirPlay · ' + (ap.sender_name || 'Connected sender');
+    sourceLabel = ap.sender_name || 'AirPlay';
     state = ap.paused ? 'Paused' : ap.stream_active ? 'Playing' : 'Connected';
     title = np.valid && np.title ? np.title : ap.paused ? 'AirPlay paused' : 'AirPlay audio';
-    description = np.valid ? [np.artist,np.album].filter(Boolean).join(' · ') || sourceLabel : sourceLabel;
+    // Singles often repeat the entire title in the album field.
+    description = np.valid ? np.artist || np.album || '' : '';
+    if (np.valid && np.artist && np.album && !np.album.startsWith(title)) album = np.album;
     if (Number.isFinite(ap.volume_db)) {
       volume = Math.max(0,Math.min(100,Math.round((ap.volume_db+30)/30*100))) + '%';
     }
@@ -1264,27 +1311,28 @@ function showPlayback(d) {
       el('progress').style.width = (100*pos/np.duration_s).toFixed(2) + '%';
     }
   } else if (source === 'usb' && pc.streaming) {
-    state = 'Playing'; title = 'PC audio'; description = 'USB audio'; sourceLabel = 'USB · PC';
+    state = 'Playing'; title = 'PC audio'; description = 'USB audio'; sourceLabel = '';
     if (Number.isFinite(pc.volume_q15)) volume = pc.muted ? 'Muted' : Math.round(pc.volume_q15/327.68) + '%';
   } else if (source && source !== 'idle' && source !== 'usb' && source !== 'airplay') {
     state = 'Playing'; title = source.charAt(0).toUpperCase()+source.slice(1)+' audio';
-    description = 'Connected source'; sourceLabel = title;
+    description = 'Connected source';
   } else if (ap.connected) {
     state = ap.paused ? 'Paused' : 'Connected'; title = ap.paused ? 'AirPlay paused' : 'Connected, idle';
-    description = ap.sender_name || 'AirPlay'; sourceLabel = 'AirPlay · '+description;
+    description = ''; sourceLabel = ap.sender_name || 'AirPlay';
   }
   put('track',title); put('artist',description); put('play-state',state);
-  put('volume',volume === '—' ? 'Volume —' : 'Volume ' + volume);
+  put('volume','Volume ' + volume);
   put('source-name',sourceLabel);
-  el('play-dot').classList.toggle('on', state === 'Playing');
+  el('artist').hidden = !description;
+  if (album) el('artist').append(make('span',' · '+album,'album'));
+  el('artist').title = el('artist').textContent;
+  el('sender').hidden = !sourceLabel;
+  el('source-name').title = sourceLabel;
   el('remote').hidden = !(source === 'airplay' && ap.connected && ap.remote);
   if (!remoteBusy && ap.connected) setRemoteIcon(!!ap.paused);
-  el('timeline').hidden = !(showTime || (source==='airplay' && ap.connected && np.valid && np.artist && np.title));
-  for (const id of ['elapsed','duration']) el(id).hidden=!showTime;
-  el('progress').parentElement.hidden=!showTime;
-  speakerVolume(d);
+  el('timeline').hidden = !showTime;
+  el('volume').hidden = speakerVolume(d) || volume === '—';
   lyricsView.update(d);
-  el('network-dot').classList.add('on');
   if (pc.available) {
     el('pc-section').hidden = false;
     const host = pc.pc_state === 'on' ? 'On' : pc.pc_state === 'asleep' ? 'Asleep' : 'Off or disconnected';
@@ -1329,9 +1377,10 @@ async function refreshStatus() {
     speakerVolume(null); el('remote').hidden=true;
     lyricsView.update(null);
     put('track','Playback unavailable'); put('artist','Check the speaker connection.');
-    put('play-state','Offline'); put('volume','Volume —'); put('source-name','Connection lost');
+    put('play-state','Offline'); put('volume','Volume —'); put('source-name','');
     setArtwork('');
-    el('timeline').hidden = true; el('play-dot').classList.remove('on'); el('network-dot').classList.remove('on');
+    el('timeline').hidden = el('sender').hidden = el('volume').hidden = true;
+    el('artist').hidden = false; el('artist').title = '';
   } finally { statusBusy = false; }
 }
 async function readInfo() {
@@ -1339,7 +1388,6 @@ async function readInfo() {
     const j = await read('/api/system/info');
     if (!j.success || !j.info) throw Error();
     const i = deviceInfo = j.info;
-    put('room-name',i.device_name || 'Fable speaker');
     el('device-name').value = i.device_name || '';
     put('net-state',i.eth_connected ? 'Ethernet · ' + i.ip : i.wifi_connected ? 'WiFi · ' + i.ip : 'Setup network');
     if (!i.eth_connected && !i.wifi_connected && !location.hash) location.hash = 'device';
@@ -1408,7 +1456,7 @@ async function setting(path,body,msg,success='Saved') {
 onForm('name-form',async () => {
   const name = el('device-name').value.trim();
   if (!name) return notice('name-msg','Enter a name.',true);
-  if (await setting('/api/device/name',{name},'name-msg','Name saved')) put('room-name',name);
+  await setting('/api/device/name',{name},'name-msg','Name saved');
 });
 el('scan').onclick = async () => {
   const button = el('scan'), box = el('networks');

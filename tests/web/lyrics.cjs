@@ -10,7 +10,7 @@ const path = require('node:path');
  let status={success:true,output:{source:'airplay'},airplay:{sid:4,web_controls:true,volume_db:-22,connected:true,stream_active:true,paused:false,remote:true},now_playing:{valid:true,title:'The Long Way Home',artist:'Mira',album:'Coastlines',duration_s:183,position_s:3,playhead_s:15.05}};
  const np=status.now_playing;
  let errors=[],requests=[],controls=[],reject=false;
- let blocked;
+ let blocked, runningSince;
  page.on('pageerror',e=>errors.push(e.message));
  page.setDefaultTimeout(5000);
  const sync=['[00:00.00]We left the harbour','[00:04.25]Under a setting sun','[00:07.00]The streets are turning gold','[00:11.00]The water mirrors the sky','[00:15.00]Take the long way home','[00:18.70]Past the lights along the pier','[00:23.15]Hold the evening close','[00:28.00]While the tide is still here','[00:32.50][00:41.200]One more mile','[00:36.00]<b>Somewhere</b>'].join('\n');
@@ -33,7 +33,11 @@ const path = require('node:path');
   }
   if(u.host!=='fable.test') {errors.push(u.host);return r.abort();}
   if(p==='/')return r.fulfill({path:root,contentType:'text/html'});
-  if(p==='/api/status')return r.fulfill({json:status});
+  if(p==='/api/status'){
+    // Keep repeated polls advancing during the simulated playing interval.
+    if(runningSince)np.playhead_s=3.98+(Date.now()-runningSince)/1000;
+    return r.fulfill({json:status});
+  }
   if(p==='/api/system/info')return r.fulfill({json:{success:true,info:{device_name:'Bedroom Speakers',wifi_connected:true}}});
   if(p==='/api/remote'){
     const cmd=u.searchParams.get('cmd'),body=r.request().postDataJSON();
@@ -55,6 +59,15 @@ const path = require('node:path');
  await q('#open-lyrics').click();
  await current.waitFor();assert.equal(await current.innerText(),'Take the long way home');
  assert.equal(requests.length,1);assert.equal(requests[0].searchParams.get('album_name'),np.album);
+ const blur=()=>q('#lyr-lines p').evaluateAll(rows=>rows.map(row=>{
+   const value=getComputedStyle(row).filter;
+   return value==='none' ? 0 : parseFloat(value.slice(5));
+ }));
+ await page.waitForTimeout(80);
+ const softness=await blur();
+ assert.equal(softness[4],0);
+ assert(softness[5]>0 && softness[5]<1 && softness[5]*2.7<softness[6] && softness[6]<softness[7]);
+ assert(Math.abs(softness[3]-softness[5])<.01);
  await snap('phone');
  assert.equal(await current.evaluate(e=>e.getAnimations().length),0);
  assert.equal(await q('#lyrics .level input').inputValue(),'27');
@@ -69,14 +82,19 @@ const path = require('node:path');
  await q('#lyr-offset').click();assert.equal(await current.innerText(),'Take the long way home');
  np.playhead_s=41.4;await refresh();assert.equal(await current.innerText(),'One more mile');
  assert.equal(await q('#lyr-lines b').count(),0);
- await q('#lyr-lines').dispatchEvent('wheel');await q('#lyr-follow').click();
- np.playhead_s=3.98;status.airplay.paused=false;await refresh();await page.waitForFunction(()=>document.querySelector("#lyr-lines [aria-current]")?.textContent.includes("Under a setting sun"));
+ await q('#lyr-lines').dispatchEvent('wheel');
+ await page.waitForTimeout(50);
+ assert((await blur()).every(v=>v===0));
+ await q('#lyr-follow').click();
+ runningSince=Date.now();status.airplay.paused=false;await refresh();await page.waitForFunction(()=>document.querySelector("#lyr-lines [aria-current]")?.textContent.includes("Under a setting sun"));
  assert.match(await current.innerText(),/Under a setting sun/);
+ runningSince=null;
  await q('#lyr-close').click(); await page.waitForTimeout(70);
  await q('#open-lyrics').click();await current.waitFor();assert.equal(requests.length,1);
  await track('Slow');for(let i=0;i<30 && !blocked;i++)await page.waitForTimeout(50);assert(blocked);
  await track('Plain');blocked();await q('#lyr-lines p').first().waitFor();
  assert.equal(await q('#lyr-mode').innerText(),'Full lyrics');
+ assert((await blur()).every(v=>v===0));
  assert.equal(await q('#lyr-lines button').count(),0);
  assert.equal(await q('#lyr-lines em').count(),0);assert.equal(await q('#lyr-sync').isHidden(),true);
  await track('Instrumental');await page.getByText('Instrumental track').waitFor();

@@ -144,6 +144,30 @@ let peq = {output_bits:32,loudness:false,fine_volume:false,enabled:true,active:f
     assert.equal(await page.locator('#artwork').isHidden(),true);
     assert.equal(await page.locator('#artwork-fallback').isHidden(),false);
     await snap('playing');
+    // Keep the cover and transport centred even with a wrapped title.
+    const original = status.now_playing;
+    const title = 'The Night’s Coming [From GTAVI: Original Score]';
+    status.now_playing = {...original,title,album:title+' - Single',artist:'Justice & Djo',has_artwork:true,artwork_seq:3};
+    Object.assign(status.airplay,{sid:7,web_controls:true,sender_name:'Edward'});
+    await page.evaluate(()=>refreshStatus());
+    await page.locator('#artwork:visible').waitFor();
+    assert.equal(await page.locator('#artist').innerText(),'Justice & Djo');
+    assert.equal(await page.locator('#source-name').innerText(),'Edward');
+    assert(await page.locator('#airplay-icon').isVisible());
+    assert(!/Bedroom Speakers|Playing/.test(await page.locator('#scene').innerText()));
+    for (const width of [320,390,581,768,1440]) {
+      await fit(width);
+      const rect = selector=>page.locator(selector).boundingBox();
+      const [art,copy,player,pause,source,clock,level] = await Promise.all(
+        ['.disc','.player-copy','.player','#remote-pp','#sender','#timeline','#scene .level'].map(rect));
+      assert(Math.abs(art.y+art.height/2-copy.y-copy.height/2)<1);
+      assert(Math.abs(pause.x+pause.width/2-player.x-player.width/2)<1);
+      assert(source.x+source.width>player.x+player.width-30 && source.y<clock.y);
+      assert(pause.y>=clock.y+clock.height && level.y>clock.y);
+      assert(await page.locator('.player').evaluate(e=>e.scrollWidth<=e.clientWidth));
+      if(width===390||width===1440)await snap('player-'+width);
+    }
+    status.now_playing=original;
     await go('Activity');
     await page.locator('.event').first().waitFor();
     await page.locator('.event summary').first().click();
