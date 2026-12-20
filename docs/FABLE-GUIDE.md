@@ -366,6 +366,29 @@ accepts `kb` for the next SETUP and the following volatile switches.
   Music: starts ~175 ms and seeks ~140 ms faster, same sync.  Groups still
   use `srat`.  `apap=0` restores the stock profile (senders may cache the
   old one until they rediscover the speaker); 1-4 are the discovery steps.
+- `apap=6` is a temporary test of Shairport Sync's plist metadata mode.
+  Reconnect Music after changing the profile. It uses profile 5 timing
+  and replaces DMAP flags 15-17 with bit 50. To go back, select `apap=5`
+  and reconnect. Verify the change from the log on the new session.
+  With `mrp_relay` at DEBUG look for `NPI replace=` on the source
+  connection. A full update replaces the item. Later updates may add
+  the cover and elapsed time. On 6d8bbb4, Mac Music supplied track,
+  subscription, album and artist IDs on Go Away and After the Storm.
+  A controller received all four IDs for Go Away without a catalog hint.
+  `lyrics=-1` means the parser saw no boolean LyricsAvailable field.
+  Check the catalog hint and the controller's includeLyrics separately.
+  The 600 px cover for Go Away bypassed the 512 px preview path.
+  Keep profile 5 as the default until testing more sources and covers.
+
+  If audio dies after about eight seconds on either profile, check
+  `timing.state`, `buffered_blocks` and `packets_received` over time.
+  The UI playhead can keep advancing during PREROLL with no data.
+  On this Mac, AirPlayXPCHelper logged `Clock Error: Clock Jammed` every
+  ten seconds. Audio time froze while network time advanced. The sender
+  reported a full buffer with a constant currentRemoteMediaTime. Pause
+  and route changes did not clear it. Quitting and reopening Music,
+  then reconnecting the speaker, restored continuous playback on both
+  profiles. Verify speaker gain after reconnecting.
 - `lead=<ms>` (20-1000) and `preroll=<ms>` tune the `strt` start.  Below
   ~150 ms lead the first audio was sometimes cut.
 - `home=2` (default) makes Fable usable from Apple Home and Siri: a pairing
@@ -425,7 +448,8 @@ accepts `kb` for the next SETUP and the following volatile switches.
   the result. Unsupported formats and failed conversions use the original.
   The web card and native relay always keep the original.
 
-  **Catalog experiment.** Only a DMAP `aeSI` tag supplies a store song ID.
+  **Catalog experiment.** On profile 5, look for the DMAP `aeSI` tag
+  for a store song ID. Profile 6 can supply it in Now Playing metadata.
   Do not reinterpret `mper` or the item's generated UUID as a catalog ID.
   To replay a verified Apple Music subscription item from a native trace,
   POST JSON to `/api/now-playing/catalog` with the current `artwork_seq`,
@@ -470,6 +494,13 @@ accepts `kb` for the next SETUP and the following volatile switches.
   (PrepareForSetQueue) at launch is unsupported. Whether that affects
   controls or lyrics is unknown. A response to it must not falsely
   claim the Mac can accept a new playback queue.
+
+  On profile 6 with the four catalog IDs and a verified lyrics hint,
+  this iPhone still left Lyrics disabled and Music's pause had no effect.
+  Session 20 requested metadata four times and artwork six times. No
+  request included lyrics. The only transport message was command 58.
+  The original 263949-byte JPEG went out on every artwork request and
+  the cover stayed blank on the phone.
 
   **Listening room lyrics.** Tap Lyrics below the progress bar on the
   speaker web page. Only while the panel is open and visible, the browser
