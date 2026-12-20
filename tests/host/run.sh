@@ -171,6 +171,8 @@ python3 tests/host/test_rtsp_claim.py "$out/rtsp_claim"
 grep '^PASS' "$out/relay.log"
 python3 tests/host/test_relay_plist.py "$out/relay_plist"
 
+$CC $FLAGS -I main/rtsp tests/host/test_rtsp_progress.c -o "$out/test_rtsp_progress"
+"$out/test_rtsp_progress"
 $CC $FLAGS -I main/rtsp tests/host/test_mrp_codec.c main/rtsp/mrp_codec.c \
   -o "$out/test_mrp_codec"
 "$out/test_mrp_codec" >"$out/frames.bin"

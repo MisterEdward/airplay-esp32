@@ -47,6 +47,7 @@
 #include "tlv8.h"
 
 #include "rtsp_events.h"
+#include "rtsp_progress.h"
 #include "rtsp_remote.h"
 #include "rtsp_relay.h"
 #include "mrp_local.h"
@@ -2472,10 +2473,7 @@ static void parse_progress(const char *progress_str, uint32_t sample_rate,
       sample_rate = 44100; // Default sample rate
     }
 
-    meta->position_secs = (uint32_t)((current - start) / sample_rate);
-    meta->position_fraction_ms =
-        (uint16_t)(((current - start) % sample_rate) * 1000 / sample_rate);
-    meta->duration_secs = (uint32_t)((end - start) / sample_rate);
+    rtsp_apply_progress(meta, start, current, end, sample_rate);
 
     char pos_str[16], dur_str[16];
     format_time_mmss(meta->position_secs, pos_str, sizeof(pos_str));

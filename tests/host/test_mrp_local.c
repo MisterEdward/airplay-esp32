@@ -18,7 +18,7 @@ typedef struct {
   bool lyrics_available;
   bool has_artwork;
   uint32_t duration_secs, position_secs;
-  uint16_t position_fraction_ms;
+  int16_t position_fraction_ms;
 } rtsp_metadata_t;
 typedef struct {
   uint32_t rc_stream_cnt, sid;

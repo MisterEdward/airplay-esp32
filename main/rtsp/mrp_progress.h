@@ -35,5 +35,7 @@ static inline double mrp_progress_position(mrp_progress_t p, int64_t now,
   double value = seconds;
   if (p.anchor_us && until > p.anchor_us)
     value += (until - p.anchor_us) / 1000000.0;
+  if (value < 0)
+    return 0;
   return duration && value > duration ? duration : value;
 }
