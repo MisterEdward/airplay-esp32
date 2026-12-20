@@ -161,3 +161,73 @@ int main(void) {
   puts("PASS: release through 2500 ms, timeout, retry, A/B/C and cancellation");
 }
 """)
+
+arbiter = "audio/audio_arbiter"
+run("arbiter", r"""
+typedef int audio_source_t;
+typedef int rtsp_event_t, rtsp_event_data_t;
+typedef struct {
+  bool airplay_connected, airplay_playing, release_pending;
+  unsigned hand_overs;
+  int64_t last_change_us;
+} audio_arbiter_state_t;
+enum { AUDIO_SOURCE_AIRPLAY, AUDIO_SOURCE_EXTERNAL };
+enum { RTSP_EVENT_CLIENT_CONNECTED, RTSP_EVENT_PLAYING, RTSP_EVENT_PAUSED,
+       RTSP_EVENT_DISCONNECTED };
+#define AIRPLAY_RELEASE_GRACE_MS 3000
+#define ESP_OK 0
+#define CONFIG_USB_AUDIO_SOURCE
+static int64_t now, s_release_at;
+static int s_requested, s_requested_source;
+static bool usb, armed, s_usb_available = true;
+static audio_arbiter_state_t s_state;
+static void audio_output_select_source(int src) { s_requested_source = src; }
+static void usb_audio_source_set_active(bool b) { usb = b; }
+static int64_t esp_timer_get_time(void) { return now; }
+#define esp_timer_stop(t) (armed = false)
+static int arm(int64_t delay) {
+  assert(!armed && delay == 3000000);
+  armed = true;
+  return ESP_OK;
+}
+#define esp_timer_start_once(t, d) arm(d)
+#define event(e) on_rtsp_event(e, NULL, NULL)
+#undef ESP_LOGI
+#define ESP_LOGI(tag,...) ((void)sizeof(printf(__VA_ARGS__)))
+""" + part(arbiter, "static void give_to", "\n#ifdef CONFIG_USB_AUDIO_SOURCE\n// The LED")
+    + part(arbiter, "static void release_timer_cb", "esp_err_t audio_arbiter_init")
+    + """
+int main(void) {
+  give_to(AUDIO_SOURCE_AIRPLAY, "boot");
+  event(RTSP_EVENT_PLAYING);
+  event(RTSP_EVENT_DISCONNECTED);
+  now = 2999999;
+  event(RTSP_EVENT_PAUSED);
+  release_timer_cb(NULL);
+  assert(!usb && !armed && !s_state.release_pending);
+  event(RTSP_EVENT_DISCONNECTED);
+  now += 1;
+  release_timer_cb(NULL); // queued expiry of the first disconnect
+  assert(!usb && armed && s_state.release_pending);
+  now += 2999999;
+  armed = false;
+  release_timer_cb(NULL);
+  assert(usb && s_requested_source == AUDIO_SOURCE_EXTERNAL);
+  audio_source_t active = AUDIO_SOURCE_AIRPLAY;
+  bool switch_pending = true, handover_in = true;
+  event(RTSP_EVENT_PLAYING);
+""" + part("audio/audio_output", "    audio_source_t requested = s_requested_source;",
+            "    if (s_pause_pending && !audio_envelope")
+    + r"""
+  assert(!usb && !switch_pending && !handover_in && requested == active);
+  assert(s_state.airplay_playing && s_state.hand_overs == 3 && !locked);
+  event(RTSP_EVENT_DISCONNECTED);
+  now += 3000001;
+  armed = false;
+  release_timer_cb(NULL);
+  assert(usb);
+  event(RTSP_EVENT_CLIENT_CONNECTED);
+  assert(!usb && !s_state.airplay_playing && s_state.airplay_connected);
+  puts("PASS: reconnect before, during and after USB release, stale callback");
+}
+""")

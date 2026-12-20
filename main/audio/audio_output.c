@@ -129,8 +129,8 @@ static volatile bool s_pause_pending;
 static bool s_fade_on_pcm = true;
 static bool s_cut = true;
 static bool s_ramp = true;
-static volatile audio_source_t s_requested_source = AUDIO_SOURCE_AIRPLAY;
-static volatile audio_source_t s_active_source = AUDIO_SOURCE_AIRPLAY;
+static _Atomic audio_source_t s_requested_source = AUDIO_SOURCE_AIRPLAY;
+static _Atomic audio_source_t s_active_source = AUDIO_SOURCE_AIRPLAY;
 static volatile int32_t s_volume_q15[3] = {32768, 32768, 32768};
 static volatile bool s_volume_snap[3];
 static audio_output_pull_fn s_external_pull;
@@ -511,6 +511,12 @@ static void playback_task(void *arg) {
       handover_in = false;
 
     audio_source_t requested = s_requested_source;
+    // The arbiter can revoke a handover mid-fade. Let start_media reverse
+    // the ramp on live samples, preserving an independent pause request.
+    if (switch_pending && requested == active) {
+      switch_pending = false;
+      handover_in = false;
+    }
     if (s_pause_pending && !audio_envelope_is_silent(&s_env) &&
         audio_envelope_state(&s_env) != ENVELOPE_FADING_OUT) {
       select_ramp(active == AUDIO_SOURCE_AIRPLAY && requested == active &&

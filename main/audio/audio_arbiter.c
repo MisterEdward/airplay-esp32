@@ -5,6 +5,8 @@
 
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "led.h"
 
 #ifdef CONFIG_USB_AUDIO_SOURCE
@@ -13,11 +15,18 @@
 
 static const char *TAG = "arbiter";
 
+// RTSP and esp_timer run on different tasks. Serialize the decision and
+// both output requests, never the I2S render loop.
+static StaticSemaphore_t s_lock_storage;
+static SemaphoreHandle_t s_lock;
+static audio_source_t s_requested;
+static int64_t s_release_at;
 static bool s_usb_available;
 static audio_arbiter_state_t s_state;
 static esp_timer_handle_t s_release_timer;
 
 static void give_to(audio_source_t src, const char *why) {
+  s_requested = src;
   audio_output_select_source(src);
 #ifdef CONFIG_USB_AUDIO_SOURCE
   usb_audio_source_set_active(src == AUDIO_SOURCE_EXTERNAL);
@@ -46,18 +55,25 @@ static void led_poll_cb(void *arg) {
 
 static void release_timer_cb(void *arg) {
   (void)arg;
-  s_state.release_pending = false;
-  if (s_state.airplay_connected) {
-    return; // a sender came back during the grace period
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  // An old callback may already be queued when a sender reconnects and
+  // disconnects again. It cannot consume the new grace period.
+  if (s_state.release_pending && !s_state.airplay_connected &&
+      esp_timer_get_time() >= s_release_at) {
+    s_state.release_pending = false;
+    give_to(AUDIO_SOURCE_EXTERNAL, "AirPlay gone for 3 s");
   }
-  give_to(s_usb_available ? AUDIO_SOURCE_EXTERNAL : AUDIO_SOURCE_AIRPLAY,
-          "AirPlay gone for 3 s");
+  xSemaphoreGive(s_lock);
 }
 
 static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
                           void *user_data) {
   (void)data;
   (void)user_data;
+  if (event != RTSP_EVENT_CLIENT_CONNECTED && event != RTSP_EVENT_PLAYING &&
+      event != RTSP_EVENT_PAUSED && event != RTSP_EVENT_DISCONNECTED)
+    return;
+  xSemaphoreTake(s_lock, portMAX_DELAY);
   switch (event) {
   case RTSP_EVENT_CLIENT_CONNECTED:
   case RTSP_EVENT_PLAYING:
@@ -69,7 +85,9 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
       s_state.release_pending = false;
       ESP_LOGI(TAG, "AirPlay back within grace period; USB stays parked");
     }
-    if (audio_output_active_source() != AUDIO_SOURCE_AIRPLAY) {
+    // The renderer may still be fading AirPlay out for a pending USB
+    // request. Revoke that request even while AirPlay is still audible.
+    if (s_requested != AUDIO_SOURCE_AIRPLAY) {
       give_to(AUDIO_SOURCE_AIRPLAY, event == RTSP_EVENT_CLIENT_CONNECTED
                                         ? "AirPlay client connected"
                                         : "AirPlay session active");
@@ -79,9 +97,13 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
     s_state.airplay_connected = false;
     s_state.airplay_playing = false;
     if (s_usb_available && !s_state.release_pending) {
+      const int64_t grace_us = AIRPLAY_RELEASE_GRACE_MS * 1000LL;
+      s_release_at = esp_timer_get_time() + grace_us;
+      if (esp_timer_start_once(s_release_timer, grace_us) != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to arm USB release timer");
+        break;
+      }
       s_state.release_pending = true;
-      esp_timer_start_once(s_release_timer,
-                           (uint64_t)AIRPLAY_RELEASE_GRACE_MS * 1000ULL);
       ESP_LOGI(TAG, "AirPlay disconnected; releasing to USB in %d ms",
                AIRPLAY_RELEASE_GRACE_MS);
     }
@@ -89,9 +111,13 @@ static void on_rtsp_event(rtsp_event_t event, const rtsp_event_data_t *data,
   default:
     break;
   }
+  xSemaphoreGive(s_lock);
 }
 
 esp_err_t audio_arbiter_init(bool usb_available) {
+  s_lock = xSemaphoreCreateMutexStatic(&s_lock_storage);
+  if (!s_lock)
+    return ESP_ERR_NO_MEM;
   s_usb_available = usb_available;
   const esp_timer_create_args_t args = {
       .callback = release_timer_cb,
@@ -101,7 +127,6 @@ esp_err_t audio_arbiter_init(bool usb_available) {
   if (err != ESP_OK) {
     return err;
   }
-  rtsp_events_register(on_rtsp_event, NULL);
 #ifdef CONFIG_USB_AUDIO_SOURCE
   if (usb_available) {
     const esp_timer_create_args_t poll = {.callback = led_poll_cb,
@@ -112,12 +137,21 @@ esp_err_t audio_arbiter_init(bool usb_available) {
   }
 #endif
   // Nobody is connected at boot: USB (if present) may have the speaker.
+  xSemaphoreTake(s_lock, portMAX_DELAY);
   give_to(usb_available ? AUDIO_SOURCE_EXTERNAL : AUDIO_SOURCE_AIRPLAY, "boot");
+  xSemaphoreGive(s_lock);
+  rtsp_events_register(on_rtsp_event, NULL);
   return ESP_OK;
 }
 
 void audio_arbiter_get_state(audio_arbiter_state_t *out) {
-  if (out) {
-    *out = s_state;
+  if (!out)
+    return;
+  if (!s_lock) {
+    *out = (audio_arbiter_state_t){0};
+    return;
   }
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  *out = s_state;
+  xSemaphoreGive(s_lock);
 }
