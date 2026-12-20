@@ -1010,3 +1010,35 @@ still use the crossfade path. Fixed stereo 44.1 to 48 kHz with 28 taps uses
 147 ticks per output frame and 160 ticks per input frame, sharing one FIR
 row between both float accumulators. The two delay lines now use 1792 bytes
 in total. The PSRAM coefficient bank and network buffer sizes are unchanged.
+
+### iPhone seek measurements, 2026-12-20
+
+On 8c6423f (ESP32-S3, APAP profile 5, 150 ms lead, 180 ms preroll),
+three manual series compared the SETUP buffer advertisement. Times below
+are medians from the last immediate FLUSHBUFFERED to first nonzero PCM.
+The PCM detector runs before gain, so it can miss short audible artifacts.
+The pause-to-sound measurement starts at the preceding pause command.
+Neither measurement includes the time from the phone gesture to the
+first command received by the speaker.
+
+| Series | Advertised buffer | Completed resumes | PCM median | Maximum | Over 1 s | Pause to PCM median |
+|---|---|---:|---:|---:|---:|---:|
+| A | 512 KiB | 10 | 690 ms | 2492 ms | 2 | 772.5 ms |
+| B | 256 KiB | 12 | 720 ms | 866 ms | 0 | 816 ms |
+| C | 512 KiB | 13 | 514 ms | 716 ms | 0 | 617 ms |
+
+Keep 512 KiB and the 150 ms lead. The smaller advertisement did not
+improve the median and the listener heard a brief doubling and a click
+in series B. Series C sounded clean. All three post-test readings showed
+zero dropouts, concealment events and DMA gaps. The manual series had
+variable spacing and do not isolate radio conditions. Paired flushes
+occurred in both buffer settings and are not separate resumes without
+a PCM event.
+
+For the two slow resumes in series A, new packets arrived at 1880 and
+1160 ms after flush while the start commands arrived at 650 and 610 ms.
+Recovery skipped 72 and 26 AAC frames respectively. On resumes without
+whole-frame skips, start-command-to-PCM medians were 217.5, 215.5 and
+218 ms across A, B and C. To investigate further, measure control-channel
+response timing and old-packet arrival during slow seeks. A shorter lead
+was not tested in this comparison.
