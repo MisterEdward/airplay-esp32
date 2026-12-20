@@ -2052,7 +2052,7 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
       char group_uuid[64] = "";
       bplist_find_string(body, body_len, "groupUUID", group_uuid,
                          sizeof(group_uuid));
-      rtsp_remote_setup(conn->hap_session, group_uuid);
+      rtsp_remote_setup(conn->hap_session, group_uuid, conn->sid);
       bool relay = false, leader = false;
       bool has_relay = bplist_find_nested_bool(body, body_len, NULL,
                                                "senderSupportsRelay", &relay);

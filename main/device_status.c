@@ -297,6 +297,7 @@ cJSON *device_status_build_json(void) {
     cJSON_AddNumberToObject(airplay, "protocol", sess.protocol_version);
     // The sender opened the event channel and the keys are there: play/pause
     // and track skip can be sent back to it (rtsp_remote.c)
+    cJSON_AddBoolToObject(airplay, "web_controls", sess.stream_active);
     cJSON_AddBoolToObject(airplay, "remote", rtsp_remote_ready());
     cJSON_AddNumberToObject(airplay, "remote_last", rtsp_remote_last_result());
     cJSON_AddNumberToObject(

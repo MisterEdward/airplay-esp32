@@ -32,7 +32,8 @@ static int64_t fake_now;
 static bool native;
 static int seeks;
 static double last_seek;
-static bool rtsp_remote_seek(double seconds) {
+static bool rtsp_remote_seek(uint32_t sid, double seconds) {
+  assert(sid == test_session.sid);
   ++seeks;
   last_seek = seconds;
   return true;

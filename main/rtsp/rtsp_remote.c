@@ -35,14 +35,17 @@ static uint8_t s_read_key[32];
 static uint64_t s_write_nonce;
 static uint64_t s_read_nonce;
 static bool s_keys_valid;
+static uint32_t s_event_sid;
 static char s_group_uuid[64];
 static volatile int s_last_ok = -1;
 
 // Keys, group UUID and nonces change only under the event socket lock, the
 // same lock post_command() holds while it uses them
-void rtsp_remote_setup(const hap_session_t *session, const char *group_uuid) {
+void rtsp_remote_setup(const hap_session_t *session, const char *group_uuid,
+                       uint32_t sid) {
   bool keys_valid = session && session->event_keys_valid;
   rtsp_event_client_lock();
+  s_event_sid = sid;
   s_keys_valid = keys_valid;
   if (keys_valid) {
     memcpy(s_write_key, session->event_write_key, sizeof(s_write_key));
@@ -252,7 +255,7 @@ static uint8_t *build_request(const uint8_t *plist, size_t plist_len,
 
 // POST /command with the plist, then the response, under the socket lock
 static bool post_command(const uint8_t *plist, size_t plist_len,
-                         uint32_t stream_id) {
+                         uint32_t stream_id, uint32_t expected_sid) {
   size_t msg_len = 0;
   uint8_t *msg = build_request(plist, plist_len, stream_id, &msg_len);
   if (!msg) {
@@ -260,7 +263,9 @@ static bool post_command(const uint8_t *plist, size_t plist_len,
   }
   bool ok = false;
   int sock = rtsp_event_client_lock();
-  if (sock >= 0 && s_keys_valid) {
+  // A web seek can race a sender handover while building the plist.
+  if (sock >= 0 && s_keys_valid &&
+      (!expected_sid || s_event_sid == expected_sid)) {
     if (write_encrypted(sock, s_write_key, &s_write_nonce, msg, msg_len)) {
       ok = read_response(sock);
     } else {
@@ -287,7 +292,8 @@ static void random_uuid(char *out, size_t len) {
            b[11], b[12], b[13], b[14], b[15]);
 }
 
-static bool send_command(unsigned int command, const double *position) {
+static bool send_command(unsigned int command, const double *position,
+                         uint32_t sid) {
   if (!rtsp_remote_ready()) {
     return false;
   }
@@ -310,7 +316,7 @@ static bool send_command(unsigned int command, const double *position) {
                                plist, EVENT_MSG_MAX - 256, command, command_id,
                                archive, archive_len, position)
                          : 0;
-  bool ok = plist_len > 0 && post_command(plist, plist_len, 0);
+  bool ok = plist_len > 0 && post_command(plist, plist_len, 0, sid);
   s_last_ok = ok;
   ESP_LOGI(TAG, "Command %u %s", command, ok ? "sent" : "failed");
   free(buf);
@@ -318,12 +324,12 @@ static bool send_command(unsigned int command, const double *position) {
 }
 
 bool rtsp_remote_send_command(unsigned int command) {
-  return command != RTSP_REMOTE_CMD_SEEK && send_command(command, NULL);
+  return command != RTSP_REMOTE_CMD_SEEK && send_command(command, NULL, 0);
 }
 
-bool rtsp_remote_seek(double seconds) {
-  return isfinite(seconds) && seconds >= 0 &&
-         send_command(RTSP_REMOTE_CMD_SEEK, &seconds);
+bool rtsp_remote_seek(uint32_t sid, double seconds) {
+  return sid && isfinite(seconds) && seconds >= 0 &&
+         send_command(RTSP_REMOTE_CMD_SEEK, &seconds, sid);
 }
 
 bool rtsp_remote_send_volume(double unit_volume) {
@@ -338,7 +344,7 @@ bool rtsp_remote_send_volume(double unit_volume) {
   uint8_t plist[256];
   size_t plist_len =
       bplist_build_volume_command(plist, sizeof(plist), unit_volume);
-  bool ok = plist_len > 0 && post_command(plist, plist_len, 0);
+  bool ok = plist_len > 0 && post_command(plist, plist_len, 0, 0);
   ESP_LOGI(TAG, "Volume %.2f %s", unit_volume, ok ? "sent" : "failed");
   return ok;
 }
@@ -348,7 +354,7 @@ bool rtsp_remote_post_stream(const uint8_t *plist, size_t plist_len,
   if (!s_keys_valid || !rtsp_event_client_connected()) {
     return false;
   }
-  return post_command(plist, plist_len, stream_id);
+  return post_command(plist, plist_len, stream_id, 0);
 }
 
 bool rtsp_remote_write_command(int sock, const uint8_t *write_key,

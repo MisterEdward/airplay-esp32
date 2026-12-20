@@ -1296,7 +1296,57 @@ static esp_err_t artwork_handler(httpd_req_t *req) {
   return err;
 }
 
-// POST /api/remote?cmd=playpause|play|pause|next|prev
+// Named-track seek prevents a late lyric tap from seeking in the next song.
+static bool remote_track_matches(const cJSON *j, double seconds) {
+  rtsp_metadata_t m;
+  uint32_t seq;
+  mrp_progress_t progress;
+  const char *title =
+      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "title"));
+  const char *artist =
+      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "artist"));
+  const char *album =
+      cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "album"));
+  return title && *title && artist && album &&
+         device_status_metadata(&m, &seq, &progress) && seconds >= 0 &&
+         seconds < m.duration_secs && !strcmp(title, m.title) &&
+         !strcmp(artist, m.artist) && !strcmp(album, m.album);
+}
+
+static esp_err_t remote_adjust(httpd_req_t *req, bool seek) {
+  char type[64];
+  if (httpd_req_get_hdr_value_str(req, "Content-Type", type, sizeof(type)) !=
+          ESP_OK ||
+      strcasecmp(type, "application/json"))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected JSON");
+  char *body = recv_body(req, 2048);
+  cJSON *j = body ? cJSON_ParseWithOpts(body, NULL, true) : NULL;
+  free(body);
+  const cJSON *sid = cJSON_GetObjectItemCaseSensitive(j, "sid");
+  const cJSON *value = cJSON_GetObjectItemCaseSensitive(j, "value");
+  rtsp_session_info_t session;
+  if (!json_int_in_range(sid, 1, INT32_MAX) || !cJSON_IsNumber(value) ||
+      !isfinite(value->valuedouble) ||
+      !rtsp_server_get_session_info(&session) || !session.stream_active ||
+      session.sid != (uint32_t)sid->valueint ||
+      !(seek ? remote_track_matches(j, value->valuedouble)
+             : json_int_in_range(value, 0, 100))) {
+    cJSON_Delete(j);
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                               "Invalid or stale control");
+  }
+  double target = value->valuedouble;
+  cJSON_Delete(j);
+  // Match the native controller's local ramp and per-sender volume scale.
+  bool ok = seek ? rtsp_remote_seek(session.sid, target)
+                 : rtsp_server_set_controller_volume(
+                       session.sid, ((float)target - 100.f) * .3f);
+  httpd_resp_set_type(req, "application/json");
+  return httpd_resp_sendstr(req,
+                            ok ? "{\"success\":true}" : "{\"success\":false}");
+}
+
+// POST /api/remote?cmd=playpause|play|pause|next|prev|seek|volume
 // Sends a MediaRemote command to the AirPlay 2 sender over the event channel.
 // Blocks for the sender's answer (at most ~1 s).
 static esp_err_t remote_handler(httpd_req_t *req) {
@@ -1312,6 +1362,8 @@ static esp_err_t remote_handler(httpd_req_t *req) {
   int cmd = -1;
   if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
       httpd_query_key_value(query, "cmd", name, sizeof(name)) == ESP_OK) {
+    if (!strcmp(name, "seek") || !strcmp(name, "volume"))
+      return remote_adjust(req, !strcmp(name, "seek"));
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
       if (strcmp(name, cmds[i].name) == 0) {
         cmd = (int)cmds[i].cmd;
@@ -1320,7 +1372,7 @@ static esp_err_t remote_handler(httpd_req_t *req) {
   }
   if (cmd < 0) {
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                        "cmd must be playpause, play, pause, next or prev");
+                        "Unknown remote command");
     return ESP_FAIL;
   }
   bool ready = rtsp_remote_ready();

@@ -28,7 +28,29 @@ button:disabled { opacity:.48; cursor:default }
 nav { display:flex; align-items:center; gap:3px; padding:4px; background:#e9efec8c;
   border:1px solid #ffffffa6; box-shadow:inset 0 1px #ffffffbb,0 3px 14px #3454600c; border-radius:100px }
 nav a { font-size:14px; font-weight:600; padding:8px 15px; border-radius:100px; color:#405760; white-space:nowrap }
-nav a[aria-current="page"] { color:#203e49; background:#ffffffaf; box-shadow:0 1px 5px #25465120 }
+nav { position:relative; isolation:isolate; overflow:clip }
+nav a:focus-visible { outline-offset:-2px }
+nav::before { content:""; position:absolute; left:0; width:var(--w,0); height:var(--h,0);
+  transform:translate3d(var(--x,0),0,0); border-radius:100px; background:#ffffffbd;
+  box-shadow:0 1px 5px #25465120; z-index:-1;
+  transition:transform .44s cubic-bezier(.2,.86,.22,1),width .36s ease }
+nav a { transition:color .25s,background .25s }
+nav a[aria-current="page"] { color:#203e49 }
+body { overflow-x:clip }
+.mast { transition:background-color .3s ease }
+.plot { margin:16px 0 8px; border:1px solid var(--line); border-radius:20px; background:#e9efeb; padding:10px; overflow:hidden }
+#response { display:block; width:100%; height:240px }
+.legend-left,.legend-right { display:inline-block; width:13px; height:3px; vertical-align:middle; border-radius:3px; background:#286979 }
+.legend-right { background:#b46a4b }
+.profile-list,.switches { display:flex; flex-wrap:wrap; gap:8px; margin:9px 0 }
+.switches button[aria-pressed=true],.profile-list button[aria-pressed=true] { color:white; background:var(--accent-dark) }
+#bands input,#bands select { width:100%; min-width:72px }
+#bands table { min-width:450px }
+#preamp { max-width:180px }
+.band-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:9px 18px; margin:15px 0 }
+.band-item { display:grid; gap:4px; padding:7px 0; min-width:0 }
+.band-item input { width:100%; min-width:0 }
+
 nav a:hover { background:#ffffff75 }
 .eyebrow { font-size:11px; font-weight:700; letter-spacing:.15em; text-transform:uppercase; color:var(--muted) }
 h1,h2,h3,p { margin:0 }
@@ -197,7 +219,7 @@ body:has(#lyrics[open]) { overflow:hidden }
 #lyr-close { padding:0; width:42px; height:42px; flex:none }
 #lyr-close svg { height:20px; width:20px; stroke:currentColor; stroke-width:2; fill:none }
 .lyr-stage { position:relative; min-height:0; margin:12px 0 0 }
-#lyr-lines { height:100%; overflow:auto; overscroll-behavior:contain; scrollbar-width:none;
+#lyr-lines { position:relative; height:100%; overflow:auto; overscroll-behavior:contain; scrollbar-width:none;
   padding:0 clamp(22px,6vw,48px); overflow-anchor:none; outline-offset:-4px;
   mask-image:linear-gradient(transparent,#000 13%,#000 85%,transparent);
   -webkit-mask-image:linear-gradient(transparent,#000 13%,#000 85%,transparent) }
@@ -238,14 +260,63 @@ body:has(#lyrics[open]) { overflow:hidden }
  .lyr-foot { padding-bottom:8px } .lyr-stage { margin-top:4px }
 }
 @media(prefers-reduced-motion:reduce) { #lyr-lines p { transition:none } }
+.level { display:flex; align-items:center; gap:12px; color:#284c56;
+  --rail:#345a652b; font-variant-numeric:tabular-nums; font-size:12px }
+.level svg { width:20px; height:20px; flex:none; fill:currentColor }
+.level output { min-width:4ch; text-align:right }
+.level input { appearance:none; -webkit-appearance:none; height:42px; margin:0;
+  cursor:pointer; padding:0; flex:1; min-width:0; touch-action:pan-y;
+  background:linear-gradient(to right,currentColor var(--level),var(--rail) var(--level)) center / 100% 5px no-repeat }
+.level input::-webkit-slider-thumb { appearance:none; -webkit-appearance:none;
+  width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 5px #15344155;
+  transition:transform .18s ease }
+.level input:active::-webkit-slider-thumb { transform:scale(1.25) }
+.level input::-moz-range-thumb { width:16px; height:16px; border:0; border-radius:50%;
+  background:#fff; box-shadow:0 1px 5px #15344155 }
+.player .level { margin:5px 0 -7px }
+#lyrics .level { color:#fffffff2; --rail:#ffffff40; margin:4px 0 -10px }
+#lyr-hint { display:block; font-size:12px; font-weight:500; color:#ffffffb8; margin-top:2px }
+#lyr-feedback:not(:empty),#control-message:not(:empty) { font-size:13px; font-weight:600; text-align:center; padding:6px }
+#lyrics #lyr-lines button { display:block; text-align:left; font:inherit; letter-spacing:inherit;
+  white-space:inherit; color:inherit; background:none; border:none; width:100%;
+  border-radius:10px; padding:.41em 0; min-height:0; opacity:1; touch-action:manipulation }
+#lyr-lines.timed p { padding:0 }
+#lyr-lines.timed p:has(:focus-visible),#lyr-lines.timed p:has(.pending),
+#lyr-lines.seekable p:active { opacity:1; filter:none }
+#lyrics #lyr-lines button.pending { text-shadow:0 0 18px #fffa }
+@media(hover:hover) {
+  #lyr-lines.seekable p:hover { opacity:.95; filter:none }
+}
+@media(max-height:460px),(max-width:360px) {
+  #lyr-hint { display:none }
+  #lyrics .level { margin:-3px 0 }
+  #lyr-sync button { width:36px; height:36px }
+  #lyr-sync #lyr-offset { width:50px }
+}
+@media(max-width:540px) {
+  .player-main { display:grid; grid-template-columns:49px minmax(0,1fr); align-items:center }
+  .player-state { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between }
+  .player-state:has(.remote:not([hidden])) small { display:none }
+  .player-state .remote { margin:0 }
+  .remote button { width:38px; height:38px }
+  .remote button.main { width:42px; height:42px }
+  .progress { margin-top:12px }
+  #scene { gap:28px; padding-top:clamp(112px,17vh,148px) }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #lyrics[open] { animation:rise .38s cubic-bezier(.17,.8,.22,1) }
+  @keyframes rise { from { opacity:0; transform:translateY(30px) scale(.978) } }
+  #lyr-lines.timed p { transition:opacity .42s ease, transform .55s cubic-bezier(.18,.84,.25,1),filter .38s }
+  #lyr-lines.timed:not(.manual) p:not([aria-current],:hover,:focus-within,:has(.pending)) { filter:blur(.65px) }
+}
 </style></head>
 <body class="listening">
 <header class="mast">
-<a class="brand" href="/" aria-label="Fable home"><svg viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="mark" x2=".8" y2="1"><stop stop-color="#527e87"/><stop offset="1" stop-color="#254b5b"/></linearGradient></defs><rect x="1" y="1" width="38" height="38" rx="13" fill="url(#mark)"/><path d="M8 23c5 0 6-9 12-9s7 9 12 9M8 27c5 0 6-9 12-9s7 9 12 9" fill="none" stroke="#edf4e9" stroke-width="2.1" stroke-linecap="round"/></svg>Fable</a>
+<a class="brand" href="#listen" aria-label="Fable home"><svg viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="mark" x2=".8" y2="1"><stop stop-color="#527e87"/><stop offset="1" stop-color="#254b5b"/></linearGradient></defs><rect x="1" y="1" width="38" height="38" rx="13" fill="url(#mark)"/><path d="M8 23c5 0 6-9 12-9s7 9 12 9M8 27c5 0 6-9 12-9s7 9 12 9" fill="none" stroke="#edf4e9" stroke-width="2.1" stroke-linecap="round"/></svg>Fable</a>
 
 <nav aria-label="Main navigation">
 <a href="#listen" data-page="listen">Listen</a>
-<a id="sound-link" href="/peq" hidden>Sound</a>
+<a id="sound-link" href="#sound" data-page="sound" hidden>Sound</a>
 <a href="#device" data-page="device">Device</a>
 <a href="#activity" data-page="activity">Activity</a>
 </nav>
@@ -298,11 +369,49 @@ body:has(#lyrics[open]) { overflow:hidden }
 </div><small id="volume">—</small></div>
 </div>
 <div id="timeline" hidden><div class="progress"><i id="progress"></i></div><div class="time-row"><span id="elapsed"></span><button type="button" id="open-lyrics" aria-haspopup="dialog" aria-controls="lyrics" title="Look up lyrics with LRCLIB" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M6 3a4 4 0 0 0-4 4v8a4 4 0 0 0 4 4h1v3l5-3h6a4 4 0 0 0 4-4V7a4 4 0 0 0-4-4H6zm1 5h4v4l-2 2H7l2-2H7zm6 0h4v4l-2 2h-2l2-2h-2z"/></svg>Lyrics</button><span id="duration"></span></div></div>
+<label class="level" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M15.5 9q2.5 3 0 6M18.5 6q5 6 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+<input type="range" min="0" max="100" step="1" value="0" aria-label="Speaker volume"><output></output>
+</label>
+<p id="control-message" role="status"></p>
 </section>
 <div class="scene-foot"><span class="pill"><i class="dot" id="network-dot"></i><span id="room-name">Fable speaker</span></span><span id="source-name">Checking source</span></div>
 </div>
 </main>
-<main id="device" class="sheet" hidden>
+<main id="sound-view" class="sheet" hidden>
+<div class="intro"><span class="eyebrow">Fable / Sound</span><h1>Speaker tuning</h1><p>Shape the response of each channel, audition the result and import measured filters.</p></div>
+<section class="section"><div class="line"><h2>Frequency response</h2><button id="bypass" disabled>Loading…</button></div>
+<div class="plot"><canvas id="response" aria-label="Applied left and right frequency response"></canvas></div>
+<div class="line"><span class="note"><i class="legend-left"></i> Left &nbsp; <i class="legend-right"></i> Right</span><span id="response-info" class="note"></span></div>
+<p id="peq-msg" class="message" role="status"></p></section>
+<section id="listening" class="section" hidden>
+<div class="line"><h2>Listening at low volume</h2><span class="pill">32-bit I²S</span></div>
+<p class="note">Applies to AirPlay and USB, independently of room EQ.</p>
+<label class="line">Dynamic Loudness <input type="checkbox" id="loudness"></label>
+<p class="note">Gently lift bass and treble at quiet levels. The effect fades out as volume rises.</p>
+<label class="line">Fine volume <input type="checkbox" id="fine_volume"></label>
+<p class="note">Softer steps at the low end. Full volume stays the same.</p>
+<p id="tone-msg" role="status" class="message"></p></section>
+<section class="section"><h2>Listening profiles</h2><p class="note">Apply a starting profile to both channels.</p><div id="profiles" class="profile-list"></div></section>
+<section class="section"><h2>Treble adjustment</h2><form id="treble-form" class="stack">
+<div class="fields"><div class="field"><label for="treble-freq">Shelf frequency</label><select id="treble-freq"><option>3000</option><option>5000</option><option selected>8000</option><option>10000</option></select></div>
+<div class="field"><label for="treble-gain">Shelf gain <span id="treble-value"></span></label><input id="treble-gain" type="range" min="-6" max="9" step=".5" value="0"></div></div>
+<div><button class="primary">Apply treble</button></div><p id="treble-msg" class="message"></p></form></section>
+<section class="section"><h2>Filter editor</h2><div class="stack">
+<div class="line"><div class="switches"><button id="left" aria-pressed="true">Left</button><button id="right" aria-pressed="false">Right</button></div>
+<label><input id="linked" type="checkbox"> Edit both channels</label></div>
+<form id="filters" class="stack">
+<div class="field"><label for="preamp">Preamp (dB)</label><input id="preamp" type="number" step=".1" min="-24" max="0" required></div>
+<div id="bands" class="scroll"></div>
+<div class="line"><button type="button" id="add">Add filter</button><button class="primary">Apply filters</button><button type="button" id="flat">Clear filters</button></div>
+</form><p id="filter-msg" class="message" role="status"></p></div></section>
+<section class="section"><h2>Room EQ Wizard</h2><div class="stack">
+<p class="note">Import a Generic equalizer filter settings file or an Equalizer APO configuration, up to 16 filters and 16 KB.</p>
+<div class="fields"><div class="field"><label for="import-ch">Import channel</label><select id="import-ch"><option value="LR">Both</option><option value="L">Left</option><option value="R">Right</option></select></div>
+<div class="field"><label for="rew">Filter settings file</label><input id="rew" type="file" accept=".txt"></div></div>
+<div class="line"><button id="import" disabled>Import file</button><button id="export-rew">Export selected channel</button></div><p id="rew-msg" class="message" role="status"></p></div></section>
+</main>
+<main id="device-view" class="sheet" hidden>
 <div class="intro"><span class="eyebrow">Fable / Device</span><h1>Device settings</h1><p>Configure this speaker and its connected sources.</p></div>
 <section class="section"><h2>Identity</h2><form id="name-form" class="stack"><div class="field"><label for="device-name">AirPlay name</label><input id="device-name" maxlength="64" required></div><div><button class="primary">Save name</button></div><p class="message" id="name-msg" role="status"></p></form></section>
 <section class="section"><div class="line"><h2>Network</h2><span class="pill" id="net-state">Checking connection</span></div>
@@ -329,7 +438,7 @@ body:has(#lyrics[open]) { overflow:hidden }
 <div><button id="ota" class="primary" disabled>Upload firmware</button></div><p class="message" id="ota-msg" role="status"></p></form><hr class="rule">
 <div><button id="restart" class="danger">Restart speaker</button></div><p class="message" id="restart-msg" role="status"></p></div></section>
 </main>
-<main id="activity" class="sheet" hidden>
+<main id="activity-view" class="sheet" hidden>
 <div class="intro"><span class="eyebrow">Fable / Activity</span><h1>Speaker activity</h1><p>Playback interruptions, system measurements and diagnostic tools.</p></div>
 <section class="section"><div class="line"><h2>Interruptions</h2><button id="export" disabled>Export JSON</button></div>
 <div class="stack"><div id="totals" class="fields"></div><div class="fields"><div class="field"><label for="query">Search history</label><input id="query" type="search" placeholder="Cause, outcome or session"></div><div class="field"><label for="filter">Filter</label><select id="filter"><option value="all">All events</option><option value="now">This boot</option><option value="retry">Recovery requested</option><option value="long">At least 1 second</option></select></div></div>
@@ -351,8 +460,13 @@ body:has(#lyrics[open]) { overflow:hidden }
 <div class="lyr-foot">
 <div id="lyr-time"><div class="progress"><i id="lyr-progress"></i></div>
 <div class="time-row"><span id="lyr-clock"></span><span id="lyr-total"></span></div></div>
+<label class="level" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M15.5 9q2.5 3 0 6M18.5 6q5 6 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+<input type="range" min="0" max="100" step="1" value="0" aria-label="Speaker volume"><output></output>
+</label>
+<p id="lyr-feedback" role="status"></p>
 <div class="lyr-tools">
-<div><div id="lyr-mode">Lyrics</div><a id="lyr-credit" href="https://lrclib.net/" target="_blank" rel="noopener noreferrer">LRCLIB ↗</a></div>
+<div><div id="lyr-mode">Lyrics</div><span id="lyr-hint" hidden>Tap a line to seek</span><a id="lyr-credit" href="https://lrclib.net/" target="_blank" rel="noopener noreferrer">LRCLIB ↗</a></div>
 <div id="lyr-sync" hidden role="group" aria-label="Lyrics timing">
 <button id="lyr-minus" aria-label="Delay lyrics by half a second">−</button>
 <button id="lyr-offset" aria-label="Reset lyrics timing">0.0 s</button>
@@ -414,22 +528,229 @@ function saveFile(name, data, mime) {
 
 let pageName = 'listen', statusBusy = false, deviceInfo = null, hardwareLoaded = false, hardwareLoading = false;
 let snapshot = null, statusOkay = false;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const nav = document.querySelector('.mast nav');
+const pages = {listen:el('scene'), sound:el('sound-view'), device:el('device-view'), activity:el('activity-view')};
+const tabs = Object.keys(pages);
+let entered = false, finishSlide, incoming;
+function placePill() {
+  const tab = nav.querySelector('[aria-current]');
+  if (!tab || tab.hidden) return;
+  nav.style.setProperty('--x',tab.offsetLeft+'px');
+  nav.style.setProperty('--w',tab.offsetWidth+'px');
+  nav.style.setProperty('--h',tab.offsetHeight+'px');
+}
+const navSize = new ResizeObserver(placePill);
+navSize.observe(nav);
+nav.querySelectorAll('a').forEach(tab=>navSize.observe(tab));
 function navigate() {
-  const name = ['device','activity'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'listen';
+  const hash = location.hash.slice(1);
+  const name = tabs.includes(hash) ? hash : 'listen';
+  if (entered && name === pageName) return;
+  finishSlide?.(); incoming?.cancel();
+  const from = pages[pageName], to = pages[name];
+  const direction = Math.sign(tabs.indexOf(name) - tabs.indexOf(pageName));
+  const animate = entered && !reduceMotion.matches && !!from.animate;
+  if (name !== 'listen') { lyricsView.close(); fluidStop(); }
+  window.scrollTo(0,0);
+  const rect = from.getBoundingClientRect();
+  from.hidden = true;
+  to.hidden = false;
   pageName = name;
-  if (name !== 'listen') lyricsView.close();
-  document.body.classList.toggle('listening', name === 'listen');
-  el('scene').hidden = name !== 'listen';
-  el('device').hidden = name !== 'device';
-  el('activity').hidden = name !== 'activity';
-  document.querySelectorAll('[data-page]').forEach(a => {
+  document.body.classList.toggle('listening',name === 'listen');
+  nav.querySelectorAll('[data-page]').forEach(a => {
     if (a.dataset.page === name) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
   });
+  placePill();
+  if (name === 'sound') soundView.enter();
+  if (name === 'listen' && fluid.cols.length) fluidStart();
   if (name === 'device' && !hardwareLoaded) loadHardware();
   if (name === 'activity' && snapshot) updateActivity(snapshot);
-  window.scrollTo(0,0);
+  if (animate) {
+    // Animate the actual panels. A second tap finishes both halves immediately.
+    from.inert = true;
+    Object.assign(from.style,{position:'fixed',margin:'0',left:rect.left+'px',
+      top:rect.top+'px',width:rect.width+'px',pointerEvents:'none',zIndex:'0'});
+    from.hidden = false;
+    const dx = direction*Math.min(180,innerWidth*.32);
+    const frame = (x,opacity)=>({transform:'translate3d('+x+'px,0,0)',opacity});
+    const old = from.animate([frame(0,1),frame(-dx,0)],
+      {duration:255,easing:'cubic-bezier(.36,0,.4,1)',fill:'forwards'});
+    incoming = to.animate([frame(dx,0),frame(0,1)],
+      {duration:465,easing:'cubic-bezier(.2,.82,.22,1)'});
+    finishSlide = old.onfinish = () => {
+      old.onfinish = null;
+      old.cancel(); from.hidden = true; from.inert = false; from.removeAttribute('style');
+      finishSlide = null;
+    };
+  }
+  entered = true;
 }
+window.addEventListener('resize',()=>{finishSlide?.(); incoming?.cancel();});
+history.scrollRestoration = 'manual';
+document.querySelector('.mast').addEventListener('click',e=>{
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  if (location.hash !== a.hash) history.pushState(null,'',a.hash);
+  navigate();
+});
+window.addEventListener('popstate',navigate);
+const soundView = (() => {
+const copyConfig = value => JSON.parse(JSON.stringify(value));
+let applied = null, draft = [], side = 0;
+const filterTypes = ['PK','LS','HS','LP','HP'];
+// Stored acoustic calibration values from the original measurement.
+const profiles = {"Original":{"enabled":false},"Boom fix":{"enabled":true,"channels":[{"preamp_db":0,"bands":[{"type":"PK","fc":189.1,"gain":-6.95,"q":5.32},{"type":"PK","fc":247.4,"gain":-7.35,"q":4.11}]},{"preamp_db":0,"bands":[{"type":"PK","fc":103.7,"gain":-8.0,"q":3.23},{"type":"PK","fc":191.3,"gain":-5.58,"q":2.57}]}]},"Warm":{"enabled":true,"channels":[{"preamp_db":0,"bands":[{"type":"PK","fc":102.4,"gain":-1.63,"q":6.0},{"type":"PK","fc":188.7,"gain":-7.22,"q":5.75},{"type":"PK","fc":233.4,"gain":-5.47,"q":6.0},{"type":"PK","fc":266.3,"gain":-5.19,"q":6.0}]},{"preamp_db":0,"bands":[{"type":"PK","fc":96.3,"gain":-5.83,"q":6.0},{"type":"PK","fc":111.0,"gain":-6.6,"q":4.74},{"type":"PK","fc":182.1,"gain":-6.54,"q":6.0},{"type":"PK","fc":240.1,"gain":-5.52,"q":6.0}]}]},"Balanced":{"enabled":true,"channels":[{"preamp_db":0,"bands":[{"type":"PK","fc":102.1,"gain":-6.06,"q":6.0},{"type":"PK","fc":154.3,"gain":-3.99,"q":6.0},{"type":"PK","fc":188.4,"gain":-7.49,"q":5.19},{"type":"PK","fc":230.4,"gain":-6.0,"q":4.35},{"type":"PK","fc":268.2,"gain":-6.9,"q":4.56}]},{"preamp_db":0,"bands":[{"type":"PK","fc":94.8,"gain":-6.08,"q":6.0},{"type":"PK","fc":111.3,"gain":-8.44,"q":3.36},{"type":"PK","fc":180.7,"gain":-8.54,"q":3.98},{"type":"PK","fc":242.8,"gain":-7.97,"q":6.0},{"type":"PK","fc":947.1,"gain":-2.61,"q":2.5}]}]},"Warm + air":{"enabled":true,"channels":[{"preamp_db":0,"bands":[{"type":"PK","fc":102.4,"gain":-1.63,"q":6.0},{"type":"PK","fc":188.7,"gain":-7.22,"q":5.75},{"type":"PK","fc":233.4,"gain":-5.47,"q":6.0},{"type":"PK","fc":266.3,"gain":-5.19,"q":6.0},{"type":"HS","fc":6000,"gain":3,"q":0.71}]},{"preamp_db":0,"bands":[{"type":"PK","fc":96.3,"gain":-5.83,"q":6.0},{"type":"PK","fc":111.0,"gain":-6.6,"q":4.74},{"type":"PK","fc":182.1,"gain":-6.54,"q":6.0},{"type":"PK","fc":240.1,"gain":-5.52,"q":6.0},{"type":"HS","fc":6000,"gain":3,"q":0.71}]}]}};
+async function applySound(payload, message) {
+  try {
+    const j = await write('/api/peq',payload);
+    notice(message,j.saved ? 'Applied and saved.' : 'Applied, but saving was not confirmed.',!j.saved);
+    await loadSound();
+    return true;
+  } catch(e) { notice(message,e.message,true); return false; }
+}
+for(const key of ['loudness','fine_volume']) el(key).onchange=async e=>{
+ const box=e.target;
+ box.disabled=true;
+ try {
+  const result=await write('/api/peq',{[key]:box.checked});
+  if(!result.success)throw Error('Setting rejected');
+  notice('tone-msg','Applied. Saved when playback is idle.');
+ }catch(error){box.checked=!box.checked;notice('tone-msg',error.message,true)}
+ finally{box.disabled=false}
+};
+async function loadSound() {
+  try {
+    const j = await read('/api/peq');
+    if (!Array.isArray(j.channels) || j.channels.length !== 2) throw Error('Invalid response');
+    if (!applied) notice('peq-msg','');
+    applied = j;
+    el('listening').hidden=j.output_bits!==32;
+    for(const key of ['loudness','fine_volume']) el(key).checked=!!j[key];
+    draft = j.channels.map(c=>({preamp_db:c.preamp_db,bands:copyConfig(c.bands)}));
+    el('bypass').disabled = false; put('bypass',j.enabled ? 'Bypass EQ' : 'Enable EQ');
+    put('response-info',(j.enabled ? 'Enabled' : 'Bypassed')+' · '+j.rate+' Hz');
+    renderFilters(); drawResponse(); showTreble();
+  } catch(e) { notice('peq-msg','Cannot read speaker tuning: '+e.message,true); }
+}
+function drawResponse() {
+  if (el('sound-view').hidden || !applied || !applied.grid) return;
+  const canvas = el('response'), width = canvas.clientWidth, height = canvas.clientHeight;
+  const dpr = devicePixelRatio || 1;
+  canvas.width = width*dpr; canvas.height = height*dpr;
+  const ctx = canvas.getContext('2d'); ctx.scale(dpr,dpr);
+  const x = f=>35+(width-45)*Math.log10(f/20)/3;
+  const y = db=>12+(height-36)*(12-Math.min(12,Math.max(-18,db)))/30;
+  ctx.font = '11px -apple-system, sans-serif'; ctx.fillStyle = '#526874'; ctx.lineWidth = 1;
+  for (const f of [20,50,100,200,500,1000,2000,5000,10000,20000]) {
+    const xx = x(f); ctx.strokeStyle='#54717a28'; ctx.beginPath(); ctx.moveTo(xx,8);ctx.lineTo(xx,height-22);ctx.stroke();
+    if (width > 550 || [20,100,1000,10000].includes(f)) ctx.fillText(f>=1000?f/1000+'k':f,Math.min(width-27,xx-7),height-6);
+  }
+  for (let db=-18;db<=12;db+=6) {
+    ctx.strokeStyle=db===0?'#54717a80':'#54717a28';ctx.beginPath();ctx.moveTo(32,y(db));ctx.lineTo(width-8,y(db));ctx.stroke();
+    ctx.fillText(String(db),2,y(db)+3);
+  }
+  applied.channels.forEach((c,i)=>{
+    if (!Array.isArray(c.response)) return;
+    ctx.strokeStyle=i?'#b46a4b':'#286979';ctx.lineWidth=2;ctx.beginPath();
+    applied.grid.forEach((f,n)=>{ const xx=x(f),yy=y(c.response[n]); n?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy); });ctx.stroke();
+  });
+}
+function renderFilters() {
+  if (!draft[side]) return;
+  for (const [i,id] of ['left','right'].entries()) el(id).setAttribute('aria-pressed',String(i===side));
+  el('preamp').value = draft[side].preamp_db;
+  const table = make('table'), head = make('tr'), body = make('tbody');
+  ['Type','Frequency (Hz)','Gain (dB)','Q',''].forEach(s=>head.append(make('th',s)));
+  table.append(head,body);
+  draft[side].bands.forEach((b,i)=>{
+    const row = make('tr'), select = make('select');
+    select.setAttribute('aria-label','Filter '+(i+1)+' type');
+    filterTypes.forEach(t=>{const o=make('option',t);o.value=t;select.append(o);});
+    select.value=b.type; select.onchange=()=>{b.type=select.value;};
+    const first=make('td');first.append(select);row.append(first);
+    for (const [k,min,max] of [['fc',20,20000],['gain',-24,24],['q',.1,20]]) {
+      const td=make('td'), input=make('input');
+      input.type='number'; input.step='any';input.min=min;input.max=max;input.required=true;
+      input.value=b[k]; input.setAttribute('aria-label','Filter '+(i+1)+' '+k);
+      input.oninput=()=>{if(input.value!=='' && input.validity.valid) b[k]=Number(input.value);};
+      td.append(input);row.append(td);
+    }
+    const last=make('td'), remove=make('button','Remove');remove.type='button';
+    remove.onclick=()=>{draft[side].bands.splice(i,1);renderFilters();};last.append(remove);row.append(last);body.append(row);
+  });
+  el('bands').replaceChildren(table); el('add').disabled=draft[side].bands.length >= (applied.max_bands || 16);
+}
+function pickSide(n) {
+  if (!applied || !el('filters').reportValidity()) return;
+  if (draft[side]) draft[side].preamp_db=Number(el('preamp').value);
+  side=n;renderFilters();
+}
+function payload() {
+  draft[side].preamp_db=Number(el('preamp').value);
+  if (el('linked').checked) draft[1-side]=copyConfig(draft[side]);
+  return draft;
+}
+el('left').onclick=()=>pickSide(0);el('right').onclick=()=>pickSide(1);
+el('add').onclick=()=>{if(!applied||!el('filters').reportValidity())return;draft[side].preamp_db=Number(el('preamp').value);draft[side].bands.push({type:'PK',fc:1000,gain:0,q:1});renderFilters();};
+el('filters').onsubmit=async e=>{e.preventDefault();if(!applied)return;await applySound({channels:payload()},'filter-msg');};
+el('flat').onclick=async ()=>{if(applied && confirm('Remove every filter on both channels?'))await applySound({channels:[{preamp_db:0,bands:[]}]},'filter-msg');};
+el('bypass').onclick=()=>applied && applySound({enabled:!applied.enabled},'peq-msg');
+for (const name of Object.keys(profiles)) {
+  const b=make('button',name);b.onclick=()=>applySound(profiles[name],'peq-msg');el('profiles').append(b);
+}
+function shelf(c) { return [...c.bands].reverse().find(b=>b.type==='HS' && b.fc>=2000); }
+function showTreble() {
+  const b=shelf(applied.channels[0]);
+  el('treble-gain').value=b?.gain || 0;
+  if (b) el('treble-freq').value=String([3000,5000,8000,10000].reduce((a,c)=>Math.abs(c-b.fc)<Math.abs(a-b.fc)?c:a));
+  put('treble-value',Number(el('treble-gain').value).toFixed(1)+' dB');
+}
+el('treble-gain').oninput=()=>put('treble-value',Number(el('treble-gain').value).toFixed(1)+' dB');
+el('treble-form').onsubmit=async e=>{
+  e.preventDefault();if(!applied)return;
+  const gain=Number(el('treble-gain').value),fc=Number(el('treble-freq').value);
+  const channels=applied.channels.map(c=>({preamp_db:c.preamp_db,bands:copyConfig(c.bands)}));
+  for (const c of channels) {
+    const b=shelf(c);
+    if (!b && gain && c.bands.length >= applied.max_bands) return notice('treble-msg','No free filter slot on a channel.',true);
+    if (b && !gain) c.bands.splice(c.bands.indexOf(b),1);
+    else if (b) Object.assign(b,{fc,gain});
+    else if (gain) c.bands.push({type:'HS',fc,gain,q:.7071});
+  }
+  await applySound({channels},'treble-msg');
+};
+el('rew').onchange=()=>{el('import').disabled=!el('rew').files.length;};
+el('import').onclick=async ()=>{
+  const f=el('rew').files[0];if(!f)return;
+  try {
+    if(f.size>16384) throw Error('File exceeds 16 KB');
+    const r=await request('/api/peq/import?ch='+el('import-ch').value,{method:'POST',body:await f.text()});
+    const j=await r.json();if(!j.success)throw Error(j.error || 'Import failed');
+    notice('rew-msg','Imported '+j.bands+' filters'+(j.skipped?' · '+j.skipped+' skipped.':'.'));await loadSound();
+  } catch(e){notice('rew-msg',e.message,true);}
+  finally {el('rew').value='';el('import').disabled=true;}
+};
+el('export-rew').onclick=()=>{
+  if (!applied) return;
+  const c=applied.channels[side], lines=['Filter Settings file','','Equaliser: Generic',(side?'Right':'Left')+' channel','Preamp: '+c.preamp_db+' dB'];
+  c.bands.forEach((b,i)=>lines.push('Filter '+(i+1)+': ON '+b.type+' Fc '+b.fc+' Hz'+(['PK','LS','HS'].includes(b.type)?' Gain '+b.gain+' dB':'')+' Q '+b.q));
+  saveFile('speaker-eq-'+(side?'R':'L')+'.txt',lines.join('\r\n')+'\r\n','text/plain');
+};
+window.addEventListener('resize',drawResponse);
+let loading = false;
+return {
+  async enter() {
+    if (applied) return drawResponse();
+    if (loading) return;
+    loading = true;
+    try { await loadSound(); } finally { loading = false; }
+  }
+};
+})();
+
 function setArtwork(coverKey) {
   const disc = el('artwork'), fallback = el('artwork-fallback');
   if (!disc || !fallback || disc.dataset.coverKey === coverKey) return;
@@ -464,7 +785,7 @@ function tintFromArtwork(img){const p=document.querySelector('.player');if(!p)re
 // low resolution and blurred, ~30 fps, paused when hidden or untinted.
 const fluid={cols:[],b:[],m:null,raf:0,t:0,last:0};
 function fluidStop(){cancelAnimationFrame(fluid.raf);fluid.raf=0}
-function fluidStart(){const c=el('fluid');if(!c||fluid.raf)return;
+function fluidStart(){const c=el('fluid');if(!c||fluid.raf||pageName!=='listen')return;
  if(!fluid.b.length)for(let i=0;i<6;i++)fluid.b.push({x:Math.random(),y:Math.random(),vx:0,vy:0,r:.28+Math.random()*.16,p:Math.random()*9});
  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const step=now=>{fluid.raf=still?0:requestAnimationFrame(step);if(document.hidden||now-fluid.last<33)return;
@@ -506,6 +827,81 @@ el('remote').addEventListener('click', async e => {
     setTimeout(refreshStatus, 700);
   }
 });
+// One speaker level, mirrored in Listen and Lyrics. Preview locally while
+// dragging and commit on release, so a gesture can't queue dozens of writes.
+const speakerVolume = (() => {
+  const ranges = [...document.querySelectorAll('.level input')];
+  let owner = 0, drag = null, saving = false, queued = null, actual = 0;
+  function paint(value) {
+    for (const range of ranges) {
+      range.value = value;
+      range.style.setProperty('--level',value+'%');
+      range.setAttribute('aria-valuetext',value+'%');
+      range.nextElementSibling.textContent = value+'%';
+    }
+  }
+  async function commit() {
+    if (saving || !queued) return;
+    const change = queued;
+    queued = null;
+    saving = true;
+    try {
+      await write('/api/remote?cmd=volume',change);
+      if (owner === change.sid) actual = change.value;
+    } catch {
+      if (owner === change.sid && !queued) controlMessage('Volume change failed.');
+    } finally {
+      saving = false;
+      if (queued) commit();
+      else {
+        if (!drag) paint(actual);
+        setTimeout(refreshStatus,250);
+      }
+    }
+  }
+  for (const range of ranges) {
+    range.onpointerdown = () => { drag = {sid:owner,range}; };
+    range.oninput = () => {
+      if (!drag) drag = {sid:owner,range};
+      if (owner && drag.sid === owner) paint(range.valueAsNumber);
+    };
+    range.onchange = () => {
+      if (owner && drag?.sid === owner && drag.range === range) {
+        queued = {sid:owner,value:range.valueAsNumber};
+        commit();
+      }
+      drag = null;
+    };
+    range.onpointerup = () => setTimeout(()=>{if(drag?.range === range) drag=null;},0);
+    range.onpointercancel = range.onblur = () => {
+      if (drag?.range === range) { drag=null; paint(actual); }
+    };
+  }
+  return d => {
+    const ap = d?.airplay;
+    const sid = d?.output?.source === 'airplay' && ap?.connected && ap.web_controls &&
+      ap.stream_active && Number.isFinite(ap.volume_db) ? ap.sid : 0;
+    if (owner !== sid) {
+      queued = null;
+      owner = sid;
+      for (const range of ranges) range.parentElement.hidden = !owner;
+    }
+    el('volume').hidden = !!owner;
+    if (owner) {
+      actual = Math.max(0,Math.min(100,Math.round((ap.volume_db+30)/.3)));
+      if (drag?.sid !== owner && !saving && !queued) paint(actual);
+    }
+  };
+})();
+let messageTimer;
+function controlMessage(text) {
+  clearTimeout(messageTimer);
+  put('control-message',''); put('lyr-feedback','');
+  const id = el('lyrics').open ? 'lyr-feedback' : 'control-message';
+  put(id,text);
+  if (text) messageTimer=setTimeout(()=>put(id,''),3500);
+}
+
 // The browser contacts LRCLIB only for an open lyrics view, without cookies.
 // Keep just the last result in memory. Never cache or log listening history.
 const lyricsView = (() => {
@@ -566,12 +962,80 @@ const lyricsView = (() => {
       (duration ? Math.abs(t.duration-duration) : 0);
     return options.sort((a,b)=>score(b)-score(a))[0];
   }
+  // Move the scroll origin once, then let each nearby row settle in turn.
+  // Keep the text scale independent from its vertical motion.
+  let motions = [];
+  function stopMotion() {
+    for (const animation of motions) animation.cancel();
+    motions = [];
+  }
   function follow(animate) {
     const node = lines.children[active];
     if (!node || manual) return;
-    const top = node.offsetTop - lines.offsetTop - lines.clientHeight * .36;
-    lines.scrollTo({top, behavior: animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant'});
+    const height = lines.clientHeight, before = lines.scrollTop;
+    const origin = node.offsetTop;
+    const smooth = animate && !reduceMotion.matches && node.animate;
+    const rows = [];
+    if (smooth) {
+      for (let i=Math.max(0,active-12);i<=Math.min(active+14,times.length-1);i++) {
+        const row = lines.children[i];
+        if (Math.abs(row.offsetTop-node.offsetTop) <= height*1.35)
+          rows.push([row,row.getBoundingClientRect().top,i]);
+      }
+    }
+    stopMotion();
+    lines.scrollTop = origin - height*.36;
+    if (!smooth || Math.abs(before-lines.scrollTop)<1) return;
+    const travel = Math.min(140,height*.42);
+    const offsets = rows.map(([row,y])=>Math.max(-travel,Math.min(travel,y-row.getBoundingClientRect().top)));
+    motions = rows.map(([row,,i],idx)=>row.animate(
+      [{translate:'0 '+offsets[idx]+'px'},{translate:'0 0'}],
+      {duration:670, delay:Math.min(6,Math.max(0,i-active+1))*28,
+       easing:'cubic-bezier(.2,.8,.18,1)',fill:'backwards'}));
   }
+  let seekSid = 0, seeking = null;
+  function setSeekable(sid) {
+    if (sid !== seekSid) clearSeek();
+    seekSid = sid;
+    const canSeek = !!sid && !!times.length;
+    lines.classList.toggle('seekable',canSeek);
+    el('lyr-hint').hidden = !canSeek;
+    for (const button of lines.querySelectorAll('button')) {
+      const t = times[+button.dataset.index] - shift;
+      const disabled = !sid || t >= song.duration_s;
+      if (button.disabled !== disabled) button.disabled = disabled;
+    }
+  }
+  function clearSeek() {
+    if (!seeking) return;
+    clearTimeout(seeking.timeout);
+    seeking.button.classList.remove('pending');
+    seeking = null;
+  }
+  lines.addEventListener('click',async e=>{
+    const button = e.target.closest('button');
+    if (!button || button.disabled || !seekSid || !statusOkay || !song || seeking) return;
+    const value = Math.max(0,times[+button.dataset.index]-shift);
+    if (!Number.isFinite(value) || value >= song.duration_s) return;
+    const request = seeking = {button,value};
+    button.classList.add('pending');
+    controlMessage('');
+    const {title,artist,album} = song;
+    request.timeout = setTimeout(()=>{
+      if (seeking !== request) return;
+      clearSeek(); controlMessage('Seek not confirmed by the sender.');
+    },4800);
+    try {
+      await write('/api/remote?cmd=seek',{sid:seekSid,value,title,artist,album:album||''});
+      if (seeking !== request) return;
+      request.sent = performance.now();
+      setTimeout(refreshStatus,350);
+    } catch {
+      if (seeking !== request) return;
+      clearSeek(); controlMessage('Couldn’t seek. Try again.');
+      refreshStatus();
+    }
+  });
   function tick() {
     if (!panel.open || !song || document.hidden || !statusOkay) return;
     const pos = Math.min(song.duration_s || Infinity,clock+(moving ? (performance.now()-sampled)/1000 : 0));
@@ -585,27 +1049,29 @@ const lyricsView = (() => {
     }
     const next = lo-1;
     if (next === active) return;
-    const nearby = Math.abs(next-active) === 1;
+    const animate = active >= 0;
     lines.children[active]?.removeAttribute('aria-current');
     active = next;
     if (active >= 0) {
       lines.children[active].setAttribute('aria-current','true');
-      follow(nearby);
+      follow(animate);
     } else if (!manual) lines.scrollTop=0;
   }
   function browse() {
     if (!times.length) return;
-    manual=true; lines.classList.add('manual'); el('lyr-follow').hidden=false;
+    stopMotion(); manual=true; lines.classList.add('manual'); el('lyr-follow').hidden=false;
   }
   function resume() {
     manual=false; lines.classList.remove('manual'); el('lyr-follow').hidden=true;
     if (active < 0) lines.scrollTop=0; else follow(true);
   }
-  for (const event of ['touchmove','wheel','pointerdown'])
+  for (const event of ['touchmove','wheel'])
     lines.addEventListener(event,browse,{passive:true});
   lines.addEventListener('keydown',e=>{
+    if (e.key === ' ' && e.target !== lines) return;
     if (['ArrowDown','ArrowUp','PageDown','PageUp','Home','End',' '].includes(e.key)) browse();
   });
+  lines.addEventListener('focusin',e=>{ if(e.target.matches('button:focus-visible')) browse(); });
   el('lyr-follow').onclick=resume;
   window.addEventListener('resize',()=>{if(panel.open)follow(false)});
   function adjust(v) {
@@ -613,6 +1079,7 @@ const lyricsView = (() => {
     put('lyr-offset',(shift>0?'+':'')+shift.toFixed(1)+' s');
     el('lyr-minus').disabled=shift<=-10;
     el('lyr-plus').disabled=shift>=10;
+    setSeekable(seekSid);
     tick();
   }
   el('lyr-minus').onclick=()=>adjust(shift-.5);
@@ -631,13 +1098,21 @@ const lyricsView = (() => {
     if (!rows.length) return message('No lyrics found for this version.',true);
     message('');
     times = sync.map(r=>r.sec);
-    lines.replaceChildren(...rows.map(row=>make('p',row.label)));
+    lines.replaceChildren(...rows.map((row,i)=>{
+      if (!times.length) return make('p',row.label);
+      const p=make('p'), button=make('button',row.label);
+      button.dataset.index=i;
+      p.append(button);
+      return p;
+    }));
+    setSeekable(seekSid);
     lines.classList.toggle('timed', !!times.length);
     el('lyr-sync').hidden=!times.length;
     put('lyr-mode', times.length ? 'Live lyrics' : 'Full lyrics');
     tick();
   }
   function cancel() {
+    stopMotion(); clearSeek();
     clearTimeout(delay);
     pending?.abort();
     pending=null;
@@ -679,7 +1154,7 @@ const lyricsView = (() => {
     toggle.hidden=!valid;
     if(!panel.open) return;
     song=valid ? np : null;
-    const key=valid ? JSON.stringify([np.title,np.artist,np.album,np.duration_s]) : '';
+    const key=valid ? JSON.stringify([ap.sid,np.title,np.artist,np.album,np.duration_s]) : '';
     if (valid) {
       sampled=performance.now();
       clock=Number.isFinite(np.playhead_s) ? np.playhead_s :
@@ -687,7 +1162,20 @@ const lyricsView = (() => {
       moving=!!ap.stream_active && !ap.paused;
     }
     paint();
-    if (key===currentKey) return tick();
+    const sid = valid && ap.web_controls && ap.remote && ap.stream_active && np.duration_s > 0 ? ap.sid : 0;
+    if (key===currentKey) {
+      if (sid !== seekSid) setSeekable(sid);
+      if (seeking?.sent && Math.abs(clock-seeking.value) < 1.5+(sampled-seeking.sent)/1000) {
+        clearSeek();
+        const wasManual = manual;
+        tick();
+        if (wasManual) resume();
+        return;
+      }
+      return tick();
+    }
+    seekSid=sid;
+    controlMessage('');
     cancel();
     currentKey=key;
     times=[]; active=-1;
@@ -702,6 +1190,7 @@ const lyricsView = (() => {
   }
   function close() {
     cancel(); clearInterval(timer); clearInterval(poll);
+    seekSid=0;
     lines.replaceChildren(); currentKey=null; song=null; canvasKey='';
     el('lyr-art').hidden=true;
   }
@@ -736,7 +1225,7 @@ function showPlayback(d) {
     }
     showTime = Boolean(np.valid && np.duration_s > 0 && Number.isFinite(np.position_s));
     if (showTime) {
-      const pos = Math.min(np.duration_s,Math.max(0,np.position_s + (ap.paused ? 0 : (np.age_s || 0))));
+      const pos = Math.min(np.duration_s,Math.max(0,np.playhead_s ?? (np.position_s + (ap.paused ? 0 : (np.age_s || 0)))));
       put('elapsed',clockText(pos)); put('duration',clockText(np.duration_s));
       el('progress').style.width = (100*pos/np.duration_s).toFixed(2) + '%';
     }
@@ -759,6 +1248,7 @@ function showPlayback(d) {
   el('timeline').hidden = !(showTime || (source==='airplay' && ap.connected && np.valid && np.artist && np.title));
   for (const id of ['elapsed','duration']) el(id).hidden=!showTime;
   el('progress').parentElement.hidden=!showTime;
+  speakerVolume(d);
   lyricsView.update(d);
   el('network-dot').classList.add('on');
   if (pc.available) {
@@ -802,6 +1292,7 @@ async function refreshStatus() {
     if (pageName === 'activity') updateActivity(d);
   } catch {
     statusOkay = false;
+    speakerVolume(null); el('remote').hidden=true;
     lyricsView.update(null);
     put('track','Playback unavailable'); put('artist','Check the speaker connection.');
     put('play-state','Offline'); put('volume','Volume —'); put('source-name','Connection lost');
@@ -825,9 +1316,12 @@ async function readInfo() {
     if (pageName === 'activity' && snapshot) updateActivity(snapshot);
   } catch { put('net-state','Connection unavailable'); }
   try {
+    if (pageName === 'sound' && el('sound-link').getAttribute('href') === '#sound') {
+      el('sound-link').hidden=false; placePill(); return;
+    }
     const r = await request('/api/peq');
     const p = await r.json();
-    if (p.channels) { el('sound-link').href = '/peq'; el('sound-link').hidden = false; }
+    if (p.channels) { el('sound-link').href = '#sound'; el('sound-link').hidden = false; placePill(); }
   } catch {}
 }
 async function loadHardware() {

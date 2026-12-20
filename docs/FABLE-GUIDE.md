@@ -481,10 +481,19 @@ accepts `kb` for the next SETUP and the following volatile switches.
   RTP position and elapsed playback, excluding pauses). The browser
   interpolates locally and checks status about once a second. Scroll to
   read ahead, tap Follow lyrics to return. Minus delays, plus advances in
-  0.5 s steps. Tap the number to reset. Plain lyrics have no timing.
+  0.5 s steps. Tap the number to reset. With a remote-capable AirPlay 2
+  sender, tap a timed line to seek to its timestamp minus the offset.
+  The highlight follows the reported playhead. Plain lyrics have no timing.
+  Listen and Lyrics share a speaker-level slider. Release to commit.
+  The next volume command from the source can override this level.
+  Both controls require airplay.web_controls and a matching session ID.
+  POST JSON to /api/remote?cmd=volume with sid and integer value (0–100).
+  For cmd=seek, value is seconds. Include title, artist and album from
+  now_playing to reject late taps after a track change.
   Test acoustic alignment separately from UI clock and recording
   timestamp accuracy. Run tests/web/lyrics.cjs
-  with Node and Playwright Chromium against synthetic data. For updates,
+  with Node and Playwright against synthetic data (FABLE_BROWSER=webkit
+  for WebKit, Chromium by default). For updates,
   back up the installed page and use /api/fs/upload with the path
   /spiffs/www/index.html while idle. Compare the GET / response to
   data/www/index.html after upload. Firmware OTA alone leaves SPIFFS
@@ -625,9 +634,12 @@ page estimates local time from the browser clock and the response's
 `uptime_ms`. The ring survives journal wrap and lost trace lines. Save
 it before restarting or flashing the speaker. No NVS writes are involved.
 
-The default web view is **Listen**. Use **Settings** for configuration
-and **Diagnostics** for interruptions, timing, task samples, logs and network
-tests. Expanding an event shows its session, epoch, transport, buffered
+The four main views share a document. **Listen** is the default.
+Open **Sound** for speaker tuning, **Device** for configuration and
+**Activity** for interruptions, timing, task samples, logs and network
+tests. The /peq bookmark redirects to /#sound. When updating SPIFFS,
+install index.html first, then peq.html. Switching tabs preserves drafts.
+Refreshing the document discards unapplied changes. Expanding an event shows its session, epoch, transport, buffered
 blocks and packet, decode and PTP ages at detection. Ages saturate at
 32767 ms and -1 means unavailable. These are clues to the likely cause.
 A silent recording still counts as media. `resumed` means media actually

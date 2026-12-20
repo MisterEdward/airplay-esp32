@@ -431,7 +431,7 @@ static void process(rtsp_conn_t *conn, local_stream_t *slot,
     if (r->command == MRP_SEEK_TO_POSITION && r->has_seek &&
         l->state.duration && r->seek_seconds <= l->state.duration) {
       // Only a new progress report from Music moves the published clock.
-      ok = rtsp_remote_seek(r->seek_seconds);
+      ok = rtsp_remote_seek(l->owner, r->seek_seconds);
       ESP_LOGD(TAG, "sid=%u seek %.3f s accepted=%d", (unsigned)conn->sid,
                r->seek_seconds, ok);
     }

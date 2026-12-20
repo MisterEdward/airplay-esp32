@@ -28,7 +28,8 @@
 
 // Initial SETUP (AirPlay 2): event keys of the session and the group UUID
 // (destination of the commands). group_uuid may be NULL or empty.
-void rtsp_remote_setup(const hap_session_t *session, const char *group_uuid);
+void rtsp_remote_setup(const hap_session_t *session, const char *group_uuid,
+                       uint32_t sid);
 
 // Event client accepted (called with the event socket lock held): new
 // connection, so both nonces start at 0 again.
@@ -44,7 +45,7 @@ bool rtsp_remote_ready(void);
 // Send and wait for the sender's answer (at most ~1 s). true: 2xx response.
 // Blocking; calls from several tasks are serialised by the event socket lock.
 bool rtsp_remote_send_command(unsigned int command);
-bool rtsp_remote_seek(double seconds);
+bool rtsp_remote_seek(uint32_t sid, double seconds);
 bool rtsp_remote_send_volume(double unit_volume); // 0.0-1.0
 
 // Result of the most recent command: -1 none yet, 0 failed, 1 sent
