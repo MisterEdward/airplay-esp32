@@ -474,6 +474,7 @@ void app_main(void) {
 
   buttons_init();
 
-  // All services own their state. Returning lets ESP-IDF delete the main
-  // task and reclaim its stack once the idle task runs.
+  while (1) {
+    vTaskDelay(pdMS_TO_TICKS(10000));
+  }
 }

@@ -54,7 +54,7 @@ struct audio_decode_worker {
   audio_receiver_state_t *state;
   QueueHandle_t queue;
   TaskHandle_t task;
-  _Atomic bool running;
+  volatile bool running;
   volatile uint32_t cancel_generation;
 };
 
@@ -150,7 +150,7 @@ static void decode_task(void *arg) {
     }
   }
 
-  __atomic_store_n(&worker->task, NULL, __ATOMIC_RELEASE);
+  worker->task = NULL;
   vTaskDelete(NULL);
 }
 
@@ -231,18 +231,19 @@ void audio_decode_worker_destroy(audio_decode_worker_t *worker) {
     audio_decode_worker_discard_pending(worker);
   }
 
-  if (__atomic_load_n(&worker->task, __ATOMIC_ACQUIRE)) {
+  if (worker->task) {
     worker->running = false;
     audio_decode_job_t *stop = NULL;
-    // The TCP producer has exited and the epoch has been cancelled. The
-    // worker must release the decoder before its owner can be destroyed.
-    xQueueSend(worker->queue, &stop, portMAX_DELAY);
-    for (unsigned waits = 0;
-         __atomic_load_n(&worker->task, __ATOMIC_ACQUIRE); ++waits) {
-      if (waits == 100)
-        ESP_LOGW(TAG, "Still waiting for the decoder to release audio");
+    (void)xQueueSend(worker->queue, (const void *)&stop, 0);
+    for (int i = 0; i < 100 && worker->task; ++i) {
       vTaskDelay(1);
     }
+  }
+
+  if (worker->task) {
+    ESP_LOGE(TAG, "DQ1 destroy timeout: decoder task still running");
+    /* Do not delete the queue or free worker memory underneath a live task. */
+    return;
   }
 
   if (worker->queue) {

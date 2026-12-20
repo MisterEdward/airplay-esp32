@@ -57,6 +57,7 @@ typedef struct {
   int socket;
   volatile bool should_stop;
   volatile bool is_old;         // Marked as old client being killed
+  volatile bool audio_released; // cleanup has stopped/flushed the audio path
   volatile bool claimed;        // only the sender owns the session
   volatile bool remote_control; // evict after probes
 } client_slot_t;
@@ -66,9 +67,6 @@ static client_slot_t clients[RTSP_MAX_CLIENTS];
 // The slot that owns the session.  Set in claim_session() under
 // s_slot_mutex, read by the volume and status API.
 static volatile int current_slot = 0;
-// Protected by s_slot_mutex. A reservation owns no shared resources and
-// cannot be evicted by a passive connection while the sender is leaving.
-static client_slot_t *pending_slot;
 // Serializes claiming the session against server_task choosing a slot to
 // reuse, so the server never stops a connection that is taking over.
 static SemaphoreHandle_t s_slot_mutex = NULL;
@@ -180,49 +178,54 @@ static void close_remote_controls(void) {
 
 // Only the first request that needs audio takes the session (#236, #252).
 static bool claim_session(client_slot_t *slot) {
-  if (slot->claimed)
-    return !slot->should_stop;
-
+  if (slot->claimed) {
+    return true;
+  }
   int idx = (int)(slot - clients);
-  int waited_ms = 0;
+
   xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
-  if (slot->should_stop || pending_slot || !server_running) {
-    slot->should_stop = true;
+  if (slot->should_stop) {
     xSemaphoreGive(s_slot_mutex);
     return false;
   }
-
-  pending_slot = slot;
-  client_slot_t *owner = &clients[current_slot];
-  if (owner->claimed) {
-    signal_old_client_stop(current_slot);
+  int old_idx = current_slot;
+  bool had_old =
+      old_idx != idx && clients[old_idx].claimed && clients[old_idx].task;
+  slot->claimed = true;
+  if (had_old) {
+    signal_old_client_stop(old_idx);
     close_remote_controls();
   }
-
-  // While reserved, no other client can claim a reused slot. Cleanup
-  // clears claimed only after the last operation on global audio state.
-  while (owner->claimed && !slot->should_stop && server_running &&
-         waited_ms < HANDOVER_WAIT_MS) {
-    xSemaphoreGive(s_slot_mutex);
-    vTaskDelay(pdMS_TO_TICKS(20));
-    waited_ms += 20;
-    xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
-  }
-  pending_slot = NULL;
-  if (owner->claimed || slot->should_stop || !server_running) {
-    // Drop this connection through the unclaimed path. In particular
-    // it must never flush the receiver or emit a second disconnect.
-    slot->should_stop = true;
-    xSemaphoreGive(s_slot_mutex);
-    ESP_LOGW(TAG, "Slot %d hand-over cancelled after %d ms", idx, waited_ms);
-    return false;
-  }
-  rtsp_conn_claim(slot->conn);
   current_slot = idx;
-  slot->claimed = true;
   xSemaphoreGive(s_slot_mutex);
+
+  // The old client's cleanup stops the receiver and flushes the output; if
+  // this connection's SETUP raced that, the old task's audio_receiver_stop()
+  // could tear down the stream the new session had just started (observed as
+  // "connected but silent" on phone->Mac switches).  Senders tolerate a
+  // couple of seconds before their first request times out.  A v1 grace
+  // period (DACP) can keep the old TASK alive much longer; only wait for the
+  // audio release, not the task exit.
+  if (had_old) {
+    int waited_ms = 0;
+    while (clients[old_idx].task != NULL && clients[old_idx].is_old &&
+           !clients[old_idx].audio_released && waited_ms < HANDOVER_WAIT_MS) {
+      vTaskDelay(pdMS_TO_TICKS(20));
+      waited_ms += 20;
+    }
+    ESP_LOGI(TAG, "Hand-over: slot %d claimed, old session %s after %d ms",
+             idx,
+             clients[old_idx].task == NULL     ? "exited"
+             : clients[old_idx].audio_released ? "released audio"
+                                               : "still busy",
+             waited_ms);
+  } else {
+    ESP_LOGI(TAG, "Slot %d claimed the session", idx);
+  }
+  if (slot->should_stop)
+    return false;
   mdns_airplay_set_relay(false, NULL, false);
-  ESP_LOGI(TAG, "Slot %d claimed the session after %d ms", idx, waited_ms);
+  rtsp_conn_claim(slot->conn);
   return true;
 }
 
@@ -235,8 +238,7 @@ static int pick_slot_for_new_client(void) {
     }
   }
   for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
-    if (&clients[i] != pending_slot && !clients[i].claimed &&
-        !clients[i].remote_control) {
+    if (!clients[i].claimed && !clients[i].remote_control) {
       return i; // a probe, or a client that has sent only passive requests
     }
   }
@@ -246,11 +248,11 @@ static int pick_slot_for_new_client(void) {
     }
   }
   for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
-    if (&clients[i] != pending_slot && !clients[i].claimed) {
+    if (!clients[i].claimed) {
       return i; // a remote control
     }
   }
-  return -1;
+  return (current_slot + 1) % RTSP_MAX_CLIENTS;
 }
 
 // Process buffered RTSP requests
@@ -326,12 +328,9 @@ static void client_task(void *pvParameters) {
   rtsp_conn_t *conn = rtsp_conn_create();
   if (!conn) {
     ESP_LOGE(TAG, "Failed to create connection state");
-    xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
-    int fd = slot->socket;
+    close(slot->socket);
     slot->socket = -1;
     slot->task = NULL;
-    xSemaphoreGive(s_slot_mutex);
-    close(fd);
     vTaskDelete(NULL);
     return;
   }
@@ -361,12 +360,9 @@ static void client_task(void *pvParameters) {
     slot->conn = NULL;
     portEXIT_CRITICAL(&s_slot_lock);
     rtsp_conn_free(conn);
-    xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
-    int fd = slot->socket;
+    close(slot->socket);
     slot->socket = -1;
     slot->task = NULL;
-    xSemaphoreGive(s_slot_mutex);
-    close(fd);
     vTaskDelete(NULL);
     return;
   }
@@ -493,11 +489,10 @@ cleanup:
     slot->conn = NULL;
     portEXIT_CRITICAL(&s_slot_lock);
     rtsp_conn_free(conn);
-    xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
     slot->should_stop = false;
     slot->is_old = false;
+    slot->audio_released = false;
     slot->task = NULL;
-    xSemaphoreGive(s_slot_mutex);
     vTaskDelete(NULL);
     return;
   }
@@ -531,6 +526,7 @@ cleanup:
     mdns_airplay_set_relay(false, NULL, false);
   }
   xSemaphoreGive(s_slot_mutex);
+  slot->audio_released = true;
 
   bool has_dacp_remote = conn && conn->protocol_version == 1 &&
                          conn->dacp_id[0] != '\0' &&
@@ -589,14 +585,34 @@ cleanup:
           }
         }
       }
+
+      if (slot->is_old) {
+        // New client connected during grace period — treat as reconnect
+        ESP_LOGI(TAG, "Client reconnected during grace period");
+      } else {
+        ESP_LOGI(TAG, "Grace period expired — full disconnect");
+        dacp_clear_session();
+        rtsp_events_emit(RTSP_EVENT_DISCONNECTED, NULL);
+      }
+    } else {
+      // Forcefully stopped (server shutdown or replaced by new client)
+      dacp_clear_session();
+      rtsp_events_emit(RTSP_EVENT_DISCONNECTED, NULL);
     }
+  } else {
+    // v2 / unknown — no grace period, clear immediately.
+    dacp_clear_session();
+    rtsp_events_emit(RTSP_EVENT_DISCONNECTED, NULL);
   }
 
-  // Complete the old session's callbacks before the new owner can emit
-  // CONNECTED. USB grace covers the short interval between the two.
-  dacp_clear_session();
-  rtsp_events_emit(RTSP_EVENT_DISCONNECTED, NULL);
-  rtsp_stop_event_port_task();
+  // A replacement session may already have its own event port.
+  if (!slot->is_old) {
+    rtsp_stop_event_port_task();
+  } else if (rtsp_event_port_listen_socket() >= 0 &&
+             rtsp_event_port_listen_socket() == conn->event_socket) {
+    // Old task still using our socket — stop it before closing
+    rtsp_stop_event_port_task();
+  }
 
   if (conn->event_socket >= 0) {
     close(conn->event_socket);
@@ -610,12 +626,12 @@ cleanup:
   portEXIT_CRITICAL(&s_slot_lock);
   rtsp_conn_free(conn);
 
-  xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
+  slot->socket = -1;
   slot->should_stop = false;
   slot->is_old = false;
+  slot->audio_released = false;
   slot->claimed = false;
   slot->task = NULL;
-  xSemaphoreGive(s_slot_mutex);
 
   vTaskDelete(NULL);
 }
@@ -719,11 +735,6 @@ static void server_task(void *pvParameters) {
     // the new connection sends a request that drives audio.
     xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
     int new_slot = pick_slot_for_new_client();
-    if (new_slot < 0) {
-      xSemaphoreGive(s_slot_mutex);
-      close(new_socket);
-      continue;
-    }
     bool busy = clients[new_slot].task != NULL;
     if (busy) {
       // Its should_stop also keeps it from claiming the session meanwhile.
@@ -752,6 +763,7 @@ static void server_task(void *pvParameters) {
     clients[new_slot].socket = new_socket;
     clients[new_slot].should_stop = false;
     clients[new_slot].is_old = false;
+    clients[new_slot].audio_released = false;
     clients[new_slot].claimed = false;
     clients[new_slot].remote_control = false;
 
@@ -770,7 +782,6 @@ static void server_task(void *pvParameters) {
   }
 
   // Stop all clients
-  xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
   for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
     if (clients[i].task != NULL) {
       clients[i].should_stop = true;
@@ -780,19 +791,7 @@ static void server_task(void *pvParameters) {
     }
   }
 
-  xSemaphoreGive(s_slot_mutex);
-
-  // A subsequent server start must never reset a live owner's slot.
-  for (;;) {
-    bool busy = false;
-    xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
-    for (int i = 0; i < RTSP_MAX_CLIENTS; ++i)
-      busy |= clients[i].task != NULL;
-    xSemaphoreGive(s_slot_mutex);
-    if (!busy)
-      break;
-    vTaskDelay(pdMS_TO_TICKS(20));
-  }
+  vTaskDelay(pdMS_TO_TICKS(500));
 
   if (server_socket >= 0) {
     close(server_socket);

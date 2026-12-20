@@ -93,7 +93,7 @@ typedef struct audio_receiver_state {
   int buffered_listen_socket;
   int buffered_client_socket;
   uint16_t buffered_port;
-  bool buffered_reader_live;
+  TaskHandle_t buffered_task_handle;
   uint8_t *buffered_recv_buffer;
 
   uint8_t *decrypt_buffer;

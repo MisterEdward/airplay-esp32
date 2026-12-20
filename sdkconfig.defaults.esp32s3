@@ -127,6 +127,3 @@ CONFIG_ENABLE_AIRPLAY_ARTWORK=y
 
 # Leave room for MediaRemote event and data sockets alongside audio and HTTP.
 CONFIG_LWIP_MAX_SOCKETS=24
-
-# sys_evt had only 252 bytes of headroom after Wi-Fi startup on Fable.
-CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=2816
