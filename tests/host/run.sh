@@ -184,3 +184,5 @@ done
 $CC $FLAGS -I "$out/mrp" -I main/rtsp tests/host/test_mrp_local.c \
   main/rtsp/mrp_codec.c -o "$out/test_mrp_local"
 "$out/test_mrp_local"
+
+python3 tests/host/test_lifecycle.py

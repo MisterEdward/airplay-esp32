@@ -78,7 +78,11 @@ int socket_utils_bind_tcp_listener(uint16_t port, int backlog, bool nonblocking,
 
   if (nonblocking) {
     int flags = fcntl(sock, F_GETFL, 0);
-    fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+    if (flags < 0 || fcntl(sock, F_SETFL, flags | O_NONBLOCK) < 0) {
+      ESP_LOGE(TAG, "Could not set nonblocking listener: %d", errno);
+      close(sock);
+      return -1;
+    }
   }
 
   if (bound_port) {

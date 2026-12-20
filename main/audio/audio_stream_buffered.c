@@ -34,6 +34,32 @@
 
 static const char *TAG = "audio_buf";
 
+// Only the reader closes accepted sockets. Stop may wake a blocked recv,
+// but it must finish shutdown before the reader can recycle the descriptor.
+// The single receiver starts streams serially. No lock on the packet path.
+static StaticSemaphore_t socket_lock_storage;
+static SemaphoreHandle_t socket_lock;
+
+static bool reader_running(audio_stream_t *stream) {
+  return __atomic_load_n(&stream->running, __ATOMIC_ACQUIRE);
+}
+
+static bool publish_client(audio_stream_t *stream, int fd) {
+  xSemaphoreTake(socket_lock, portMAX_DELAY);
+  bool running = reader_running(stream);
+  if (running)
+    audio_stream_state(stream)->buffered_client_socket = fd;
+  xSemaphoreGive(socket_lock);
+  return running;
+}
+
+static void close_client(audio_receiver_state_t *state, int fd) {
+  xSemaphoreTake(socket_lock, portMAX_DELAY);
+  state->buffered_client_socket = -1;
+  xSemaphoreGive(socket_lock);
+  close(fd);
+}
+
 // Only the reader sleeps. A new request replaces the old one; cancellation
 // and stream shutdown are observed within one tick, even during a long test.
 static uint32_t stall_request;
@@ -51,7 +77,7 @@ static void stall_reader(audio_stream_t *stream) {
   int64_t start = esp_timer_get_time();
   int64_t until = start + (request & 0xffffU) * 1000LL;
   ESP_LOGI(TAG, "stall: start ms=%u", (unsigned)(request & 0xffffU));
-  while (stream->running && esp_timer_get_time() < until &&
+  while (reader_running(stream) && esp_timer_get_time() < until &&
          __atomic_load_n(&stall_request, __ATOMIC_ACQUIRE) == request)
     vTaskDelay(1);
   ESP_LOGI(TAG, "stall: end elapsed_ms=%lld",
@@ -75,9 +101,9 @@ bool audio_receiver_get_keep_open(void) {
 static ssize_t read_exact(audio_stream_t *stream, audio_receiver_state_t *state,
                           int sock, uint8_t *buf, size_t len) {
   size_t total = 0;
-  while (total < len && stream->running) {
+  while (total < len && reader_running(stream)) {
     stall_reader(stream);
-    if (!stream->running)
+    if (!reader_running(stream))
       break;
     ssize_t n = recv(sock, buf + total, len - total, 0);
     if (n > 0) {
@@ -101,28 +127,31 @@ static ssize_t read_exact(audio_stream_t *stream, audio_receiver_state_t *state,
       return -1;
     }
   }
-  return stream->running ? (ssize_t)total : -1;
+  return reader_running(stream) ? (ssize_t)total : -1;
 }
 
 static void buffered_audio_task(void *pvParameters) {
   audio_stream_t *stream = (audio_stream_t *)pvParameters;
   audio_receiver_state_t *state = audio_stream_state(stream);
 
-  while (stream->running) {
+  while (reader_running(stream)) {
     struct sockaddr_in client_addr;
     socklen_t addr_len = sizeof(client_addr);
 
     int client_sock = accept(state->buffered_listen_socket,
                              (struct sockaddr *)&client_addr, &addr_len);
     if (client_sock < 0) {
-      if (errno != EAGAIN && errno != EWOULDBLOCK && stream->running) {
+      if (errno != EAGAIN && errno != EWOULDBLOCK && reader_running(stream)) {
         ESP_LOGE(TAG, "Buffered audio accept error: %d", errno);
       }
       vTaskDelay(pdMS_TO_TICKS(100));
       continue;
     }
 
-    state->buffered_client_socket = client_sock;
+    if (!publish_client(stream, client_sock)) {
+      close(client_sock);
+      break;
+    }
     audio_trace_data();
 
     struct timeval tv = {.tv_sec = 30, .tv_usec = 0};
@@ -146,8 +175,7 @@ static void buffered_audio_task(void *pvParameters) {
       }
       if (!packet) {
         ESP_LOGE(TAG, "Failed to allocate buffered audio packet buffer");
-        close(client_sock);
-        state->buffered_client_socket = -1;
+        close_client(state, client_sock);
         continue;
       }
       state->buffered_recv_buffer = packet;
@@ -156,14 +184,14 @@ static void buffered_audio_task(void *pvParameters) {
     const bool apap = stream->apap;
     bool logged_unit = false;
     unsigned markers = 0;
-    while (stream->running) {
+    while (reader_running(stream)) {
       // Back-pressure: with the decode queue nearly full, pause reading and
       // let TCP flow control slow the sender.  Only the queue counts: the
       // decoder waits on the timeline behind it, and the queue is deep enough
       // to take a sender's whole send-ahead beyond the timeline, so the socket
       // stays drained.  Segments left unread would pin Wi-Fi RX buffers for
       // as long as a pause lasts, and the receive window is many of them wide.
-      while (stream->running &&
+      while (reader_running(stream) &&
              audio_decode_worker_is_nearly_full(state->decode_worker)) {
         vTaskDelay(pdMS_TO_TICKS(10));
       }
@@ -249,8 +277,8 @@ static void buffered_audio_task(void *pvParameters) {
         if (result == SEEK_RETRY) {
           vTaskDelay(1);
         }
-      } while (result == SEEK_RETRY && stream->running);
-      if (!stream->running) {
+      } while (result == SEEK_RETRY && reader_running(stream));
+      if (!reader_running(stream)) {
         break;
       }
       (void)__atomic_add_fetch(&state->engine_v2.diag_rx_packets, 1U,
@@ -331,35 +359,30 @@ static void buffered_audio_task(void *pvParameters) {
     }
 
     audio_receiver_debug_stall(0);
-    close(client_sock);
-    state->buffered_client_socket = -1;
+    close_client(state, client_sock);
   }
 
-  state->buffered_task_handle = NULL;
+  // Last access to the stream and receiver before signalling completion.
+  __atomic_store_n(&state->buffered_reader_live, false, __ATOMIC_RELEASE);
   vTaskDelete(NULL);
 }
 
-static bool buffered_wait_for_task_stopped(audio_receiver_state_t *state,
-                                           int timeout_ticks) {
-  while (state->buffered_task_handle && timeout_ticks-- > 0) {
-    vTaskDelay(pdMS_TO_TICKS(50));
-  }
-  return state->buffered_task_handle == NULL;
+static bool reader_live(audio_receiver_state_t *state) {
+  return __atomic_load_n(&state->buffered_reader_live, __ATOMIC_ACQUIRE);
 }
 
 static esp_err_t buffered_start(audio_stream_t *stream, uint16_t port) {
   audio_receiver_state_t *state = audio_stream_state(stream);
-  if (stream->running) {
+  if (reader_running(stream)) {
     ESP_LOGI(TAG, "Buffered audio already running, continuing");
     return ESP_OK;
   }
-  if (state->buffered_task_handle) {
-    ESP_LOGW(TAG, "Buffered audio task still stopping, waiting");
-    if (!buffered_wait_for_task_stopped(state, 20)) {
-      ESP_LOGW(TAG, "Buffered audio task still active");
-      return ESP_ERR_INVALID_STATE;
-    }
-  }
+  if (reader_live(state))
+    return ESP_ERR_INVALID_STATE;
+  if (!socket_lock)
+    socket_lock = xSemaphoreCreateMutexStatic(&socket_lock_storage);
+  if (!socket_lock)
+    return ESP_ERR_NO_MEM;
 
   uint16_t bound_port = port;
   state->buffered_listen_socket =
@@ -369,20 +392,22 @@ static esp_err_t buffered_start(audio_stream_t *stream, uint16_t port) {
   }
   state->buffered_port = bound_port;
 
-  stream->running = true;
+  __atomic_store_n(&stream->running, true, __ATOMIC_RELEASE);
 
-  state->buffered_task_handle = NULL;
+  __atomic_store_n(&state->buffered_reader_live, true, __ATOMIC_RELEASE);
   // Kept on the lwIP core so it does not migrate onto core 1 and compete with
   // the decoder and the I2S playback task.
   BaseType_t task_ret = xTaskCreatePinnedToCore(
       buffered_audio_task, "buff_audio",
       AUDIO_BUFFERED_STACK_SIZE + (stream->apap ? 1024 : 0), stream, 5,
-      &state->buffered_task_handle, AUDIO_BUFFERED_TASK_CORE);
-  if (task_ret != pdPASS || !state->buffered_task_handle) {
+      NULL, AUDIO_BUFFERED_TASK_CORE);
+  if (task_ret != pdPASS) {
+    __atomic_store_n(&state->buffered_reader_live, false, __ATOMIC_RELEASE);
+    state->buffered_port = 0;
     ESP_LOGE(TAG, "Failed to create buffered audio task");
     close(state->buffered_listen_socket);
     state->buffered_listen_socket = -1;
-    stream->running = false;
+    __atomic_store_n(&stream->running, false, __ATOMIC_RELEASE);
     return ESP_FAIL;
   }
 
@@ -401,26 +426,26 @@ static esp_err_t buffered_start(audio_stream_t *stream, uint16_t port) {
 
 static void buffered_stop(audio_stream_t *stream) {
   audio_receiver_state_t *state = audio_stream_state(stream);
-  if (!stream->running && !state->buffered_task_handle) {
+  if (!reader_running(stream) && !reader_live(state))
     return;
-  }
 
-  stream->running = false;
+  xSemaphoreTake(socket_lock, portMAX_DELAY);
+  __atomic_store_n(&stream->running, false, __ATOMIC_RELEASE);
+  if (state->buffered_client_socket >= 0)
+    shutdown(state->buffered_client_socket, SHUT_RDWR);
+  xSemaphoreGive(socket_lock);
   audio_receiver_debug_stall(0);
 
-  if (state->buffered_client_socket > 0) {
-    close(state->buffered_client_socket);
-    state->buffered_client_socket = -1;
+  // The listener is nonblocking. Keep it valid through the last accept.
+  // A slow reader retains ownership even if the next RTSP claim times out.
+  for (unsigned waits = 0; reader_live(state); ++waits) {
+    if (waits == 20)
+      ESP_LOGW(TAG, "Waiting for buffered reader before releasing audio");
+    vTaskDelay(pdMS_TO_TICKS(50));
   }
-
-  if (state->buffered_listen_socket > 0) {
+  if (state->buffered_listen_socket >= 0) {
     close(state->buffered_listen_socket);
     state->buffered_listen_socket = -1;
-  }
-
-  if (!buffered_wait_for_task_stopped(state, 20)) {
-    ESP_LOGW(TAG, "Buffered audio task did not exit within timeout");
-    return;
   }
 
   if (state->buffered_recv_buffer) {
@@ -437,7 +462,7 @@ static uint16_t buffered_get_port(audio_stream_t *stream) {
 }
 
 static bool buffered_is_running(audio_stream_t *stream) {
-  return stream->running;
+  return reader_running(stream);
 }
 
 static void buffered_destroy(audio_stream_t *stream) {
@@ -446,11 +471,6 @@ static void buffered_destroy(audio_stream_t *stream) {
   }
 
   buffered_stop(stream);
-  audio_receiver_state_t *state = audio_stream_state(stream);
-  if (state->buffered_task_handle) {
-    ESP_LOGW(TAG, "Leaking buffered stream because task shutdown timed out");
-    return;
-  }
   free(stream);
 }
 
