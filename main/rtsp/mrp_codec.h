@@ -49,7 +49,7 @@ typedef struct {
   float volume;
   uint32_t duration;
   double position;
-  uint64_t store_id, subscription_id, album_id, artist_id;
+  uint64_t store_id;
   bool lyrics_available;
   bool paused, has_art;
   const uint8_t *art;

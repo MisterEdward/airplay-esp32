@@ -1172,49 +1172,6 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
   }
 }
 
-// AirPlay bit 50 metadata arrives on the owner's unnumbered /command,
-// independent of both controller streams and the receiver subscription.
-static void receive_now_playing(const uint8_t *body, size_t len) {
-  bplist_npi_t info;
-  if (!bplist_now_playing(body, len, &info))
-    return;
-  rtsp_event_data_t data = {0};
-  rtsp_metadata_t *m = &data.metadata;
-  m->npi = true;
-  m->replace = info.replace;
-  strlcpy(m->title, info.title, sizeof(m->title));
-  strlcpy(m->album, info.album, sizeof(m->album));
-  strlcpy(m->artist, info.artist, sizeof(m->artist));
-  m->store_id = info.store ? info.store : info.subscription;
-  m->subscription_id = info.subscription;
-  m->album_id = info.album_id;
-  m->artist_id = info.artist_id;
-  m->has_lyrics = info.has_lyrics;
-  m->lyrics_available = info.lyrics;
-  m->duration_secs = (uint32_t)info.duration;
-  m->has_elapsed = info.has_elapsed;
-  m->position_secs = (uint32_t)info.elapsed;
-  m->position_fraction_ms =
-      (uint16_t)((info.elapsed - m->position_secs) * 1000);
-  if (info.art && info.art_len >= 8 && info.art_len <= METADATA_ARTWORK_MAX) {
-    if (!memcmp(info.art, "\xFF\xD8\xFF", 3))
-      m->artwork_format = METADATA_ARTWORK_JPEG;
-    else if (!memcmp(info.art, "\211PNG\r\n\032\n", 8))
-      m->artwork_format = METADATA_ARTWORK_PNG;
-    if (m->artwork_format) {
-      m->artwork = info.art;
-      m->artwork_len = info.art_len;
-      m->has_artwork = true;
-    }
-  }
-  ESP_LOGD(RELAY_TAG, "NPI replace=%d title=%d time=%d duration=%d art=%u "
-                     "store=%d sub=%d artistID=%d albumID=%d lyrics=%d",
-           m->replace, !!m->title[0], info.has_elapsed, info.has_duration,
-           (unsigned)m->artwork_len, !!info.store, !!info.subscription,
-           !!info.artist_id, !!info.album_id, info.has_lyrics ? info.lyrics : -1);
-  rtsp_events_emit(RTSP_EVENT_METADATA, &data);
-}
-
 static void handle_post(int socket, rtsp_conn_t *conn,
                         const rtsp_request_t *req, const uint8_t *raw,
                         size_t raw_len) {
@@ -1510,8 +1467,6 @@ static void handle_post(int socket, rtsp_conn_t *conn,
                          (const char *)empty, empty_len);
     } else {
       rtsp_send_ok(socket, conn, req->cseq);
-      if (conn->owns_session && conn->encrypted_mode)
-        receive_now_playing(body, body_len);
     }
 
   } else if (strstr(req->path, "/feedback")) {

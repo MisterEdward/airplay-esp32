@@ -14,7 +14,7 @@ typedef struct {
 } rtsp_session_info_t;
 typedef struct {
   char title[16], artist[16], album[16];
-  uint64_t store_id, subscription_id, album_id, artist_id;
+  uint64_t store_id;
   bool lyrics_available;
   bool has_artwork;
   uint32_t duration_secs, position_secs;

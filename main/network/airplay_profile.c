@@ -12,12 +12,6 @@ int airplay_profile_build(int mode, uint64_t stock, airplay_profile_t *out) {
   switch (mode) {
   case AIRPLAY_PROFILE_STOCK:
     return 0;
-  case AIRPLAY_PROFILE_NPI:
-    // Shairport Sync's get_plist_metadata mode replaces the classic
-    // artwork, progress and text flags with Now Playing over /command.
-    out->features &= ~(7ULL << 15);
-    out->features |= 1ULL << 50;
-    /* fall through */
   case AIRPLAY_PROFILE_RCA:
     out->ext[0] = 0x10; /* bit 68 */
     /* fall through */

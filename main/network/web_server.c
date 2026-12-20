@@ -1574,7 +1574,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       if (strlen(value) != 1 || value[0] < '0' ||
           value[0] >= '0' + AIRPLAY_PROFILE_COUNT) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                   "apap must be 0 to 6");
+                                   "apap must be 0 to 5");
       }
       if (mdns_airplay_set_probe(value[0] - '0') != ESP_OK) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,

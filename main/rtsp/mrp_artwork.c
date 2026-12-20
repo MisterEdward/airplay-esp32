@@ -7,7 +7,8 @@
 #include "mrp_codec.h"
 #include <stdlib.h>
 
-// Both input sizes share the same fixed-size RGB scratch buffer.
+// Mac Music sends 512 px covers even for the small Control Center card.
+// Bound both work and scratch space to this one input and output geometry.
 enum { SIDE = 320, RGB_BYTES = SIDE * SIDE * 3 };
 
 static bool decode(uint8_t *jpeg, size_t len, uint8_t *rgb) {
@@ -40,8 +41,8 @@ static bool decode(uint8_t *jpeg, size_t len, uint8_t *rgb) {
 size_t mrp_artwork_preview(uint8_t *jpeg, size_t len, uint8_t *out,
                            size_t cap) {
   unsigned w, h;
-  if (!mrp_art_size(jpeg, len, &w, &h) || jpeg[0] != 0xff ||
-      !mrp_preview_size(w, h))
+  if (!mrp_art_size(jpeg, len, &w, &h) || jpeg[0] != 0xff || w != 512 ||
+      h != 512)
     return 0;
   uint8_t *rgb = heap_caps_aligned_alloc(16, RGB_BYTES,
                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
