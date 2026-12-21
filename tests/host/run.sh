@@ -175,6 +175,11 @@ python3 tests/host/test_rtsp_claim.py "$out/rtsp_claim"
 grep '^PASS' "$out/relay.log"
 python3 tests/host/test_relay_plist.py "$out/relay_plist"
 
+$CC $FLAGS -D_DARWIN_C_SOURCE -D_DEFAULT_SOURCE -pthread -I tests/host/fakes_send \
+  -I main/rtsp tests/host/test_rtsp_send.c main/rtsp/rtsp_send.c \
+  -o "$out/test_rtsp_send"
+"$out/test_rtsp_send"
+
 $CC $FLAGS -I main/rtsp tests/host/test_rtsp_progress.c -o "$out/test_rtsp_progress"
 "$out/test_rtsp_progress"
 $CC $FLAGS -I main/rtsp tests/host/test_mrp_codec.c main/rtsp/mrp_codec.c \

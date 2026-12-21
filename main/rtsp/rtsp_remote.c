@@ -5,6 +5,7 @@
 
 // Ported from airplay-esp32 PRs #226 and #252, protocol from Shairport Sync.
 #include "rtsp_remote.h"
+#include "rtsp_send.h"
 
 #include <errno.h>
 #include <math.h>
@@ -77,17 +78,6 @@ bool rtsp_remote_ready(void) {
          rtsp_event_client_connected();
 }
 
-static bool send_all(int sock, const uint8_t *data, size_t len) {
-  while (len > 0) {
-    ssize_t r = send(sock, data, len, 0);
-    if (r <= 0) {
-      return false;
-    }
-    data += r;
-    len -= (size_t)r;
-  }
-  return true;
-}
 
 // The socket has SO_RCVTIMEO (rtsp_handlers.c): a timeout ends the exchange.
 // A partial block cannot be resumed, the nonces would be out of step, so the
@@ -111,6 +101,7 @@ static bool write_encrypted(int sock, const uint8_t *key, uint64_t *nonce_ctr,
     return false;
   }
   bool ok = true;
+  const int64_t deadline = rtsp_send_deadline();
   while (ok && len > 0) {
     uint16_t n = len > EVENT_BLOCK_MAX ? EVENT_BLOCK_MAX : (uint16_t)len;
     uint8_t aad[2] = {(uint8_t)n, (uint8_t)(n >> 8)};
@@ -120,8 +111,8 @@ static bool write_encrypted(int sock, const uint8_t *key, uint64_t *nonce_ctr,
     crypto_aead_chacha20poly1305_ietf_encrypt(block, &ct_len, data, n, aad,
                                               sizeof(aad), NULL, nonce, key);
     (*nonce_ctr)++;
-    ok = send_all(sock, aad, sizeof(aad)) &&
-         send_all(sock, block, (size_t)ct_len);
+    ok = rtsp_send_until(sock, aad, sizeof(aad), deadline, false) == 0 &&
+         rtsp_send_until(sock, block, (size_t)ct_len, deadline, false) == 0;
     data += n;
     len -= n;
   }

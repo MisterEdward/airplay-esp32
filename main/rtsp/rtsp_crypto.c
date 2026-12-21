@@ -5,44 +5,12 @@
 #include <string.h>
 #include <sys/socket.h>
 
-#include "audio_receiver.h"
+#include "rtsp_send.h"
 #include "esp_log.h"
 #include "sodium.h"
 
 static const char *TAG = "rtsp_crypto";
 
-// Send all data, handling partial sends
-static int send_all(int socket, const uint8_t *data, size_t len) {
-  size_t sent = 0;
-  bool reported = false;
-  while (sent < len) {
-    ssize_t r = send(socket, data + sent, len - sent, 0);
-    if (r > 0) {
-      sent += (size_t)r;
-      continue;
-    }
-    /*
-     * The socket carries a send timeout so this returns instead of parking
-     * the RTSP task forever.  Keep retrying rather than abandoning: half a
-     * frame written desynchronises the encrypted framing permanently.  But
-     * tell the audio side, because a sender whose receive window stays shut
-     * is not reading our reply and is not going to send SETRATEANCHORTIME
-     * either — measured repeatedly at 8-11 s of exactly this.
-     */
-    if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-      if (!reported) {
-        reported = true;
-        audio_receiver_note_sender_unresponsive();
-      }
-      continue;
-    }
-    return -1;
-  }
-  if (reported) {
-    audio_receiver_note_sender_responsive();
-  }
-  return 0;
-}
 
 int rtsp_crypto_read_block(int socket, rtsp_conn_t *conn, uint8_t *buffer,
                            size_t buffer_size) {
@@ -136,6 +104,7 @@ int rtsp_crypto_write_frame(int socket, rtsp_conn_t *conn, const uint8_t *data,
     return -1;
   }
 
+  const int64_t deadline = rtsp_send_deadline();
   size_t offset = 0;
   while (offset < data_len) {
     uint16_t block_len = (data_len - offset) > RTSP_ENCRYPTED_BLOCK_MAX
@@ -167,8 +136,10 @@ int rtsp_crypto_write_frame(int socket, rtsp_conn_t *conn, const uint8_t *data,
       return -1;
     }
 
-    if (send_all(socket, len_buf, sizeof(len_buf)) != 0 ||
-        send_all(socket, encrypted, encrypted_len) != 0) {
+    if (rtsp_send_until(socket, len_buf, sizeof(len_buf), deadline,
+                        conn->owns_session) != 0 ||
+        rtsp_send_until(socket, encrypted, encrypted_len, deadline,
+                        conn->owns_session) != 0) {
       ESP_LOGE(TAG, "Failed to send encrypted block");
       free(encrypted);
       return -1;
