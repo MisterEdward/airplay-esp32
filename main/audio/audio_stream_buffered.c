@@ -60,6 +60,21 @@ static void stall_reader(audio_stream_t *stream) {
                               __ATOMIC_RELAXED, __ATOMIC_RELAXED);
 }
 
+// The audio task alone closes its client socket. buffered_stop() only shuts it
+// down, under this lock, so a descriptor that lwIP has already given to
+// another connection is never touched.
+static SemaphoreHandle_t client_lock; // created by the first start
+static StaticSemaphore_t client_lock_buf;
+
+static void close_client(audio_receiver_state_t *state) {
+  xSemaphoreTake(client_lock, portMAX_DELAY);
+  const int sock = state->buffered_client_socket;
+  state->buffered_client_socket = -1;
+  xSemaphoreGive(client_lock);
+  if (sock >= 0)
+    close(sock);
+}
+
 static bool keep_open = true;
 
 void audio_receiver_set_keep_open(bool enable) {
@@ -122,7 +137,9 @@ static void buffered_audio_task(void *pvParameters) {
       continue;
     }
 
+    xSemaphoreTake(client_lock, portMAX_DELAY);
     state->buffered_client_socket = client_sock;
+    xSemaphoreGive(client_lock);
     audio_trace_data();
 
     struct timeval tv = {.tv_sec = 30, .tv_usec = 0};
@@ -146,8 +163,7 @@ static void buffered_audio_task(void *pvParameters) {
       }
       if (!packet) {
         ESP_LOGE(TAG, "Failed to allocate buffered audio packet buffer");
-        close(client_sock);
-        state->buffered_client_socket = -1;
+        close_client(state);
         continue;
       }
       state->buffered_recv_buffer = packet;
@@ -331,8 +347,7 @@ static void buffered_audio_task(void *pvParameters) {
     }
 
     audio_receiver_debug_stall(0);
-    close(client_sock);
-    state->buffered_client_socket = -1;
+    close_client(state);
   }
 
   state->buffered_task_handle = NULL;
@@ -360,6 +375,9 @@ static esp_err_t buffered_start(audio_stream_t *stream, uint16_t port) {
       return ESP_ERR_INVALID_STATE;
     }
   }
+
+  if (!client_lock)
+    client_lock = xSemaphoreCreateMutexStatic(&client_lock_buf);
 
   uint16_t bound_port = port;
   state->buffered_listen_socket =
@@ -408,10 +426,11 @@ static void buffered_stop(audio_stream_t *stream) {
   stream->running = false;
   audio_receiver_debug_stall(0);
 
-  if (state->buffered_client_socket > 0) {
-    close(state->buffered_client_socket);
-    state->buffered_client_socket = -1;
-  }
+  // Wakes a blocked recv(); the task then closes the socket.
+  xSemaphoreTake(client_lock, portMAX_DELAY);
+  if (state->buffered_client_socket >= 0)
+    shutdown(state->buffered_client_socket, SHUT_RDWR);
+  xSemaphoreGive(client_lock);
 
   if (state->buffered_listen_socket > 0) {
     close(state->buffered_listen_socket);
