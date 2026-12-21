@@ -122,11 +122,30 @@ REMOTE_CONTROL_CASES = [
 ]
 
 
-def run_claim(msg, remote_control_only):
+# Without pairing only AirPlay 1 openings may take the session.
+UNPAIRED = {
+    "ANNOUNCE (AirPlay 1)": "SESSION",
+    "an AirPlay 1 SETUP (no body)": "SESSION",
+    "GET /infox is not /info": "NONE",
+    "pair-setup-pin is another path": "NONE",
+    "fp-setup2 is another path": "NONE",
+    "a sender's initial SETUP": "REFUSED",
+    "an audio stream SETUP": "REFUSED",
+    "isRemoteControlOnly false": "REFUSED",
+    "isRemoteControlOnly in a stream dict does not count": "REFUSED",
+    "a truncated plist": "REFUSED",
+    "RECORD": "REFUSED",
+    "SET_PARAMETER": "REFUSED",
+    "TEARDOWN": "REFUSED",
+    "SETPEERS": "REFUSED",
+}
+
+
+def run_claim(msg, mode):
     path = build / "request"
     path.write_bytes(msg)
     result = subprocess.run(
-        [str(binary), "claim", str(path), "1" if remote_control_only else "0"],
+        [str(binary), "claim", str(path), str(int(mode))],
         check=True, stdout=subprocess.PIPE, text=True,
     )
     return result.stdout.strip()
@@ -137,6 +156,18 @@ for description, msg, rc_only, expected in CASES:
 for description, msg in REMOTE_CONTROL_CASES:
     got = run_claim(msg, True)
     assert got == "NONE", ("remote control: " + description, got)
+unpaired = dict(UNPAIRED)
+for description, msg, _, expected in CASES:
+    want = expected if expected != "SESSION" else unpaired.pop(description)
+    if expected != "SESSION":
+        assert description not in unpaired
+    got = run_claim(msg, 2)
+    assert got == want, ("unpaired: " + description, got, want)
+assert not unpaired, unpaired
+# A plist body is AirPlay 2 whatever the header says.
+got = run_claim(request("SETUP rtsp://1.2.3.4/1 RTSP/1.0", SENDER_SETUP,
+                        ["Transport: RTP/AVP/UDP;unicast"]), 2)
+assert got == "REFUSED", got
 print("PASS: %d requests classified, %d on a remote-control connection"
       % (len(CASES), len(REMOTE_CONTROL_CASES)))
 

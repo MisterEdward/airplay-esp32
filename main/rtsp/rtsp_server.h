@@ -10,6 +10,10 @@
  */
 esp_err_t rtsp_server_start(void);
 
+/** Refuse audio requests from connections that did not pair. Default on. */
+void rtsp_server_set_claim_auth(bool enabled);
+bool rtsp_server_get_claim_auth(void);
+
 /** True while the server accepts connections. */
 bool rtsp_server_is_running(void);
 

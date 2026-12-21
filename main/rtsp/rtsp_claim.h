@@ -20,14 +20,17 @@
 typedef enum {
   RTSP_CLAIM_NONE,           // leaves the session alone
   RTSP_CLAIM_SESSION,        // takes the session over
+  RTSP_CLAIM_REFUSED,        // would drive audio without having paired
   RTSP_CLAIM_REMOTE_CONTROL, // a SETUP with isRemoteControlOnly: the
                              // connection becomes a remote control
 } rtsp_claim_t;
 
 // msg: one whole request (header and Content-Length body), len its length.
 // remote_control_only: the connection is already a remote control.
+// trusted: it has paired, or owns the session. Without that only the AirPlay 1
+// openings, ANNOUNCE and a SETUP with a Transport header, can take it.
 rtsp_claim_t rtsp_request_claim(const uint8_t *msg, size_t len,
-                                bool remote_control_only);
+                                bool remote_control_only, bool trusted);
 
 // Audio mutations serialize with MDC. Legacy challenge responses also
 // share the RSA context used by ANNOUNCE. Call after claim classification.

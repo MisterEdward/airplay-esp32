@@ -1605,7 +1605,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     const char *names[] = {"guard",      "seq",    "fade",     "history",
                            "cut",        "ramp",   "holdover", "blend",
                            "fast",       "mrp",    "prime",    "drop_aac",
-                           "send_limit", "settle", "watch"};
+                           "send_limit", "settle", "watch",    "auth"};
     int switches[sizeof(names) / sizeof(names[0])];
     memset(switches, -1, sizeof(switches));
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
@@ -1619,7 +1619,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
             req, HTTPD_400_BAD_REQUEST,
             "guard, seq, fade, history, cut, ramp, "
             "holdover, blend, fast, mrp, prime, "
-            "drop_aac, send_limit, settle and watch must be 0 "
+            "drop_aac, send_limit, settle, watch and auth must be 0 "
             "or 1");
       }
       switches[i] = value[0] == '1';
@@ -1730,6 +1730,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       ptp_clock_set_settle(switches[13]);
     if (switches[14] >= 0)
       socket_utils_set_watch_peers(switches[14]);
+    if (switches[15] >= 0)
+      rtsp_server_set_claim_auth(switches[15]);
   }
   char body[384];
   snprintf(body, sizeof(body),
@@ -1738,7 +1740,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,\"blend\":%s,"
            "\"fast\":%s,\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s,"
            "\"home\":%d,\"pod\":%d,\"mrp\":%s,\"prime\":%s,\"send_limit\":%s,"
-           "\"raop\":%s,\"settle\":%s,\"watch\":%s}",
+           "\"raop\":%s,\"settle\":%s,\"watch\":%s,\"auth\":%s}",
            mdns_fast_verify() ? "true" : "false",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
@@ -1759,7 +1761,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            rtsp_send_short_limit() ? "true" : "false",
            mdns_airplay_get_raop_classic() ? "true" : "false",
            ptp_clock_get_settle() ? "true" : "false",
-           socket_utils_get_watch_peers() ? "true" : "false");
+           socket_utils_get_watch_peers() ? "true" : "false",
+           rtsp_server_get_claim_auth() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);

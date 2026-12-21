@@ -55,16 +55,39 @@ static const struct {
   const char *method;
   const char *path;
 } k_no_claim[] = {
-    {"GET", "/info"},       {"POST", "/pair-setup"},  {"POST", "/pair-verify"},
-    {"POST", "/pair-add"},  {"POST", "/pair-remove"}, {"POST", "/pair-list"},
-    {"POST", "/configure"}, {"POST", "/feedback"},    {"POST", "/command"},
-    {"POST", "/fp-setup"},  {"POST", "/auth-setup"},
+    {"GET", "/info"},
+    {"POST", "/pair-setup"},
+    {"POST", "/pair-verify"},
+    {"POST", "/pair-add"},
+    {"POST", "/pair-remove"},
+    {"POST", "/pair-list"},
+    {"POST", "/configure"},
+    {"POST", "/feedback"},
+    {"POST", "/command"},
+    {"POST", "/fp-setup"},
+    {"POST", "/auth-setup"},
     // A controller may start transient pairing before declaring its role.
     {"POST", "/pair-pin-start"},
 };
 
+// An AirPlay 1 SETUP names its ports in the header and has no plist body.
+static bool is_v1_setup(const uint8_t *msg, size_t len, const uint8_t *body,
+                        size_t body_len) {
+  static const char name[] = "\r\nTransport:";
+  if (!body || (body_len >= 8 && memcmp(body, "bplist00", 8) == 0)) {
+    return false;
+  }
+  const size_t header_len = len - body_len;
+  for (size_t i = 0; i + sizeof(name) - 1 <= header_len; i++) {
+    if (strncasecmp((const char *)msg + i, name, sizeof(name) - 1) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 rtsp_claim_t rtsp_request_claim(const uint8_t *msg, size_t len,
-                                bool remote_control_only) {
+                                bool remote_control_only, bool trusted) {
   if (remote_control_only) {
     return RTSP_CLAIM_NONE;
   }
@@ -89,8 +112,20 @@ rtsp_claim_t rtsp_request_claim(const uint8_t *msg, size_t len,
         remote_control) {
       return RTSP_CLAIM_REMOTE_CONTROL;
     }
+    if (!trusted && !is_v1_setup(msg, len, body, body_len)) {
+      return RTSP_CLAIM_REFUSED;
+    }
+    return RTSP_CLAIM_SESSION;
   }
-  return RTSP_CLAIM_SESSION;
+  if (trusted || method_is(msg, len, "ANNOUNCE")) {
+    return RTSP_CLAIM_SESSION;
+  }
+  // These only build a reply, so an unknown sender may still ask.
+  if (method_is(msg, len, "GET") || method_is(msg, len, "GET_PARAMETER") ||
+      method_is(msg, len, "POST")) {
+    return RTSP_CLAIM_NONE;
+  }
+  return RTSP_CLAIM_REFUSED;
 }
 
 bool rtsp_needs_command_lock(const char *method, bool remote_control_only,

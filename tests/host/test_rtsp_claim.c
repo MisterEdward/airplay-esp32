@@ -29,7 +29,9 @@ static int claim(const char *path, int remote_control_only) {
   }
   memcpy(msg, buf, len);
   msg[len] = '\0';
-  rtsp_claim_t result = rtsp_request_claim(msg, len, remote_control_only != 0);
+  // 0: paired sender, 1: remote control, 2: no pairing
+  rtsp_claim_t result = rtsp_request_claim(msg, len, remote_control_only == 1,
+                                           remote_control_only != 2);
   free(msg);
   switch (result) {
   case RTSP_CLAIM_NONE:
@@ -37,6 +39,9 @@ static int claim(const char *path, int remote_control_only) {
     return 0;
   case RTSP_CLAIM_SESSION:
     puts("SESSION");
+    return 0;
+  case RTSP_CLAIM_REFUSED:
+    puts("REFUSED");
     return 0;
   case RTSP_CLAIM_REMOTE_CONTROL:
     puts("REMOTE_CONTROL");
@@ -96,6 +101,7 @@ int main(int argc, char **argv) {
   if (argc == 4 && strcmp(argv[1], "rcsetup") == 0) {
     return rcsetup(strtoul(argv[2], NULL, 10), strtoul(argv[3], NULL, 10));
   }
-  fputs("usage: test claim <file> <0|1> | test rcsetup <id> <port>\n", stderr);
+  fputs("usage: test claim <file> <0|1|2> | test rcsetup <id> <port>\n",
+        stderr);
   return 2;
 }

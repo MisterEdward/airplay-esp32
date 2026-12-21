@@ -256,6 +256,16 @@ static int pick_slot_for_new_client(void) {
   return (current_slot + 1) % RTSP_MAX_CLIENTS;
 }
 
+static bool claim_auth = true;
+
+void rtsp_server_set_claim_auth(bool enabled) {
+  claim_auth = enabled;
+}
+
+bool rtsp_server_get_claim_auth(void) {
+  return claim_auth;
+}
+
 // Process buffered RTSP requests
 static void process_rtsp_buffer(client_slot_t *slot, uint8_t *buffer,
                                 size_t *buf_len) {
@@ -294,8 +304,23 @@ static void process_rtsp_buffer(client_slot_t *slot, uint8_t *buffer,
     // the message boundary (buffer capacity > total_len).
     uint8_t saved = buffer[total_len];
     buffer[total_len] = '\0';
-    rtsp_claim_t claim =
-        rtsp_request_claim(buffer, total_len, slot->conn->remote_control_only);
+    const bool trusted = !claim_auth || slot->claimed ||
+                         slot->conn->encrypted_mode ||
+                         (slot->conn->hap_session &&
+                          slot->conn->hap_session->session_established);
+    rtsp_claim_t claim = rtsp_request_claim(
+        buffer, total_len, slot->conn->remote_control_only, trusted);
+    if (claim == RTSP_CLAIM_REFUSED) {
+      ESP_LOGW(TAG, "sid=%" PRIu32 " refused %.*s: not paired", slot->conn->sid,
+               (int)strcspn(header_str, " \r\n"), header_str);
+      rtsp_send_response(slot->socket, slot->conn, 470,
+                         "Connection Authorization Required",
+                         rtsp_parse_cseq(header_str), NULL, NULL, 0);
+      free(header_str);
+      *buf_len = 0;
+      slot->should_stop = true; // the rest of its stream means nothing now
+      break;
+    }
     if (claim == RTSP_CLAIM_REMOTE_CONTROL && !slot->claimed) {
       xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
       slot->remote_control = true;
