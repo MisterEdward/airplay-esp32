@@ -50,6 +50,7 @@ def main():
         udp.bind(("", 0))
         announce(sock, 1)
         port = transport(sock, 2, udp.getsockname()[1])
+        request(sock, "RECORD", 3)
 
         def stream():
             start = time.monotonic()
@@ -69,6 +70,7 @@ def main():
                 announce(sock, 10 + count)
                 count += 1
                 time.sleep(0.02)
+            timing = api("status")["timing"]
         finally:
             stop.set()
             thread.join()
@@ -77,9 +79,12 @@ def main():
     after = api("status")
     up = after["firmware"]["uptime_s"] - before["firmware"]["uptime_s"]
     print(f"packets {sent[0]}, decoder recreated {count} times, "
-          f"uptime +{up:.0f} s")
+          f"uptime +{up:.0f} s, received {timing['packets_received']}, "
+          f"dropped {timing['packets_dropped']}")
     if up < seconds:
         raise RuntimeError("The speaker restarted")
+    if timing["packets_received"] < sent[0] / 2:
+        raise RuntimeError("The stream did not run: nothing was tested")
 
 
 if __name__ == "__main__":
