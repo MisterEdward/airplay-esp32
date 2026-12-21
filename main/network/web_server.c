@@ -46,6 +46,7 @@
 #include "audio_receiver.h"
 #include "audio_trace.h"
 #include "ptp_clock.h"
+#include "socket_utils.h"
 #include "esp_app_desc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -1583,9 +1584,10 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
   if (parsed == ESP_OK) {
-    const char *names[] = {"guard", "seq",      "fade",       "history", "cut",
-                           "ramp",  "holdover", "blend",      "fast",    "mrp",
-                           "prime", "drop_aac", "send_limit", "settle"};
+    const char *names[] = {"guard",      "seq",    "fade",     "history",
+                           "cut",        "ramp",   "holdover", "blend",
+                           "fast",       "mrp",    "prime",    "drop_aac",
+                           "send_limit", "settle", "watch"};
     int switches[sizeof(names) / sizeof(names[0])];
     memset(switches, -1, sizeof(switches));
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
@@ -1595,11 +1597,12 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
         continue;
       }
       if (found != ESP_OK || (strcmp(value, "0") && strcmp(value, "1"))) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                   "guard, seq, fade, history, cut, ramp, "
-                                   "holdover, blend, fast, mrp, prime, "
-                                   "drop_aac, send_limit and settle must be 0 "
-                                   "or 1");
+        return httpd_resp_send_err(
+            req, HTTPD_400_BAD_REQUEST,
+            "guard, seq, fade, history, cut, ramp, "
+            "holdover, blend, fast, mrp, prime, "
+            "drop_aac, send_limit, settle and watch must be 0 "
+            "or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1707,6 +1710,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       rtsp_send_set_short_limit(switches[12]);
     if (switches[13] >= 0)
       ptp_clock_set_settle(switches[13]);
+    if (switches[14] >= 0)
+      socket_utils_set_watch_peers(switches[14]);
   }
   char body[384];
   snprintf(body, sizeof(body),
@@ -1715,7 +1720,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,\"blend\":%s,"
            "\"fast\":%s,\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s,"
            "\"home\":%d,\"pod\":%d,\"mrp\":%s,\"prime\":%s,\"send_limit\":%s,"
-           "\"raop\":%s,\"settle\":%s}",
+           "\"raop\":%s,\"settle\":%s,\"watch\":%s}",
            mdns_fast_verify() ? "true" : "false",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
@@ -1735,7 +1740,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            rtsp_relay_armed() ? "true" : "false",
            rtsp_send_short_limit() ? "true" : "false",
            mdns_airplay_get_raop_classic() ? "true" : "false",
-           ptp_clock_get_settle() ? "true" : "false");
+           ptp_clock_get_settle() ? "true" : "false",
+           socket_utils_get_watch_peers() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);

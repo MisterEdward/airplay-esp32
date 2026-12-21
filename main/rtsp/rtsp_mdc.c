@@ -256,6 +256,7 @@ static void mdc_task(void *arg) {
   setsockopt(m->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
   int one = 1;
   setsockopt(m->fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+  socket_utils_watch_peer(m->fd);
 
   for (;;) {
     uint8_t len[2];

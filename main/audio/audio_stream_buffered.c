@@ -144,6 +144,7 @@ static void buffered_audio_task(void *pvParameters) {
 
     struct timeval tv = {.tv_sec = 30, .tv_usec = 0};
     setsockopt(client_sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    socket_utils_watch_peer(client_sock);
 
     // Socket receive buffer: match lwIP's TCP receive window so the kernel
     // buffer can hold exactly what the TCP window allows in flight.  A larger

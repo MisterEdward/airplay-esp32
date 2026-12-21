@@ -32,6 +32,7 @@
 #include "rtsp_events.h"
 #include "dacp_client.h"
 #include "settings.h"
+#include "socket_utils.h"
 #include "source_volume_store.h"
 
 static const char *TAG = "rtsp_server";
@@ -383,6 +384,7 @@ static void client_task(void *pvParameters) {
   // latency to every command on this connection.
   int nodelay = 1;
   setsockopt(slot->socket, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+  socket_utils_watch_peer(slot->socket);
 
   while (server_running && !slot->should_stop) {
     if (conn->encrypted_mode) {

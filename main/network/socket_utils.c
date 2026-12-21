@@ -3,12 +3,36 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include "esp_log.h"
 
 static const char *TAG = "sock_utils";
+static bool watch_peers = true;
+
+void socket_utils_set_watch_peers(bool enabled) {
+  __atomic_store_n(&watch_peers, enabled, __ATOMIC_RELAXED);
+}
+
+bool socket_utils_get_watch_peers(void) {
+  return __atomic_load_n(&watch_peers, __ATOMIC_RELAXED);
+}
+
+void socket_utils_watch_peer(int sock) {
+  if (!socket_utils_get_watch_peers()) {
+    return;
+  }
+  const int on = 1, idle_s = 30, interval_s = 10, count = 3;
+  if (setsockopt(sock, IPPROTO_TCP, TCP_KEEPIDLE, &idle_s, sizeof(idle_s)) ||
+      setsockopt(sock, IPPROTO_TCP, TCP_KEEPINTVL, &interval_s,
+                 sizeof(interval_s)) ||
+      setsockopt(sock, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count)) ||
+      setsockopt(sock, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on))) {
+    ESP_LOGW(TAG, "No keepalive on socket %d: errno=%d", sock, errno);
+  }
+}
 
 int socket_utils_bind_udp(uint16_t port, int recv_timeout_sec, int recvbuf_size,
                           uint16_t *bound_port) {

@@ -214,6 +214,7 @@ static void rc_service(rtsp_conn_t *conn) {
       struct timeval send_timeout = {.tv_sec = 2, .tv_usec = 0};
       setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &send_timeout,
                  sizeof(send_timeout));
+      socket_utils_watch_peer(client);
       rtsp_relay_set_event_client(conn, client);
       conn->rc_event_bytes = 0;
       // One controller per connection: the listener is done, and sockets are
@@ -419,6 +420,7 @@ static void event_port_task(void *pvParameters) {
       struct timeval snd_timeout = {.tv_usec = 300000};
       setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &snd_timeout,
                  sizeof(snd_timeout));
+      socket_utils_watch_peer(client);
       rtsp_remote_on_client();
       xSemaphoreGive(event_io_mutex);
       ESP_LOGI(TAG, "Event client connected");
