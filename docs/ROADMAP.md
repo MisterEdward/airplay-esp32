@@ -12,6 +12,19 @@ group with the MacBook, seek under a second, resume at the verse, no silent
 
 Order matters: section A makes everything after it measurable.
 
+## Current playback tasks (2026-12-21)
+
+- [ ] **Native lyrics in iPhone Music.** Start with the
+  [MediaRemote comparison and test plan](FABLE-LYRICS.md). Keep the Mac
+  as the AirPlay source and the iPhone as the controller.
+- [ ] **YouTube in Safari, after lyrics.** Edward reports that selecting
+  Bedroom Speakers from the YouTube player's AirPlay menu limits video
+  quality to 360p. His screenshot shows Auto selected and 360p as the
+  only explicit resolution. Reproduce with the same HD video before and
+  after connecting. Compare the player's AirPlay button with system audio
+  routing. Check the available resolutions and actual playback resolution,
+  then verify that HD video and speaker audio work together.
+
 ## A. Foundation: make it measurable
 
 1. **Diagnostics for engine v2.**  Bring back per-second playout lines,
