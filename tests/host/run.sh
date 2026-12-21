@@ -36,6 +36,9 @@ fi
 $CC $FLAGS -D_DEFAULT_SOURCE -Wno-unused-function -Wno-unused-parameter -I tests/host/fakes_ptp -I main/network \
   tests/host/test_ptp.c -o "$out/test_ptp"
 "$out/test_ptp"
+$CC $FLAGS -D_DARWIN_C_SOURCE -D_DEFAULT_SOURCE -I tests/host/fakes_ota -I tests/host/fakes_ptp \
+  -I main/network tests/host/test_ota.c -o "$out/test_ota"
+"$out/test_ota"
 $CC $FLAGS -I tests/host/fakes_reset -I tests/host/fakes_ptp \
   tests/host/test_crash_log.c -o "$out/test_crash_log"
 "$out/test_crash_log"

@@ -57,6 +57,25 @@ static esp_err_t ota_validate_image(const uint8_t *image, size_t len) {
   return ESP_OK;
 }
 
+// httpd gives up on one read after 5 s. A sender that vanished must not hold
+// the web server, and AirPlay with it, for ever.
+#define OTA_MAX_QUIET_READS 12
+
+static int ota_recv(httpd_req_t *req, char *buf, size_t len) {
+  for (int quiet = 0; quiet < OTA_MAX_QUIET_READS; quiet++) {
+    int n = httpd_req_recv(req, buf, len);
+    if (n != HTTPD_SOCK_ERR_TIMEOUT) {
+      return n;
+    }
+  }
+  return HTTPD_SOCK_ERR_TIMEOUT;
+}
+
+bool ota_size_fits(size_t len) {
+  const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
+  return part && len >= sizeof(esp_image_header_t) && len <= part->size;
+}
+
 /**
  * Receive firmware into a PSRAM buffer, validate, then write to flash.
  * Returns ESP_ERR_NO_MEM if PSRAM allocation fails (caller can fall back).
@@ -74,11 +93,8 @@ static esp_err_t ota_buffered(httpd_req_t *req) {
   ESP_LOGI(TAG, "Receiving firmware into PSRAM (%zu bytes)...", fw_size);
   size_t received = 0;
   while (received < fw_size) {
-    int recv_len =
-        httpd_req_recv(req, (char *)fw_buf + received, fw_size - received);
-    if (recv_len == HTTPD_SOCK_ERR_TIMEOUT) {
-      continue;
-    } else if (recv_len <= 0) {
+    int recv_len = ota_recv(req, (char *)fw_buf + received, fw_size - received);
+    if (recv_len <= 0) {
       ESP_LOGE(TAG, "Receive error: %d", recv_len);
       heap_caps_free(fw_buf);
       return ESP_FAIL;
@@ -161,11 +177,8 @@ static esp_err_t ota_streaming(httpd_req_t *req) {
   ESP_LOGI(TAG, "Receiving firmware via streaming (%zu bytes)...", remaining);
 
   while (remaining > 0) {
-    int recv_len = httpd_req_recv(req, buf, MIN(remaining, sizeof(buf)));
-
-    if (recv_len == HTTPD_SOCK_ERR_TIMEOUT) {
-      continue;
-    } else if (recv_len <= 0) {
+    int recv_len = ota_recv(req, buf, MIN(remaining, sizeof(buf)));
+    if (recv_len <= 0) {
       ESP_LOGE(TAG, "Receive error: %d", recv_len);
       esp_ota_abort(ota_handle);
       return ESP_FAIL;

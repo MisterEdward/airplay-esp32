@@ -2,6 +2,10 @@
 
 #include "esp_err.h"
 #include "esp_http_server.h"
+#include <stdbool.h>
+
+/** Whether an image of this size can go into the next OTA partition. */
+bool ota_size_fits(size_t len);
 
 /**
  * Perform OTA update from HTTP POST request containing raw firmware binary.

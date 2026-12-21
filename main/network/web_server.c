@@ -945,15 +945,33 @@ static esp_err_t ota_update_handler(httpd_req_t *req) {
     return ESP_FAIL;
   }
 
+  if (!ota_size_fits(req->content_len)) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                        "File size does not fit the firmware partition");
+    return ESP_FAIL;
+  }
+
   // Stop AirPlay to free resources during OTA
+  const bool airplay = rtsp_server_is_running();
   ESP_LOGI(TAG, "Stopping AirPlay for OTA update");
   rtsp_server_stop();
 
   esp_err_t err = ota_start_from_http(req);
 
   if (err != ESP_OK) {
+    // The running firmware is untouched, so AirPlay comes back. A reboot is
+    // the fallback, since the speaker would stay deaf without it.
+    const bool back = !airplay || rtsp_server_start() == ESP_OK;
+    ESP_LOGE(TAG, "OTA failed: %s, AirPlay %s", esp_err_to_name(err),
+             back ? "resumed" : "did not resume, rebooting");
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
                         esp_err_to_name(err));
+    if (!back) {
+      vTaskDelay(pdMS_TO_TICKS(500));
+      crash_log_note_restart(RESTART_OTA, 0, 0);
+      wifi_shutdown_for_restart();
+      esp_restart();
+    }
     return ESP_FAIL;
   }
 

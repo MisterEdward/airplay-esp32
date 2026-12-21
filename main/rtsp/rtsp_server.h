@@ -10,6 +10,9 @@
  */
 esp_err_t rtsp_server_start(void);
 
+/** True while the server accepts connections. */
+bool rtsp_server_is_running(void);
+
 /**
  * Stop the RTSP server
  */

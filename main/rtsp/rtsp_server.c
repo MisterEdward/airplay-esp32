@@ -670,6 +670,10 @@ static void server_task(void *pvParameters) {
 
   // Initialize slots
   for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
+    // After a restart an old client may still be cleaning up. It frees its
+    // slot itself.
+    if (clients[i].task)
+      continue;
     clients[i].socket = -1;
     clients[i].conn = NULL;
     clients[i].task = NULL;
@@ -801,6 +805,10 @@ static bool rtsp_server_wait_for_task_stopped(int timeout_ticks) {
     vTaskDelay(pdMS_TO_TICKS(50));
   }
   return !server_task_active;
+}
+
+bool rtsp_server_is_running(void) {
+  return server_task_active && server_running;
 }
 
 esp_err_t rtsp_server_start(void) {
