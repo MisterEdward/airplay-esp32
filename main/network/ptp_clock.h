@@ -114,6 +114,19 @@ typedef struct {
 
 void ptp_clock_get_stats(ptp_stats_t *stats);
 
+#define PTP_TRACE_SAMPLES 160 // 20 s of Sync at 8 Hz
+typedef struct {
+  int64_t start_us; // esp_timer time of the first sample
+  int64_t base_ns;  // its raw offset; the values below are relative to it
+  uint32_t count;
+  struct {
+    int32_t ms, raw_us, filtered_us;
+  } at[PTP_TRACE_SAMPLES];
+} ptp_trace_t;
+// Diagnostic only and read without a lock: a reset can overwrite it. NULL
+// without PSRAM.
+const ptp_trace_t *ptp_clock_trace(void);
+
 /**
  * Restrict the PTP clock to a single master identified by its 8-byte
  * clockIdentity (the value carried in the AirPlay 2 0xD7 anchor packet at

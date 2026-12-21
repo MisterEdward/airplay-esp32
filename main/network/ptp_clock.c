@@ -6,6 +6,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -197,6 +198,31 @@ static struct {
   uint32_t prov_samples; // accepted samples since the filter was reset
   int64_t prov_window[PROVISIONAL_SAMPLES]; // the latest ones, circular
 } ptp = {0};
+
+// The first samples after a reset, to see what a start was locked on.
+static ptp_trace_t *s_trace; // PSRAM, written by the PTP task only
+
+static void trace_sample(int64_t raw, int64_t filtered) {
+  ptp_trace_t *t = s_trace;
+  if (!t)
+    return;
+  uint32_t n = ptp.sample_count - 1;
+  if (n >= PTP_TRACE_SAMPLES)
+    return;
+  const int64_t now_us = esp_timer_get_time();
+  if (n == 0) {
+    t->start_us = now_us;
+    t->base_ns = raw;
+  }
+  t->at[n].ms = (int32_t)((now_us - t->start_us) / 1000);
+  t->at[n].raw_us = (int32_t)((raw - t->base_ns) / 1000);
+  t->at[n].filtered_us = (int32_t)((filtered - t->base_ns) / 1000);
+  __atomic_store_n(&t->count, n + 1, __ATOMIC_RELEASE);
+}
+
+const ptp_trace_t *ptp_clock_trace(void) {
+  return s_trace;
+}
 
 static uint64_t parse_ptp_clock_id(const uint8_t *data);
 
@@ -431,6 +457,7 @@ static void update_offset(int64_t new_offset_ns) {
           ptp.step_run = 0;
         }
       }
+      trace_sample(new_offset_ns, ptp.filtered_offset_ns);
       return;
     }
     ptp.step_run = 0;
@@ -467,6 +494,7 @@ static void update_offset(int64_t new_offset_ns) {
   portENTER_CRITICAL(&playout_mux);
   ptp.filtered_offset_ns = smoothed_offset;
   portEXIT_CRITICAL(&playout_mux);
+  trace_sample(new_offset_ns, smoothed_offset);
 
   // Check lock status: once we have enough samples and the offset is stable,
   // declare lock.  Use the deviation between the raw sample and the smoothed
@@ -843,6 +871,11 @@ esp_err_t ptp_clock_init(void) {
     close(ptp.event_socket);
     ptp.event_socket = -1;
     return ESP_FAIL;
+  }
+
+  if (!s_trace) {
+    s_trace = heap_caps_calloc(1, sizeof(*s_trace),
+                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   }
 
   // Start task

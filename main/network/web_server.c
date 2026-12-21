@@ -1217,6 +1217,31 @@ static esp_err_t system_info_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+// GET /api/debug/ptp_trace: [ms, raw_us, filtered_us] per Sync since the
+// last filter reset.
+static esp_err_t ptp_trace_handler(httpd_req_t *req) {
+  const ptp_trace_t *t = ptp_clock_trace();
+  char buf[1024];
+  uint32_t n = t ? __atomic_load_n(&t->count, __ATOMIC_ACQUIRE) : 0;
+  httpd_resp_set_type(req, "application/json");
+  size_t used = snprintf(buf, sizeof(buf), "{\"start_ms\":%lld,\"samples\":[",
+                         t ? (long long)(t->start_us / 1000) : 0LL);
+  for (uint32_t i = 0; i < n; i++) {
+    if (sizeof(buf) - used < 48) {
+      if (httpd_resp_send_chunk(req, buf, used) != ESP_OK)
+        return ESP_FAIL;
+      used = 0;
+    }
+    used += snprintf(buf + used, sizeof(buf) - used, "%s[%d,%d,%d]",
+                     i ? "," : "", (int)t->at[i].ms, (int)t->at[i].raw_us,
+                     (int)t->at[i].filtered_us);
+  }
+  if (httpd_resp_send_chunk(req, buf, used) != ESP_OK ||
+      httpd_resp_send_chunk(req, "]}", 2) != ESP_OK)
+    return ESP_FAIL;
+  return httpd_resp_send_chunk(req, NULL, 0);
+}
+
 static esp_err_t dropouts_handler(httpd_req_t *req) {
   // Stream bounded chunks. Never hold the trace lock during HTTP I/O.
   audio_trace_status_t s;
@@ -2318,7 +2343,7 @@ esp_err_t web_server_start(uint16_t port) {
   config.max_uri_handlers += 2; // bi-amp get/post
 #endif
   config.max_uri_handlers += 1; // Home reset
-  config.max_uri_handlers += 3; // seek mode, reader stall and dropout history
+  config.max_uri_handlers += 4; // seek mode, stall, dropouts, PTP trace
   config.max_uri_handlers += 1; // debug capture / DAC mute
   config.max_uri_handlers += 2; // debug srp, MediaRemote test
   config.max_uri_handlers += 3; // artwork, catalog, AirPlay 2 remote
@@ -2460,6 +2485,10 @@ esp_err_t web_server_start(uint16_t port) {
                                .handler = seek_mode_handler};
   httpd_register_uri_handler(s_server, &seek_mode_uri);
 
+  httpd_uri_t ptp_trace_uri = {.uri = "/api/debug/ptp_trace",
+                               .method = HTTP_GET,
+                               .handler = ptp_trace_handler};
+  httpd_register_uri_handler(s_server, &ptp_trace_uri);
   httpd_uri_t debug_srp_uri = {.uri = "/api/debug/srp",
                                .method = HTTP_GET,
                                .handler = debug_srp_handler};
