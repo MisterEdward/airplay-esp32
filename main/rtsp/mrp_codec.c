@@ -362,31 +362,40 @@ static void device(writer_t *w, const mrp_state_t *s) {
   // separate identities in a native DEVICE_INFO.
   text(w, 1, s->endpoint);
   text(w, 2, s->name);
-  text(w, 3, "Mac");
+  bool pod = s->profile == MRP_PROFILE_HOMEPOD;
+  text(w, 3, pod ? "HomePod mini" : "Mac");
   text(w, 5, "com.apple.mediaremoted");
   number(w, 7, 1);
   number(w, 8, MRP_OUTPUT);
   text(w, 12, "com.apple.Music");
-  number(w, 21, 9);
+  if (pod)
+    text(w, 19, s->output);
+  number(w, 21, pod ? 7 : 9); // Accessory or Mac
   number(w, 22, 1);
-  number(w, 24, 1);
+  number(w, 24, !pod); // proxy group player
   text(w, 26, s->group);
-  size_t rx = begin(w, 28);
-  text(w, 2, s->name);
-  text(w, 3, s->model);
-  text(w, 19, s->output);
-  number(w, 21, 7);
-  text(w, 26, s->group);
-  text(w, 39, s->model);
-  text(w, 42, s->group);
-  end(w, rx);
+  // Only the Mac profile has a separate grouped receiver.
+  if (!pod) {
+    size_t rx = begin(w, 28);
+    text(w, 2, s->name);
+    text(w, 3, s->model);
+    text(w, 19, s->output);
+    number(w, 21, 7);
+    text(w, 26, s->group);
+    text(w, 39, s->model);
+    text(w, 42, s->group);
+    end(w, rx);
+  }
   number(w, 29, 1);
-  text(w, 32, s->sender_group);
+  if (!pod)
+    text(w, 32, s->sender_group);
   number(w, 38, 1);
+  if (pod)
+    text(w, 39, s->model);
   text(w, 42, s->group);
   number(w, 45, 1);
   number(w, 46, 1);
-  number(w, 47, 2);
+  number(w, 47, pod ? 0 : 2);
   text(w, 50, s->name);
   end(w, d);
 }
@@ -402,15 +411,23 @@ static void output(writer_t *w, const mrp_state_t *s) {
   text(w, 3, s->group);
   text(w, 4, s->model);
   number(w, 7, 1); // remotely controllable
-  number(w, 8, 0); // the receiver is not the group leader
+  bool pod = s->profile == MRP_PROFILE_HOMEPOD;
+  number(w, 8, pod); // group leader
   number(w, 9, 1);
   number(w, 10, 1); // AirPlay
   number(w, 11, !strcmp(s->model, "AudioAccessory5,1") ? 12 : 1);
-  number(w, 14, 0);
+  number(w, 14, pod); // local to the player
   number(w, 19, 1);
   number(w, 20, 1); // can relay the control channel
-  number(w, 29, 1); // buffered AirPlay
+  // Diagnostic flag only. There is no catalog login or queue editing.
+  if (s->profile != MRP_PROFILE_MAC)
+    number(w, 26, 1); // canAccessAppleMusic
+  if (pod)
+    number(w, 28, 1); // groupContainsGroupLeader
+  number(w, 29, 1);   // buffered AirPlay
   text(w, 43, s->output);
+  if (pod)
+    number(w, 50, 7); // hostDeviceClass = Accessory
   text(w, 51, s->group);
   number(w, 56, 1); // pickable
   number(w, 57, 1);

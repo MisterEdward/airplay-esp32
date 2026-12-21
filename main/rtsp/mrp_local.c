@@ -47,6 +47,7 @@ typedef struct {
 // All state is private to one controller task. Keep snapshots in PSRAM
 // rather than on the 8 KiB RTSP stack.
 struct mrp_local {
+  mrp_profile_t profile;
   uint32_t owner, revision, art_seq;
   char name[64], group[64], output[37], item[40], endpoint[37];
   char sender_group[64], art_id[37];
@@ -132,6 +133,15 @@ done:
 
 // The native relay stays enabled independently of this Mac-only fallback.
 static bool enabled = true;
+static mrp_profile_t requested_profile;
+
+void mrp_local_set_profile(mrp_profile_t profile) {
+  __atomic_store_n(&requested_profile, profile, __ATOMIC_RELEASE);
+}
+
+mrp_profile_t mrp_local_profile(void) {
+  return __atomic_load_n(&requested_profile, __ATOMIC_ACQUIRE);
+}
 
 void mrp_local_set_enabled(bool on) {
   __atomic_store_n(&enabled, on, __ATOMIC_RELEASE);
@@ -143,7 +153,7 @@ bool mrp_local_enabled(void) {
 
 bool mrp_local_should_close(rtsp_conn_t *conn) {
   struct mrp_local *l = conn->rc_local;
-  if (!l || mrp_local_enabled())
+  if (!l || (mrp_local_enabled() && l->profile == mrp_local_profile()))
     return false;
   // Only reconnect controllers which already received a local reply.
   // Never switch between responders in the middle of an MRP stream.
@@ -220,6 +230,7 @@ static bool snapshot(struct mrp_local *l) {
   l->meta = meta;
   l->progress = progress;
   *s = (mrp_state_t){
+      .profile = l->profile,
       .name = l->name,
       .model = mdns_airplay_model(),
       .group = l->group,
@@ -380,8 +391,8 @@ void mrp_local_poll(rtsp_conn_t *conn) {
       mrp_request_t req = {.type = MRP_DEVICE};
       strlcpy(req.id, slot->id, sizeof(req.id));
       slot->deadline = 0;
-      ESP_LOGD(TAG, "No Mac reply, answering controller %u locally",
-               (unsigned)slot->stream);
+      ESP_LOGD(TAG, "No Mac reply, answering controller %u locally pod=%d",
+               (unsigned)slot->stream, (int)l->profile);
       send_frame(conn, slot, MRP_DEVICE, &req, true);
     }
     if (slot->now_playing || slot->volume_updates)
@@ -500,6 +511,8 @@ bool mrp_local_handle(rtsp_conn_t *conn, uint32_t stream, const uint8_t *body,
     strlcpy(l->sender_group, l->group, sizeof(l->sender_group));
     if (mdns_airplay_get_home_ident())
       strlcpy(l->group, mdns_airplay_pairing_id(), sizeof(l->group));
+    // Pin the identity from DEVICE_INFO through the final output update.
+    l->profile = mrp_local_profile();
     l->owner = session.sid;
     uuid(l->endpoint);
     conn->rc_local = l;

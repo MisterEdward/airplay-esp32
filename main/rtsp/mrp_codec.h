@@ -43,7 +43,15 @@ typedef struct {
   size_t request_len;
 } mrp_request_t;
 
+// Experimental presentation of the Mac fallback to a remote controller.
+typedef enum {
+  MRP_PROFILE_MAC = 0,
+  MRP_PROFILE_CATALOG = 1,
+  MRP_PROFILE_HOMEPOD = 2,
+} mrp_profile_t;
+
 typedef struct {
+  mrp_profile_t profile;
   const char *name, *model, *group, *output, *title, *artist, *album;
   const char *item, *art_id, *endpoint, *sender_group;
   float volume;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "mrp_codec.h"
 #include "rtsp_conn.h"
 #include <stddef.h>
 
@@ -14,5 +15,7 @@ void mrp_local_poll(rtsp_conn_t *conn);
 // Volatile Mac fallback switch. Never affects the native sender relay.
 void mrp_local_set_enabled(bool on);
 bool mrp_local_enabled(void);
+void mrp_local_set_profile(mrp_profile_t profile);
+mrp_profile_t mrp_local_profile(void);
 bool mrp_local_should_close(rtsp_conn_t *conn);
 void mrp_local_forget_stream(rtsp_conn_t *conn, uint32_t stream);

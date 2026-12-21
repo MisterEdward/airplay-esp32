@@ -123,6 +123,8 @@ int main(void) {
   const uint8_t cmd[] = {6, 8, 1, 50, 2, 8, 5};
 #define handle(m) mrp_local_handle(&c, 1, m, sizeof(m))
   assert(mrp_local_enabled());
+  assert(mrp_local_profile() == MRP_PROFILE_MAC);
+  mrp_local_set_profile(MRP_PROFILE_HOMEPOD);
   test_session.source_model = "iPhone13,1";
   assert(!handle(hello) && !c.rc_local);
   test_session.source_model = "MacBookPro17,1";
@@ -139,6 +141,13 @@ int main(void) {
   fake_now++;
   mrp_local_poll(&c);
   assert(events == 1 && frames == 1);
+  assert(c.rc_local->state.profile == MRP_PROFILE_HOMEPOD);
+  mrp_local_set_profile(MRP_PROFILE_CATALOG);
+  assert(mrp_local_should_close(&c));
+  mrp_local_poll(&c);
+  assert(c.rc_local->state.profile == MRP_PROFILE_HOMEPOD);
+  mrp_local_set_profile(MRP_PROFILE_HOMEPOD);
+  assert(!mrp_local_should_close(&c));
   assert(handle(sub) && events == 2 && frames == 9);
   mrp_local_poll(&c);
   assert(events == 2);
@@ -272,6 +281,7 @@ int main(void) {
   mrp_local_forget_stream(&c, 1);
   assert(!mrp_local_should_close(&c));
   mrp_local_set_enabled(true);
+  mrp_local_set_profile(MRP_PROFILE_MAC);
   native = true;
   assert(!handle(hello));
   fake_now += 700000;

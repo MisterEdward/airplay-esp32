@@ -1574,6 +1574,14 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       }
       switches[i] = value[0] == '1';
     }
+    esp_err_t pod = httpd_query_key_value(query, "pod", value, sizeof(value));
+    if (pod != ESP_ERR_NOT_FOUND) {
+      if (pod != ESP_OK || strlen(value) != 1 || value[0] < '0' ||
+          value[0] > '2')
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "pod must be 0, 1 or 2");
+      mrp_local_set_profile((mrp_profile_t)(value[0] - '0'));
+    }
     if (switches[3] >= 0 && !audio_receiver_set_history(switches[3])) {
       return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
                                  "PSRAM unavailable for resume history");
@@ -1670,7 +1678,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            "\"fade\":%s,"
            "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,\"blend\":%s,"
            "\"fast\":%s,\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s,"
-           "\"home\":%d,\"mrp\":%s,\"prime\":%s,\"raop\":%s}",
+           "\"home\":%d,\"pod\":%d,\"mrp\":%s,\"prime\":%s,\"raop\":%s}",
            mdns_fast_verify() ? "true" : "false",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
@@ -1685,7 +1693,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            mdns_airplay_probe_mode(), (unsigned)mdc_apap_get_local_lead_ms(),
            (unsigned)audio_engine_v2_get_preroll_ms(),
            rtsp_mdc_get_verbose() ? "true" : "false",
-           mdns_airplay_get_home_ident(),
+           mdns_airplay_get_home_ident(), (int)mrp_local_profile(),
            mrp_local_enabled() ? "true" : "false",
            rtsp_relay_armed() ? "true" : "false",
            mdns_airplay_get_raop_classic() ? "true" : "false");

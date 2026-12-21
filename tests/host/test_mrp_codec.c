@@ -55,6 +55,26 @@ int main(void) {
     check(buf, n, types[i]);
     assert(fwrite(buf, 1, n, stdout) == n);
   }
+  mrp_state_t player = s;
+  player.model = "AudioAccessory5,1";
+  const uint8_t music[] = {0xd0, 1, 1}; // output field 26
+  const uint8_t local[] = {0x70, 1};
+  const uint8_t accessory[] = {0xa8, 1, 7}; // device field 21
+  for (int i = 0; i <= MRP_PROFILE_HOMEPOD; ++i) {
+    player.profile = (mrp_profile_t)i;
+    bool pod = i == MRP_PROFILE_HOMEPOD;
+    size_t size =
+        mrp_encode(buf, sizeof(buf), MRP_DEVICE, uuid, &r, &player, true);
+    check(buf, size, MRP_DEVICE);
+    assert(contains(buf, size, (const uint8_t *)"HomePod mini", 12) == pod);
+    assert(contains(buf, size, (const uint8_t *)"sender", 6) == !pod);
+    assert(contains(buf, size, accessory, sizeof(accessory)));
+    assert(contains(buf, size, (const uint8_t *)"output", 6));
+    size = mrp_encode(buf, sizeof(buf), MRP_OUTPUT, uuid, NULL, &player, true);
+    check(buf, size, MRP_OUTPUT);
+    assert(contains(buf, size, music, sizeof(music)) == (i != MRP_PROFILE_MAC));
+    assert(contains(buf, size, local, sizeof(local)) == pod);
+  }
   const uint8_t available[] = {0xc0, 0x01, 1};
   const uint8_t store[] = {0xb0, 0x03, 77};
   const uint8_t lyrics_id[] = {0xc0, 0x06, 77};
