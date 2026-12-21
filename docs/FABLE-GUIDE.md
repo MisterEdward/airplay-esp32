@@ -717,6 +717,10 @@ detection. Repeated watchdog reports do not count again. The event ends
 at scheduled media, pause or a new epoch. Idle waiting without a play request,
 normal preroll below 3 s and silence encoded in music do not count.
 
+`GET /api/debug/ptp_trace` lists `[ms, raw_us, filtered_us]` for the first 20 s
+of PTP samples after a filter reset. `seek_mode?settle=0` restores the PTP
+filter from before b857d3d.
+
 `GET /api/debug/stall?ms=N` stops buffered reads for 0–60000 ms (0 cancels).
 It starts before the next recv, possibly after the current recv returns.
 Use the logged start and end. The TCP connection can still receive bytes
