@@ -122,6 +122,21 @@ int main(void) {
   assert(!hap_pairings_restore(blob, n));
   assert(!hap_access_get().enabled && hap_access_get().level == 1);
   assert(hap_access_update(1, 0) && hap_access_flags(hap_access_get()) == 4);
+  // An old in-flight save must not mark the reset as durable.
+  assert(hap_access_update(0, 2));
+  assert(hap_pairings_snapshot(blob, sizeof(blob), &rev));
+  hap_pairings_clear();
+  hap_pairings_saved(rev);
+  assert(hap_pairings_dirty() && hap_pairings_count() == 0);
+  assert(hap_access_get().enabled && hap_access_get().level == 0);
+  n = hap_pairings_snapshot(blob, sizeof(blob), &rev);
+  assert(n == 6);
+  hap_pairings_saved(rev);
+  assert(!hap_pairings_dirty() && hap_pairings_restore(blob, n));
+  assert(!hap_pairings_count() && hap_access_flags(hap_access_get()) == 4);
+  len = request(req, sizeof(req), 3, "second", pk);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+  assert(hap_pairings_count() == 1 && hap_pairings_dirty());
   puts("HAP pairings passed");
   return 0;
 }

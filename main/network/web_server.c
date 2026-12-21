@@ -20,6 +20,7 @@
 
 #include "settings.h"
 #include "srp.h"
+#include "hap_pairings.h"
 #include "led.h"
 #include "wifi.h"
 #include "ethernet.h"
@@ -1490,6 +1491,31 @@ static esp_err_t pc_config_post_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+// Allow a deliberate local reset only in the temporary discovery profile.
+// Reject browser form submissions. The existing NVS worker serializes saves.
+static esp_err_t homekit_reset_handler(httpd_req_t *req) {
+  if (mdns_airplay_get_home_ident() != 1 || req->content_len ||
+      httpd_req_get_hdr_value_len(req, "Origin") ||
+      httpd_req_get_hdr_value_len(req, "Sec-Fetch-Site")) {
+    return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN,
+                               "Use an empty POST from curl with home=1");
+  }
+  rtsp_session_info_t session;
+  if (rtsp_server_get_session_info(&session)) {
+    httpd_resp_set_status(req, "409 Conflict");
+    return httpd_resp_sendstr(req, "Disconnect AirPlay before resetting Home");
+  }
+  hap_pairings_clear();
+  if (mdns_airplay_publish_access() != ESP_OK) {
+    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                               "Home cleared but discovery update failed");
+  }
+  ESP_LOGI(TAG, "Home reset requested, saving on idle");
+  httpd_resp_set_status(req, "202 Accepted");
+  httpd_resp_set_type(req, "application/json");
+  return httpd_resp_sendstr(req, "{\"accepted\":true}");
+}
+
 static esp_err_t stall_handler(httpd_req_t *req) {
   char query[32], value[8];
   if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
@@ -2273,6 +2299,7 @@ esp_err_t web_server_start(uint16_t port) {
   config.max_uri_handlers += 2; // dual DAC role get/post
   config.max_uri_handlers += 2; // bi-amp get/post
 #endif
+  config.max_uri_handlers += 1; // Home reset
   config.max_uri_handlers += 3; // seek mode, reader stall and dropout history
   config.max_uri_handlers += 1; // debug capture / DAC mute
   config.max_uri_handlers += 2; // debug srp, MediaRemote test
@@ -2404,6 +2431,11 @@ esp_err_t web_server_start(uint16_t port) {
   httpd_uri_t stall_uri = {
       .uri = "/api/debug/stall", .method = HTTP_GET, .handler = stall_handler};
   httpd_register_uri_handler(s_server, &stall_uri);
+
+  httpd_uri_t homekit_reset_uri = {.uri = "/api/homekit/reset",
+                                   .method = HTTP_POST,
+                                   .handler = homekit_reset_handler};
+  httpd_register_uri_handler(s_server, &homekit_reset_uri);
 
   httpd_uri_t seek_mode_uri = {.uri = "/api/debug/seek_mode",
                                .method = HTTP_GET,

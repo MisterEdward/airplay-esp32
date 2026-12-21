@@ -19,6 +19,7 @@ size_t hap_pairings_add_remove(const uint8_t *req, size_t req_len, uint8_t *out,
                                size_t cap);
 size_t hap_pairings_list(uint8_t *out, size_t cap);
 size_t hap_pairings_count(void);
+// Forget controllers and restore the boot access defaults. Save on idle.
 void hap_pairings_clear(void);
 
 #define HAP_LIST_CAP (3 + HAP_PAIRINGS_MAX * (HAP_PAIRING_ID_MAX + 41))

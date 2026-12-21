@@ -371,17 +371,26 @@ accepts `kb` for the next SETUP and the following volatile switches.
 - `home=2` (default) makes Fable usable from Apple Home and Siri: a pairing
   identity (`pi`) derived from the MAC, the HomePod mini model, and answers
   to the Home app's `/pair-add`, `/pair-list`, `/pair-remove` and
-  `/configure` (controllers kept in RAM).  Home only lists the speaker under
+  `/configure` (controllers saved to NVS on idle). Home lists the speaker under
   Add Accessory with `home=1` (model `Fable1,1`): use that to add it, then
   go back to 2 for the HomePod icon.  `home=0` is the old identity, hidden
   from Home.
 - MediaRemote relay (airplay-esp32 PR #252, protocol from Shairport Sync).
   Home matches the new uppercase `psi` case-sensitively (Shairport Sync
-  55cd3832). Home may see a new speaker. If the tile stays stale, the owner
-  may need to remove it in Home, open
-  `http://192.168.68.104/api/debug/seek_mode?home=1` and add Bedroom Speakers
-  again via Add Accessory → More Options. Switch back to `home=2` to test
-  the HomePod icon. Neither switch changes the stored identity.
+  55cd3832). If the tile stays stale during AirPlay, remove Bedroom
+  Speakers from Home on the iPhone. Disconnect AirPlay, check the board
+  with `scripts/fable/board.sh`, then use
+  `http://192.168.68.104/api/debug/seek_mode?home=1`. If
+  `/api/status` still reports old controllers, run
+  `curl -X POST http://192.168.68.104/api/homekit/reset`.
+  Only use this on a trusted LAN. The endpoint has no authentication.
+  It requires the temporary profile, an empty non-browser POST and no
+  AirPlay owner. It clears all Home controllers and restores access defaults.
+  The device identity, Wi-Fi and audio settings stay intact. HTTP 202
+  means the change is queued. Wait for `homekit.count=0` and
+  `homekit.dirty=false` before pairing again via Add Accessory → More
+  Options. Wait for at least one saved controller, then switch back to
+  `home=2` and test with active AirPlay from a second device.
   In all modes the sender must offer `senderSupportsRelay` for flag 0x800,
   `isGroupLeader=0` and its group to appear. Otherwise `gid` falls back to
   the advertised `pi` and `gcgl=0`. Check with

@@ -206,6 +206,7 @@ bool hap_pairings_lookup(const uint8_t *id, size_t len, uint8_t pk[32]) {
 void hap_pairings_clear(void) {
   pthread_mutex_lock(&s_lock);
   memset(s_pairings, 0, sizeof(s_pairings));
+  s_access = (hap_access_t){.enabled = true};
   s_revision++;
   pthread_mutex_unlock(&s_lock);
 }
