@@ -175,6 +175,11 @@ python3 tests/host/test_rtsp_claim.py "$out/rtsp_claim"
 grep '^PASS' "$out/relay.log"
 python3 tests/host/test_relay_plist.py "$out/relay_plist"
 
+# Malformed plists against every reader reachable before pairing.
+$CC $FLAGS -I main/plist -I tests/host tests/host/test_bplist_fuzz.c \
+  main/plist/bplist_parser.c -o "$out/test_bplist_fuzz"
+"$out/test_bplist_fuzz"
+
 $CC $FLAGS -D_DARWIN_C_SOURCE -D_DEFAULT_SOURCE -pthread -I tests/host/fakes_send \
   -I main/rtsp tests/host/test_rtsp_send.c main/rtsp/rtsp_send.c \
   -o "$out/test_rtsp_send"
