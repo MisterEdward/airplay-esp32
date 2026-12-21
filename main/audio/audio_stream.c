@@ -155,7 +155,7 @@ bool audio_stream_process_accepted_frame(audio_receiver_state_t *state,
                                          uint32_t timestamp,
                                          const uint8_t *audio_data,
                                          size_t audio_len) {
-  if (!state || !state->decoder) {
+  if (!state) {
     return false;
   }
 
@@ -166,11 +166,21 @@ bool audio_stream_process_accepted_frame(audio_receiver_state_t *state,
     return false;
   }
 
+  // A second SETUP on a running stream recreates the decoder.
+  if (!state->decoder_mutex ||
+      xSemaphoreTake(state->decoder_mutex, pdMS_TO_TICKS(500)) != pdTRUE) {
+    return false;
+  }
+  if (!state->decoder) {
+    xSemaphoreGive(state->decoder_mutex);
+    return false;
+  }
   audio_decode_info_t info = {0};
   int decoded_samples =
       audio_decoder_decode(state->decoder, audio_data, audio_len, decode_buffer,
                            capacity_samples, &info);
   if (decoded_samples <= 0) {
+    xSemaphoreGive(state->decoder_mutex);
     return false;
   }
 
@@ -182,6 +192,7 @@ bool audio_stream_process_accepted_frame(audio_receiver_state_t *state,
 
   apply_aac_transient_mute(state, audio_stream_aac_prime_mute_wanted(state),
                            decode_buffer, (size_t)decoded_samples, channels);
+  xSemaphoreGive(state->decoder_mutex);
 
   // Re-check the gates after decode.  A concurrent seek/anchor flush (RTSP
   // task) can arm the RTP window gates (discard_before_rtp /

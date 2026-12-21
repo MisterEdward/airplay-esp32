@@ -55,7 +55,8 @@ typedef struct audio_receiver_state {
   audio_engine_v2_t engine_v2;
   bool engine_v2_ready;
   audio_decode_worker_t *decode_worker;
-  // Serialises the stateful AAC decoder between the decode worker task and
+  // Serialises the decoder between the task that decodes (the decode worker,
+  // or the receive task of a realtime stream) and
   // audio_receiver_set_format()/stop(), which destroy and recreate it.
   SemaphoreHandle_t decoder_mutex;
 
