@@ -51,7 +51,7 @@ Order matters: section A makes everything after it measurable.
    *Improves:* certainty about what is flashed; safe rollbacks.
 3. **Long-term dropout log.**  A compact record of every dropout (time,
    length, likely cause: sender quiet, PTP jump, decoder, underrun), kept for
-   days and shown on the web page.  *Why:* the journal holds ~14 h, and
+   days and shown on the web page.  *Why:* the original 192 KiB journal held ~16 min on boot 103 and
    dropouts happen at random while nobody is watching.  *Improves:* every
    dropout gets explained without Edward noting the time.
 4. **Retained crash log and reset tally.**  Exists in `archive/fable-5.1`.

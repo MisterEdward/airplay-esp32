@@ -30,10 +30,13 @@ static audio_dropout_t history[AUDIO_DROPOUT_CAPACITY];
 static struct {
   uint32_t sid, epoch, first_rtp, last_rtp;
   bool tcp, started, have_pcm, scheduled;
-  bool boundary_valid, phase_blocked;
+  bool boundary_valid;
+  const char *phase_blocked;
+  int64_t drain_sample_us, drained_us;
+  uint32_t drain_blocks;
   uint32_t boundary_rtp, old_end_rtp;
   int64_t connect, setup, ready, data, anchor, flush, first;
-  int64_t packet, decode;
+  int64_t packet, decode, first_sample;
   audio_gap_t gap;
   int64_t waiting_us, last_retry_us;
   uint32_t retry_count, resumed;
@@ -181,6 +184,10 @@ static void gap(event_t *e, int64_t us, bool playing, bool media, bool ptp) {
   if (g->cause)
     e->cause = g->cause;
   sample_ages(e, ptp);
+  if (!g->cause && trace.drained_us && !e->blocks &&
+      us - trace.drained_us <= 1000000 && !strcmp(e->cause, "underrun"))
+    e->cause = "tcp";
+  trace.drained_us = 0;
   audio_gap_edge_t edge = audio_gap_update(g, us, playing, media, e->cause);
   if (edge != GAP_NONE) {
     e->ms = us > g->since_us ? ms(us, g->since_us) : 0;
@@ -219,7 +226,9 @@ static void stop(void) {
   gap(&e, esp_timer_get_time(), false, false, false);
   trace.waiting_us = trace.last_retry_us = 0;
   trace.scheduled = false;
-  trace.boundary_valid = trace.phase_blocked = false;
+  trace.boundary_valid = false;
+  trace.phase_blocked = NULL;
+  trace.drain_sample_us = trace.drained_us = 0;
   trace.flush = trace.first = 0;
 }
 
@@ -233,6 +242,8 @@ void audio_trace_setup(uint32_t sid, int64_t connected_us, bool tcp) {
   trace.tcp = tcp;
   trace.connect = connected_us;
   trace.setup = esp_timer_get_time();
+  trace.first_sample = 0;
+  trace.have_pcm = false;
   trace.ready = trace.data = trace.anchor = trace.packet = trace.decode = 0;
   portEXIT_CRITICAL(&mux);
 }
@@ -245,7 +256,8 @@ void audio_trace_ready(void) {
 
 void audio_trace_data(void) {
   portENTER_CRITICAL(&mux);
-  trace.data = esp_timer_get_time();
+  if (!trace.data)
+    trace.data = esp_timer_get_time();
   portEXIT_CRITICAL(&mux);
 }
 
@@ -273,15 +285,15 @@ void audio_trace_track_boundary(uint32_t sid, uint32_t from_rtp) {
 
 void audio_trace_track_blocked(uint32_t epoch, uint32_t rtp) {
   portENTER_CRITICAL(&mux);
-  if (epoch == trace.epoch && trace.boundary_valid &&
-      rtp == trace.boundary_rtp) {
-    trace.boundary_valid = false;
-    // The overlap must be with the last PCM actually published. The
-    // first packet accepted by the sequence gate can be on another grid.
+  if (epoch == trace.epoch && trace.tcp && trace.have_pcm && trace.scheduled) {
     uint32_t step = rtp - trace.last_rtp;
-    if (trace.have_pcm && trace.scheduled && step > 0 &&
-        step < AUDIO_TIMELINE_FRAME_SAMPLES) {
-      trace.phase_blocked = true;
+    if (step % AUDIO_TIMELINE_FRAME_SAMPLES) {
+      bool boundary = trace.boundary_valid && rtp == trace.boundary_rtp;
+      if (boundary)
+        trace.boundary_valid = false;
+      trace.phase_blocked = boundary && step < AUDIO_TIMELINE_FRAME_SAMPLES
+                                ? "track_phase"
+                                : "phase_wait";
       trace.old_end_rtp = trace.last_rtp + AUDIO_TIMELINE_FRAME_SAMPLES;
     }
   }
@@ -293,7 +305,9 @@ void audio_trace_epoch(uint32_t epoch) {
   stop();
   trace.epoch = epoch;
   trace.have_pcm = false;
-  trace.anchor = trace.decode = 0;
+  if (!trace.first_sample)
+    trace.anchor = 0;
+  trace.decode = 0;
   portEXIT_CRITICAL(&mux);
 }
 
@@ -329,17 +343,22 @@ void audio_trace_pcm(uint32_t epoch, uint32_t rtp) {
 void audio_trace_status(audio_trace_status_t *out) {
   portENTER_CRITICAL(&mux);
   int64_t now = esp_timer_get_time();
-  *out = (audio_trace_status_t){.packet_ms = ms(now, trace.packet),
-                                .decode_ms = ms(now, trace.decode),
-                                .dropouts = trace.gap.count,
-                                .dropout_ms =
-                                    audio_gap_total(&trace.gap, now) / 1000,
-                                .cause = trace.gap.cause,
-                                .lost = lost,
-                                .startup_ms = trace.startup_ms,
-                                .seek_ms = trace.seek_ms,
-                                .resumed = trace.resumed,
-                                .recovery_requests = trace.retry_count};
+  *out = (audio_trace_status_t){
+      .packet_ms = ms(now, trace.packet),
+      .decode_ms = ms(now, trace.decode),
+      .dropouts = trace.gap.count,
+      .dropout_ms = audio_gap_total(&trace.gap, now) / 1000,
+      .cause = trace.gap.cause,
+      .lost = lost,
+      .startup_ms = trace.startup_ms,
+      .setup_ms = ms(trace.setup, trace.connect),
+      .ready_ms = ms(trace.ready, trace.connect),
+      .data_ms = ms(trace.data, trace.connect),
+      .anchor_ms = ms(trace.anchor, trace.connect),
+      .ready_to_sample_ms = ms(trace.first_sample, trace.ready),
+      .seek_ms = trace.seek_ms,
+      .resumed = trace.resumed,
+      .recovery_requests = trace.retry_count};
   portEXIT_CRITICAL(&mux);
 }
 
@@ -361,26 +380,41 @@ void audio_trace_render(const audio_engine_v2_t *engine, uint32_t epoch,
     trace.waiting_us = 0;
   bool acquire = scheduled && !trace.scheduled;
   trace.scheduled = scheduled;
-  bool track_gap = false;
+  // Detect a sustained TCP drain even if a late packet just arrived.
+  // At 44.1 kHz half a second consumes about 22 AAC blocks. Keep a
+  // margin for jitter, and forget the evidence on refill or recovery.
+  uint32_t blocks = __atomic_load_n(&engine->timeline.count, __ATOMIC_RELAXED);
+  if (trace.tcp && scheduled && !concealed) {
+    if (acquire || blocks > 32)
+      trace.drained_us = 0;
+    if (acquire || !trace.drain_sample_us ||
+        us - trace.drain_sample_us >= 500000) {
+      if (!acquire && blocks <= 32 && trace.drain_blocks >= blocks + 12 &&
+          trace.packet && us - trace.packet >= 500000)
+        trace.drained_us = us;
+      trace.drain_sample_us = us;
+      trace.drain_blocks = blocks;
+    }
+  }
+  const char *phase_gap = NULL;
   if (trace.phase_blocked) {
     // Retiring the last old block can wake the decoder before this trace
     // runs. Match the render cursor, independent of the current occupancy.
     int32_t past = (int32_t)(s->cursor_rtp - trace.old_end_rtp);
     if (past > 0 || !scheduled) {
-      track_gap =
-          past >= 0 && (size_t)past <= frames && (!scheduled || concealed);
-      trace.phase_blocked = false;
+      if (past >= 0 && (size_t)past <= frames + 1 && (!scheduled || concealed))
+        phase_gap = trace.phase_blocked;
+      trace.phase_blocked = NULL;
     }
   }
   if (!acquire && !trace.flush && !concealed && scheduled && !trace.gap.cause) {
     portEXIT_CRITICAL(&mux);
     return;
   }
-  event_t e = {.epoch = epoch,
-               .sid = trace.sid,
-               .cause = track_gap ? "track_phase" : NULL,
-               .blocks =
-                   __atomic_load_n(&engine->timeline.count, __ATOMIC_RELAXED)};
+  event_t e = {
+      .epoch = epoch, .sid = trace.sid, .cause = phase_gap, .blocks = blocks};
+  if (!e.cause && concealed && blocks > 8)
+    e.cause = "hole";
   if (acquire) {
     // At acquisition there is no servo trim. cursor_rtp is already past
     // the first block; using it uncorrected adds ~8 ms to the error.
@@ -391,10 +425,15 @@ void audio_trace_render(const audio_engine_v2_t *engine, uint32_t epoch,
       e.err = (int)((network_ns - due) / 1000);
       e.domain = !locked ? "unlocked" : ptp ? "ptp" : "ntp";
       emit(e, ACQUIRE);
+      // Status describes each SETUP, including a restart on the same
+      // connection. Preserve one SESSION journal event per connection.
+      if (!trace.first_sample && trace.connect) {
+        trace.first_sample = us;
+        trace.startup_ms = ms(us, trace.connect);
+      }
       if (!trace.started && trace.connect) {
         trace.started = true;
-        e.ms = ms(us, trace.connect);
-        trace.startup_ms = e.ms;
+        e.ms = trace.startup_ms;
         e.setup = ms(trace.setup, trace.connect);
         e.ready = ms(trace.ready, trace.connect);
         e.data = ms(trace.data, trace.connect);

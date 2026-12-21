@@ -96,7 +96,8 @@ uint32_t audio_engine_v2_begin_epoch(audio_engine_v2_t *engine,
   engine->concealed_samples = 0;
   engine->blocks_inserted = 0;
   engine->blocks_rejected = 0;
-  engine->last_status_log_us = 0;
+  engine->last_status_sample_us = 0;
+  engine->playout_log = (audio_playout_log_t){0};
   engine->conceal_events = 0;
   engine->conceal_events_logged = 0;
   // audio_scheduler_begin_epoch() zeroed the live trim count, so the snapshot
@@ -510,6 +511,7 @@ size_t audio_engine_v2_render(audio_engine_v2_t *engine,
 
   if (state_before != AUDIO_SCHED_PLAYING &&
       engine->scheduler.state == AUDIO_SCHED_PLAYING) {
+    engine->playout_log = (audio_playout_log_t){0};
     ESP_LOGI(
         TAG,
         "start decision: epoch=%" PRIu32 " wanted=%" PRIu32 " start=%" PRIu32
@@ -536,8 +538,8 @@ size_t audio_engine_v2_render(audio_engine_v2_t *engine,
 
   int64_t now_us = esp_timer_get_time();
   if (engine->scheduler.state == AUDIO_SCHED_PLAYING &&
-      now_us - engine->last_status_log_us >= 1000000LL) {
-    engine->last_status_log_us = now_us;
+      now_us - engine->last_status_sample_us >= 1000000LL) {
+    engine->last_status_sample_us = now_us;
     int32_t filtered_samples = engine->scheduler.playout_error_samples;
     int32_t raw_samples = engine->scheduler.raw_playout_error_samples;
     int32_t span_samples = engine->scheduler.raw_error_span_valid
@@ -567,6 +569,10 @@ size_t audio_engine_v2_render(audio_engine_v2_t *engine,
     const uint32_t new_trims =
         engine->scheduler.drift_servo_trims - engine->drift_servo_trims_logged;
     engine->drift_servo_trims_logged = engine->scheduler.drift_servo_trims;
+    if (!audio_playout_log_due(&engine->playout_log, now_us, raw_abs_us,
+                               new_trims, engine->scheduler.drift_steps,
+                               new_conceals != 0))
+      return produced;
     ESP_LOGI(TAG,
              "playout: raw=%s%" PRIu32 ".%03" PRIu32 " ms span=%" PRId32
              " us filt=%s%" PRIu32 ".%03" PRIu32 " ms (%" PRId32

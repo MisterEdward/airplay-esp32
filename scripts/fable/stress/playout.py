@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Engine v2: per-second signed errors in us, heap and complete events.
+"""Engine v2: timestamped signed errors in us, heap and complete events.
 
 usage: playout.py RUN_DIR -> JSON. Each point holds journal ms, raw us,
 buffered blocks, filtered us, cumulative concealed samples and hole blocks

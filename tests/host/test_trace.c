@@ -75,7 +75,11 @@ static void test_track_phase(void) {
   phase_setup(10000, 778);
   audio_trace_track_boundary(77, 20000); // superseded before decode
   audio_trace_track_blocked(1, 10000);
-  check_phase_gap(205, "tcp");
+  check_phase_gap(205, "phase_wait"); // blocked, no matching track boundary
+  phase_setup(10000, (uint32_t)-4664);
+  audio_trace_track_blocked(1, 10000);
+  audio_trace_pcm(1, 10000); // reader woke just before the trace
+  check_phase_gap(0, "phase_wait");
   phase_setup(10000, 778);
   audio_trace_track_blocked(2, 10000); // stale worker
   check_phase_gap(205, "tcp");
@@ -174,8 +178,10 @@ static void test_clock_watchdog(void) {
   fake_now_us++;
   assert(audio_trace_clock_wait(87, 0, true, 21));
   assert(audio_trace_dropout(id, &entry, &active) && active);
-  assert(entry.sid == 87 && entry.epoch == 1 && entry.tcp && entry.blocks == 21);
-  assert(entry.packet_ms == 3000 && entry.decode_ms == -1 && entry.ptp_ms == 100);
+  assert(entry.sid == 87 && entry.epoch == 1 && entry.tcp &&
+         entry.blocks == 21);
+  assert(entry.packet_ms == 3000 && entry.decode_ms == -1 &&
+         entry.ptp_ms == 100);
   assert(!strcmp(entry.cause, "ptp_wait") && entry.attempts == 1);
   audio_trace_packet();
   for (int i = 0; i < 3; i++) {
@@ -202,8 +208,79 @@ static void test_clock_watchdog(void) {
   assert(audio_trace_clock_wait(0, 1, false, 1));
   audio_trace_epoch(2);
   assert(audio_trace_dropout(id + 1, &entry, &active) && !active);
-  assert(!entry.tcp && !entry.resumed && !entry.ptp_retry && entry.attempts == 1);
+  assert(!entry.tcp && !entry.resumed && !entry.ptp_retry &&
+         entry.attempts == 1);
   assert(!strcmp(entry.cause, "ntp_wait"));
+}
+
+static void test_playout_log(void) {
+  audio_playout_log_t log = {0};
+  for (int64_t sec = 1; sec <= 31; sec++)
+    assert(audio_playout_log_due(&log, sec * 1000000, 0, 0, 0, false));
+  assert(!audio_playout_log_due(&log, 40000000, 999, 0, 0, false));
+  assert(audio_playout_log_due(&log, 41000000, 999, 0, 0, false));
+  assert(audio_playout_log_due(&log, 42000000, 1000, 0, 0, false));
+  assert(audio_playout_log_due(&log, 43000000, 0, 1, 0, false));
+  assert(audio_playout_log_due(&log, 44000000, 0, 0, 0, true));
+  assert(audio_playout_log_due(&log, 45000000, 0, 0, 0, false));
+  assert(audio_playout_log_due(&log, 78000000, 0, 0, 1, false));
+  assert(audio_playout_log_due(&log, 79000000, 0, 0, 1, false));
+}
+
+static void test_stream_diagnostics(void) {
+  audio_trace_status_t status;
+  int64_t connect = fake_now_us - 67000000;
+  for (int pass = 0; pass < 2; pass++) {
+    audio_trace_drain();
+    audio_trace_setup(98, connect, true);
+    audio_trace_epoch(1);
+    audio_trace_status(&status);
+    assert(status.ready_to_sample_ms == -1 && status.anchor_ms == -1);
+    int setup = status.setup_ms;
+    fake_now_us += 10000;
+    audio_trace_ready();
+    fake_now_us += 20000;
+    audio_trace_data();
+    fake_now_us += 30000;
+    audio_trace_anchor();
+    fake_now_us += 150000;
+    e.timeline.count = 48;
+    audio_trace_packet();
+    render(true, 0);
+    audio_trace_epoch(1);
+    audio_trace_anchor();
+    audio_trace_status(&status);
+    assert(status.startup_ms == setup + 210 &&
+           status.ready_to_sample_ms == 200);
+    assert(status.ready_ms == setup + 10 && status.data_ms == setup + 30);
+    assert(status.anchor_ms == setup + 60 && count == (pass ? 1U : 2U));
+  }
+
+  render(true, 0);
+  fake_now_us += 500000;
+  e.timeline.count = 26;
+  render(true, 0);
+  fake_now_us += 500000;
+  e.timeline.count = 5;
+  render(true, 0);
+  audio_trace_packet();
+  audio_trace_pcm(1, 123);
+  fake_now_us += 120000;
+  e.timeline.count = 0;
+  render(false, 0);
+  assert(!strcmp(trace.gap.cause, "tcp"));
+  render(true, 0);
+  render(false, 0);
+  assert(!strcmp(trace.gap.cause, "underrun")); // drain evidence consumed
+  audio_trace_setup(99, fake_now_us, false);
+  audio_trace_epoch(1);
+  audio_trace_packet();
+  e.timeline.count = 184;
+  render(true, 0);
+  render(true, 21);
+  assert(!strcmp(trace.gap.cause, "hole"));
+  e.timeline.count = 0;
+  audio_trace_pause();
 }
 
 int main(void) {
@@ -299,5 +376,7 @@ int main(void) {
   test_start_stall();
   test_track_phase();
   test_clock_watchdog();
+  test_playout_log();
+  test_stream_diagnostics();
   puts("Engine v2 event tests passed");
 }

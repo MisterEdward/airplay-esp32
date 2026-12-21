@@ -11,6 +11,7 @@
 
 #include "audio_clock_map.h"
 #include "audio_epoch.h"
+#include "audio_playout_log.h"
 #include "audio_receiver.h"
 #include "audio_scheduler.h"
 #include "audio_timeline.h"
@@ -28,7 +29,8 @@ typedef struct {
   uint64_t blocks_inserted;
   uint64_t blocks_rejected;
   uint64_t concealed_samples;
-  int64_t last_status_log_us;
+  int64_t last_status_sample_us;
+  audio_playout_log_t playout_log;
   uint64_t conceal_events;
   /* Conceal activity since the last status log, so the render path never has
    * to format a message itself. */

@@ -85,7 +85,8 @@ void audio_timing_set_playout_latency(audio_timing_t *timing,
 
 void audio_timing_set_anchor(audio_timing_t *timing,
                              const audio_format_t *format, uint64_t clock_id,
-                             uint64_t network_time_ns, uint32_t rtp_time) {
+                             uint64_t network_time_ns, uint32_t rtp_time,
+                             bool realtime) {
   if (!timing || !format) {
     return;
   }
@@ -94,6 +95,7 @@ void audio_timing_set_anchor(audio_timing_t *timing,
 
   int64_t now_ns = (int64_t)esp_timer_get_time() * 1000LL;
 
+  const bool repeat = realtime && timing->anchor_valid;
   timing->anchor_rtp_time = rtp_time;
   timing->anchor_network_time_ns = network_time_ns;
   timing->anchor_local_time_ns = now_ns;
@@ -107,8 +109,14 @@ void audio_timing_set_anchor(audio_timing_t *timing,
   int64_t lead_ms = ((int64_t)network_time_ns -
                      (int64_t)(ptp_clock_get_offset_ns() + now_ns)) /
                     1000000LL;
-  ESP_LOGI(TAG, "Anchor set: rtp=%" PRIu32 " lead=%lld ms ptp_locked=%d",
-           rtp_time, (long long)lead_ms, timing->ptp_locked);
+  // Keep the first anchor visible to the session analysis scripts.
+  if (repeat) {
+    ESP_LOGD(TAG, "Anchor set: rtp=%" PRIu32 " lead=%lld ms ptp_locked=%d",
+             rtp_time, (long long)lead_ms, timing->ptp_locked);
+  } else {
+    ESP_LOGI(TAG, "Anchor set: rtp=%" PRIu32 " lead=%lld ms ptp_locked=%d",
+             rtp_time, (long long)lead_ms, timing->ptp_locked);
+  }
 }
 
 void audio_timing_set_playing(audio_timing_t *timing, bool playing) {

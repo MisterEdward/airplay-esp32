@@ -166,7 +166,7 @@ pops — "behave like an Apple product".
   external antenna; its pin map will need a `config/sdkconfig.user.*`.
 
 Logs: `curl http://192.168.68.104/api/logs/download` (the PSRAM journal,
-~190 KB).  Per-tag level: `POST /api/logs/level {"tag":"audio_time","level":"debug"}`.
+1 MiB target, 192 KiB or 16 KiB fallback).  Per-tag level: `POST /api/logs/level {"tag":"audio_time","level":"debug"}`.
 Never set `*` to debug.
 
 ---
@@ -626,6 +626,25 @@ including requests by other clients. One busy core is 100%. With idle
 tasks included the S3 total is near 200%. The counters and
 `cpu_interval_us` are in microseconds on the S3.
 
+**Diagnostic windows (D10).** Check the boot journal line for allocated
+bytes. `firmware.log_journal_kb` measures occupied space. On boot 103 the
+old 192 KiB ring retained about 16 minutes of playback. The new cadence
+keeps one-second reports for 30 s from acquisition, concealment or a step.
+After that, a trim, a raw error of at least 1 ms or ten elapsed seconds
+produces a line. Each printed rate still covers the latest one-second
+sample. Consecutive lines can be irregular. Compare the cumulative counters
+and actual timestamps. MRP starts at INFO and can still be enabled per tag.
+
+In `timing`, setup_ms, ready_ms, data_ms (first TCP accept), anchor_ms and
+startup_ms (first scheduled sample) measure from RTSP connect. The first
+four report -1 if unavailable. The legacy startup_ms stays zero until
+acquisition. Use ready_to_sample_ms for the delay from stream readiness to
+the first sample (-1 until both are known). These fields restart on each
+stream SETUP, including a reused connection. Seek and resume leave completed
+milestones intact. The journal keeps one session summary per connection.
+`output.external_empty` includes idle USB pulls. `output.source_starved`
+counts empty AirPlay pulls. Neither is a DMA underrun count.
+
 **Dropouts.** `/usr/bin/python3 scripts/fable/watch.py --also PHONE_IP` keeps the
 journal, ping, status snapshots and a compact `timing.tsv` under
 `$FABLE_RUNS/watch-*`. In `/api/status`, `timing.last_packet_age_ms` is
@@ -683,6 +702,14 @@ Only a gap at the end of the last published block qualifies. This evidence
 takes precedence over packet age because a full decode queue can stop TCP
 reads while the new audio is already on the receiver.
 
+`phase_wait` records other confirmed AAC grid conflicts at the same
+boundary, including backward RTP steps. `hole` means concealed samples
+with more than eight blocks still buffered. For a dry TCP ring, a recent
+half-second loss of at least twelve blocks down to 32 or fewer, with no
+packets for half a second, can change an otherwise unexplained underrun
+to `tcp` for one second. This is a clue about input, not proof of RF loss.
+A refill above 32, pause, recovery or a new epoch clears that evidence.
+
 A `START STALL` while playing with a mapped anchor and no acquisition
 for 3 s opens a single `start_stall` event. Its start time includes the
 initial wait from the anchor. Packet and decoder ages are sampled at
@@ -726,10 +753,10 @@ listening position with the MacBook mic and fits filters for `/peq`.
 | `rtsp_handlers: sid=N start #k … sender … handled in …` | Per-request network/sender gap and receiver handling time up to the first anchor. |
 | `audio_v2: session: sid=… setup_ms=… ready_ms=… data_ms=… anchor_ms=… sample_ms=…` | Milestones from RTSP connect, once per connection. Data is TCP accept. Missing steps are -1. Use sstart.py for click-to-sample. |
 | `rtsp_handlers: … FLUSHBUFFERED immediate` | A new position. A deferred flush is logged only. |
-| `audio_time: Anchor set: rtp=… lead=… ptp_locked=…` | The sender may supply a past anchor. Check the domain at acquisition. |
+| `audio_time: Anchor set: rtp=… lead=… ptp_locked=…` | Repeated realtime anchors are DEBUG. Check the domain at acquisition. |
 | `audio_v2: acquire: … at_ms=… rtp=… err_us=… domain=… buffered=…` | First scheduled sample after start, seek, resume or re-preroll. Positive error means late. Expect PTP in a group. |
 | `audio_v2: seek: … sample_ms=… sound_ms=… dropped=… trimmed=… old=…` | Immediate flush to scheduled media and first nonzero PCM. Full frames skipped and residual samples from the new PCM run, plus old backlog packets discarded. A replaced or unanswered flush has no completed seek. |
-| `audio_v2: playout: raw=… ms span=… us filt=… ms … drift=… ppm trims=… steps=… buffered=… concealed=… holes=… domain=…` | Once per second. Take the median of absolute raw errors in µs. Positive raw means early. Holes count affected blocks, concealed counts samples, both reset per epoch. |
+| `audio_v2: playout: raw=… ms span=… us filt=… ms … drift=… ppm trims=… steps=… buffered=… concealed=… holes=… domain=…` | Sampled each second. Quiet intervals may skip up to nine lines. Use equally sampled intervals for comparisons. Positive raw means early. Holes count affected blocks, concealed counts samples, both reset per epoch. |
 | `audio_buf: stall: start ms=…`, `stall: end elapsed_ms=…` | Actual reader sleep. |
 | `audio_v2: dropout: start` / `dropout: end` | One pair per continuous loss of scheduled media, including concealment. Both report PCM blocks and input ages. Duration is measured at render-block granularity (about 8 ms). Pause or flush ends an open event. |
 | `ptp_clock: ptp_jump: delta_us=… steps=…` | Applied offset change of at least 5 ms, including accepted master steps. Rejected outliers do not count. |

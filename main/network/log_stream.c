@@ -39,7 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define LOG_JOURNAL_SIZE (192 * 1024)
+#define LOG_JOURNAL_SIZE (1024 * 1024)
 #define LOG_LINE_MAX     384
 
 #define BROADCAST_TASK_STACK  4096
@@ -503,6 +503,12 @@ esp_err_t log_stream_init(void) {
       heap_caps_malloc(LOG_JOURNAL_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #endif
   size_t size = LOG_JOURNAL_SIZE;
+#ifdef CONFIG_SPIRAM
+  if (!storage) {
+    size = 192 * 1024;
+    storage = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  }
+#endif
   if (!storage) {
     size = 16 * 1024;
     storage = malloc(size);
@@ -515,6 +521,7 @@ esp_err_t log_stream_init(void) {
   replay_previous_boot();
   s_orig_vprintf = esp_log_set_vprintf(log_vprintf_hook);
   pin_noisy_tags();
+  esp_log_level_set("mrp_relay", ESP_LOG_INFO);
   ESP_LOGI(TAG, "Journal %u bytes, boot=%016llx", (unsigned)size,
            (unsigned long long)s_boot_id);
   return ESP_OK;

@@ -69,7 +69,8 @@ typedef void (*audio_output_tap_fn)(const int16_t *pcm, size_t frames);
 /** Render-task statistics for the status API and diagnostics. */
 typedef struct {
   uint32_t dma_underruns;  // DMA clocked out descriptors nobody filled
-  uint32_t source_starved; // pull returned 0 while a source was active
+  uint32_t source_starved; // AirPlay pull returned zero frames
+  uint32_t external_empty; // includes idle USB without a connected host
   uint32_t fades_in;
   uint32_t fades_out;
   uint32_t flushes;

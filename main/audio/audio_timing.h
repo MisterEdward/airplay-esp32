@@ -68,7 +68,8 @@ void audio_timing_set_playout_latency(audio_timing_t *timing,
                                       uint32_t latency_samples);
 void audio_timing_set_anchor(audio_timing_t *timing,
                              const audio_format_t *format, uint64_t clock_id,
-                             uint64_t network_time_ns, uint32_t rtp_time);
+                             uint64_t network_time_ns, uint32_t rtp_time,
+                             bool realtime);
 void audio_timing_set_playing(audio_timing_t *timing, bool playing);
 
 // Consume a pending deferred flush if `timestamp` has reached the boundary.

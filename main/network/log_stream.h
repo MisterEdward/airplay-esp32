@@ -19,8 +19,8 @@
  *   GET  /api/logs/level          current runtime log levels
  *   POST /api/logs/level          {"tag":"audio_time","level":"debug"}
  *
- * The journal is ~192 KB: at the usual ~150 bytes/line that is ~20 minutes of
- * INFO-level playout reports, or a few minutes at DEBUG.
+ * Prefer 1 MiB in PSRAM, then 192 KiB in PSRAM or 16 KiB on the heap.
+ * The boot log gives actual capacity. Retention depends on message rate.
  */
 
 /** Install the log hook and allocate the journal.  Call before WiFi init. */

@@ -141,7 +141,7 @@ function SOAK_RENDER(root, S) {
     <dt>Heap intern la reconectare</dt><dd>${t.heapMin != null ? n(t.heapMin) + '–' + n(t.heapMax) + ' B în ' + (S.heap || []).length + ' sesiuni' : '—'}</dd>
     <dt>Resetări / salturi PTP</dt><dd>${t.resets} / ${t.steps}</dd>
     <dt>Seek (n=${S.seek.n_total}, audio)</dt><dd>mediană ${s2(S.seek.med)}, p90 ${s2(S.seek.p90)}</dd></dl>`;
-  root.innerHTML = `<p class="intro">Eroarea de sincronizare raportată de boxă o dată pe secundă (<code>audio_v2: playout: raw</code>). Linia de zero este programul exact din ancora Mac-ului. Zonele roșii sunt pauzele în care Music a deconectat boxa.</p>${svg}${kv}`;
+  root.innerHTML = `<p class="intro">Eroarea de sincronizare raportată de boxă la intervale de 1–10 secunde (<code>audio_v2: playout: raw</code>). Linia de zero este programul exact din ancora Mac-ului. Zonele roșii sunt pauzele în care Music a deconectat boxa.</p>${svg}${kv}`;
 }
 
 const BUGS = [

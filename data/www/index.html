@@ -1493,6 +1493,8 @@ const causes = {
   udp:['Real-time packets missing','No recent audio packet reached the receiver. Check the sender and network.'],
   decoder:['Decoding delay','Packets arrived but no decoded audio was ready in the last quarter second.'],
   underrun:['Buffer ran dry','The next block was missing at its playback deadline.'],
+  hole:['Missing audio block','The receiver filled a gap while later audio was still buffered.'],
+  phase_wait:['Audio overlap','The decoder waited for audio on the previous sample grid to finish.'],
   track_phase:['Track transition','The new track overlapped the previous block at a different sample position.']
 };
 let records = [], liveKeys = new Set(), bootId = null, activityReport = {}, historyKey = '', activityBusy = false, limit = 12, lastUptime = 0;

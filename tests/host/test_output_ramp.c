@@ -106,6 +106,8 @@ static void run(void) {
   playback_running = true;
   playback_task(NULL);
   assert(writes == END && pulls == END);
+  assert(!s_stats.source_starved);
+  assert(s_stats.external_empty == (test == IDLE_USB));
   int in = fast ? 25 : 150;
   int out = fast ? 6 : 100;
   if (test == PRIME || test == IDLE_USB) {

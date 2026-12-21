@@ -12,6 +12,7 @@ typedef struct {
   uint32_t lost;
   uint32_t recovery_requests, resumed;
   int startup_ms, seek_ms;
+  int setup_ms, ready_ms, data_ms, anchor_ms, ready_to_sample_ms;
 } audio_trace_status_t;
 
 #define AUDIO_DROPOUT_CAPACITY 320

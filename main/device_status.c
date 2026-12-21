@@ -266,6 +266,7 @@ cJSON *device_status_build_json(void) {
   cJSON_AddBoolToObject(output, "pause_pending", out.pause_pending);
   cJSON_AddNumberToObject(output, "dma_underruns", out.dma_underruns);
   cJSON_AddNumberToObject(output, "source_starved", out.source_starved);
+  cJSON_AddNumberToObject(output, "external_empty", out.external_empty);
   cJSON_AddNumberToObject(output, "fades_in", out.fades_in);
   cJSON_AddNumberToObject(output, "fades_out", out.fades_out);
   cJSON_AddNumberToObject(output, "flushes", out.flushes);
@@ -395,6 +396,11 @@ cJSON *device_status_build_json(void) {
   cJSON_AddNumberToObject(timing, "recovery_requests", trace.recovery_requests);
   cJSON_AddNumberToObject(timing, "resumed", trace.resumed);
   cJSON_AddNumberToObject(timing, "startup_ms", trace.startup_ms);
+  cJSON_AddNumberToObject(timing, "setup_ms", trace.setup_ms);
+  cJSON_AddNumberToObject(timing, "ready_ms", trace.ready_ms);
+  cJSON_AddNumberToObject(timing, "data_ms", trace.data_ms);
+  cJSON_AddNumberToObject(timing, "anchor_ms", trace.anchor_ms);
+  cJSON_AddNumberToObject(timing, "ready_to_sample_ms", trace.ready_to_sample_ms);
   cJSON_AddNumberToObject(timing, "seek_ms", trace.seek_ms);
   const audio_history_stats_t *h = &diag.history;
   cJSON *history = cJSON_AddObjectToObject(timing, "history");

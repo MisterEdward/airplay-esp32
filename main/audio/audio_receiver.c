@@ -680,7 +680,8 @@ void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
 
   audio_trace_anchor();
   audio_timing_set_anchor(&receiver.timing, &receiver.stream->format, clock_id,
-                          network_time_ns, rtp_time);
+                          network_time_ns, rtp_time,
+                          receiver.stream == receiver.realtime_stream);
 
   if (engine_v2_active()) {
     // Keep the clock map in the sender's clock domain and let

@@ -570,9 +570,10 @@ static void playback_task(void *arg) {
     if (frames == 0) {
       // Nothing to play: one block of silence keeps the DMA fed and paces
       // the loop (the write blocks until ring space frees).
-      if (active != AUDIO_SOURCE_NONE) {
+      if (active == AUDIO_SOURCE_AIRPLAY)
         s_stats.source_starved++;
-      }
+      else if (active == AUDIO_SOURCE_EXTERNAL)
+        s_stats.external_empty++;
       frames = FRAME_SAMPLES;
       memset(pcm, 0, frames * 2 * sizeof(int16_t));
       media = false;
