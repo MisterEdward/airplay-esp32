@@ -6,6 +6,7 @@
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "buttons.h"
+#include "cJSON.h"
 #include "spiram_task.h"
 #include "display.h"
 #include "dns_server.h"
@@ -281,7 +282,18 @@ static void on_airplay_client_event(rtsp_event_t event,
 }
 #endif
 
+// A status reply is 140 to 230 small allocations. Below 1 KiB malloc() uses
+// internal RAM, where Wi-Fi buffers and task stacks need the room.
+static void *json_malloc(size_t size) {
+  return heap_caps_malloc_prefer(size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                 MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
 void app_main(void) {
+  // Before any task can build JSON. Callers may still free() the text.
+  cJSON_Hooks json_hooks = {.malloc_fn = json_malloc, .free_fn = free};
+  cJSON_InitHooks(&json_hooks);
+
   // Initialize NVS
   esp_err_t ret = nvs_flash_init();
   if (ret == ESP_ERR_NVS_NO_FREE_PAGES ||

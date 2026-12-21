@@ -254,6 +254,12 @@ static const char *envelope_name(int state) {
 }
 
 cJSON *device_status_build_json(void) {
+  // Read before the reply itself takes memory.
+  const unsigned ram = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  const size_t ram_free = heap_caps_get_free_size(ram);
+  const size_t ram_min = heap_caps_get_minimum_free_size(ram);
+  const size_t ram_largest = heap_caps_get_largest_free_block(ram);
+  const size_t psram_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   cJSON *root = cJSON_CreateObject();
 
   // ---- output / source -------------------------------------------------
@@ -423,14 +429,10 @@ cJSON *device_status_build_json(void) {
 #ifdef FABLE_PIE
     cJSON_AddBoolToObject(memory, "stereo_simd", fable_pie_ready);
 #endif
-    const unsigned ram = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-    cJSON_AddNumberToObject(memory, "ram_free", heap_caps_get_free_size(ram));
-    cJSON_AddNumberToObject(memory, "ram_min",
-                            heap_caps_get_minimum_free_size(ram));
-    cJSON_AddNumberToObject(memory, "ram_largest",
-                            heap_caps_get_largest_free_block(ram));
-    cJSON_AddNumberToObject(memory, "psram_free",
-                            heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    cJSON_AddNumberToObject(memory, "ram_free", ram_free);
+    cJSON_AddNumberToObject(memory, "ram_min", ram_min);
+    cJSON_AddNumberToObject(memory, "ram_largest", ram_largest);
+    cJSON_AddNumberToObject(memory, "psram_free", psram_free);
   }
 
   ptp_stats_t ps;
