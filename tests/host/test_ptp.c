@@ -218,6 +218,68 @@ static void test_holdover(void) {
   ptp_clock_set_holdover(true);
 }
 
+// The start of a Mac group session, 2026-12-22: {ms, us above the first}.
+// The first Sync was 65 ms late.
+static const int late_first[][2] = {
+    {0, 0},        {59, 64428},   {186, 63842},  {311, 64720},  {438, 61637},
+    {563, 62791},  {720, 30727},  {810, 64877},  {943, 57108},  {1061, 64728},
+    {1249, 1704},  {1314, 61631}, {1435, 64861}, {1578, 48056}, {1769, -19214},
+    {1811, 63625}, {1937, 63030}, {2101, 23725}, {2185, 64629}, {2311, 63254},
+    {2444, 60809}, {2625, -677},  {2685, 64597}, {2817, 56763}};
+
+static double behind_ms(int64_t offset) {
+  return (offset - ptp.filtered_offset_ns) / 1e6;
+}
+
+static void feed_late(int count, int64_t late_ns) {
+  for (int i = 0; i < count; i++) {
+    fake_now_us += 125000;
+    update_offset(TRUE_OFFSET - late_ns);
+  }
+}
+
+static void test_settle(void) {
+  const int n = sizeof(late_first) / sizeof(late_first[0]);
+  const int64_t best = TRUE_OFFSET + 65379000LL;
+  for (int on = 0; on < 2; on++) {
+    reset();
+    ptp_clock_set_settle(on);
+    for (int i = 0; i < n; i++) {
+      fake_now_us = 1000000 + late_first[i][0] * 1000LL;
+      update_offset(TRUE_OFFSET + late_first[i][1] * 1000LL);
+      if (i == 5) // five good samples: the old filter rejected them all
+        assert(on ? behind_ms(best) < 2 : behind_ms(best) > 60);
+      if (on && ptp.locked)
+        assert(behind_ms(best) < 2);
+    }
+    assert(ptp.locked);
+  }
+  // Two seconds of a 40 ms queue settle the filter. Two good samples fix it.
+  reset();
+  feed_late(16, 40000000LL);
+  assert(ptp.locked && ptp.settled && behind_ms(TRUE_OFFSET) > 39);
+  feed_late(2, 0);
+  assert(behind_ms(TRUE_OFFSET) < 1);
+  // One sample that is early by mistake must not move a settled filter much,
+  // nor be adopted from far away at all.
+  feed_late(16, 0);
+  int64_t before = ptp.filtered_offset_ns;
+  feed_late(1, -30000000LL);
+  assert(ptp.filtered_offset_ns - before < 2000000LL);
+  feed_late(16, 0);
+  before = ptp.filtered_offset_ns;
+  feed_late(1, -200000000LL);
+  assert(ptp.filtered_offset_ns == before);
+  // An old candidate does not pair with a new one.
+  fake_now_us += 2500000;
+  feed_late(1, -200000000LL);
+  assert(ptp.filtered_offset_ns == before);
+  // Late samples still count for next to nothing.
+  feed_late(8, 45000000LL);
+  assert(before - ptp.filtered_offset_ns < 100000LL);
+  puts("late first Sync: corrected by the next two, before the lock");
+}
+
 int main(void) {
   reset();
   assert(!rejoin_due(10000, false));
@@ -380,6 +442,7 @@ int main(void) {
       "anchor at the grandmaster change: phone timescale kept, %lld us\n",
       (long long)((ptp_clock_get_offset_for_ns(PHONE) - phone_locked) / 1000));
 
+  test_settle();
   test_holdover();
   test_fast_start();
   printf("host ptp tests passed\n");

@@ -96,6 +96,12 @@ void ptp_clock_set_fast_start(bool enabled);
 bool ptp_clock_get_fast_start(void);
 
 /**
+ * Follow a larger offset at once until the filter settles. Default on.
+ */
+void ptp_clock_set_settle(bool enabled);
+bool ptp_clock_get_settle(void);
+
+/**
  * Get synchronization statistics.
  */
 typedef struct {

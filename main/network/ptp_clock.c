@@ -78,6 +78,20 @@ static const char *TAG = "ptp_clock";
 #define SMOOTH_NEG_DIV         256 // always apply only 1/256 of negative jitter
 #define SMOOTH_NEG_CLAMP_NS    (-2500000LL) // clamp negative jitter at -2.5ms
 #define STARTUP_DURATION_MS 1000 // first second: aggressive positive tracking
+// Delay only ever makes an offset smaller, so a larger one is always nearer
+// the truth. Measured 2026-12-22: 15 to 25 % of Syncs arrive 5 to 98 ms late.
+// When the first one did, the good ones that followed were over 50 ms away
+// and all rejected; after the first second they counted for 1/16. A start
+// could then play tens of ms off and creep back for 9 s.
+// So track upwards in full until SETTLE_QUIET samples in a row no longer
+// raise the filter. A larger rise, or any rise over LIFT_MIN_NS later on,
+// needs two samples that agree. seek_mode?settle=0 restores the old filter.
+#define SETTLE_QUIET    8
+#define SETTLE_RISE_NS  1000000LL
+#define LIFT_MIN_NS     5000000LL
+#define LIFT_AGREE_NS   5000000LL
+#define LIFT_EXPIRES_MS 2000
+static bool settle_enabled = true;
 
 // Threshold above which we reset the PTP smoothing filter on resume.
 // E.g. at 50 ppm crystal accuracy, 30 s of pause accumulates ~1.5 ms of drift —
@@ -133,6 +147,10 @@ static struct {
   int64_t raw_offset_ns;
   uint32_t previous_offset_time_ms; // 0 = no previous sample yet
   uint32_t mastership_start_ms;     // when continuous tracking began
+  uint32_t quiet_run;               // samples since the filter last rose
+  bool settled;
+  int64_t lift_candidate_ns;
+  uint32_t lift_ms; // when it was seen, 0 = none
 
   // Two-step sync tracking
   uint16_t last_sync_seq;
@@ -291,6 +309,7 @@ static void reset_filter(void) {
   ptp.step_run = 0;
   ptp.last_jump_ms = 0;
   ptp.prov_samples = 0;
+  ptp.lift_ms = 0;
 }
 
 static void note_announce(const uint8_t *data, size_t len) {
@@ -392,6 +411,21 @@ static void log_jump(int64_t next, uint32_t now_ms) {
   }
 }
 
+// Two samples that agree on a much larger offset replace the estimate.
+static bool lift_agrees(int64_t offset_ns, uint32_t now_ms, int64_t *lifted) {
+  const int64_t seen = ptp.lift_candidate_ns;
+  const bool fresh = ptp.lift_ms && now_ms - ptp.lift_ms <= LIFT_EXPIRES_MS;
+  const int64_t apart = offset_ns - seen;
+  if (fresh && apart <= LIFT_AGREE_NS && apart >= -LIFT_AGREE_NS) {
+    *lifted = apart < 0 ? offset_ns : seen;
+    ptp.lift_ms = 0;
+    return true;
+  }
+  ptp.lift_candidate_ns = offset_ns;
+  ptp.lift_ms = now_ms;
+  return false;
+}
+
 // Update offset with new sample using asymmetric smoothing (nqptp-style).
 //
 // The key insight from nqptp: since we are a passive PTP listener (no
@@ -419,13 +453,22 @@ static void update_offset(int64_t new_offset_ns) {
     // First sample (or after reset): accept unconditionally
     smoothed_offset = new_offset_ns;
     ptp.mastership_start_ms = now_ms;
+    ptp.quiet_run = 0;
+    ptp.settled = false;
+    ptp.lift_ms = 0;
   } else {
     // Reject obvious outliers (more than 50ms from current estimate)
     int64_t diff = new_offset_ns - ptp.filtered_offset_ns;
     if (diff < 0) {
       diff = -diff;
     }
-    if (diff > OUTLIER_THRESHOLD_NS) {
+    bool lifted = false;
+    if (settle_enabled && new_offset_ns > ptp.filtered_offset_ns &&
+        diff > (ptp.settled ? LIFT_MIN_NS : OUTLIER_THRESHOLD_NS) &&
+        diff < STEP_MIN_NS) {
+      lifted = lift_agrees(new_offset_ns, now_ms, &smoothed_offset);
+    }
+    if (diff > OUTLIER_THRESHOLD_NS && !lifted) {
       ptp.outlier_count++;
       int64_t from_candidate = new_offset_ns - ptp.step_candidate_ns;
       if (from_candidate < 0) {
@@ -465,10 +508,26 @@ static void update_offset(int64_t new_offset_ns) {
     int64_t jitter = new_offset_ns - ptp.previous_offset;
     uint32_t mastership_time_ms = now_ms - ptp.mastership_start_ms;
 
-    if (jitter >= 0) {
+    const bool starting = settle_enabled
+                              ? !ptp.settled
+                              : mastership_time_ms < STARTUP_DURATION_MS;
+    if (lifted || (settle_enabled && jitter > SETTLE_RISE_NS)) {
+      ptp.quiet_run = 0;
+    } else if (++ptp.quiet_run >= SETTLE_QUIET &&
+               mastership_time_ms >= STARTUP_DURATION_MS) {
+      ptp.settled = true;
+    }
+    if (settle_enabled && (lifted || (starting && jitter > LIFT_MIN_NS))) {
+      // Not stable yet: count the lock time from here.
+      ptp.lock_candidate_start_ms = 0;
+    }
+
+    if (lifted) {
+      // smoothed_offset is set
+    } else if (jitter >= 0) {
       // Positive jitter: offset increased → shorter network delay → more
       // accurate.  Accept quickly, especially during startup.
-      if (mastership_time_ms < STARTUP_DURATION_MS) {
+      if (starting) {
         smoothed_offset = ptp.previous_offset + jitter / SMOOTH_POS_STARTUP_DIV;
       } else {
         smoothed_offset = ptp.previous_offset + jitter / SMOOTH_POS_STEADY_DIV;
@@ -947,6 +1006,7 @@ void ptp_clock_clear(void) {
   ptp.outlier_count = 0;
   ptp.raw_offset_ns = 0;
   ptp.step_run = 0;
+  ptp.lift_ms = 0;
 
   // Drop the master filter so the next session can lock to whatever master
   // its anchor packet names (which may differ from the previous session).
@@ -1020,6 +1080,19 @@ bool ptp_clock_get_fast_start(void) {
 bool ptp_clock_get_holdover(void) {
   portENTER_CRITICAL(&playout_mux);
   bool enabled = holdover_enabled;
+  portEXIT_CRITICAL(&playout_mux);
+  return enabled;
+}
+
+void ptp_clock_set_settle(bool enabled) {
+  portENTER_CRITICAL(&playout_mux);
+  settle_enabled = enabled;
+  portEXIT_CRITICAL(&playout_mux);
+}
+
+bool ptp_clock_get_settle(void) {
+  portENTER_CRITICAL(&playout_mux);
+  bool enabled = settle_enabled;
   portEXIT_CRITICAL(&playout_mux);
   return enabled;
 }
