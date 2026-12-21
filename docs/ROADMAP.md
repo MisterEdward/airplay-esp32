@@ -24,6 +24,16 @@ Order matters: section A makes everything after it measurable.
   after connecting. Compare the player's AirPlay button with system audio
   routing. Check the available resolutions and actual playback resolution,
   then verify that HD video and speaker audio work together.
+  *2026-12-21 finding:* this is YouTube's web player, and it does the same
+  with Apple TV as the target ([Apple Community](https://discussions.apple.com/thread/255956942),
+  [Brave](https://community.brave.app/t/youtube-airplay-video-quality-bug-issue/610014)).
+  Once the page's AirPlay button picks a target, YouTube offers only its
+  AirPlay sources (360p and Auto). Fable advertises no video feature bits
+  (`features=0x405FC800,0x1801C340`, bits 0 and 4 clear), so Safari cannot
+  hand the video to it. Firmware cannot change this. Workaround to confirm
+  on hardware: leave the page's AirPlay button alone and pick Bedroom
+  Speakers as the system sound output (Control Center), then check that
+  the quality menu lists HD and that lip sync holds.
 
 ## A. Foundation: make it measurable
 
