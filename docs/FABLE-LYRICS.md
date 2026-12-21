@@ -57,30 +57,43 @@ history and unpublished work.
 | [hsand](https://github.com/hsand/airplay-esp32/blob/8c09b703f0eeba8a29119712b6ec2c4ad1d16306/main/rtsp/rtsp_handlers.c#L920-L933) | Recognizes MediaRemote update types. This branch leaves the extended metadata mode off. |
 | [KinDR007](https://github.com/KinDR007/airplay-esp32/blob/a0aef90a57c1d2323c5bacc977b90e104658ee90/main/rtsp/rtsp_handlers.c#L707-L770) | Separate repository outside the fork network. Reference for ingesting nested Now Playing metadata. |
 
+## Fresh connection and item refresh, 2026-12-21
+
+Used Omar Apollo's [Go Away](https://music.apple.com/us/song/1634059076)
+because it was already queued on the Mac and showed timed lyrics there.
+This kept the same recording and queue across both runs. The Mac streamed
+to Bedroom Speakers. In each run the speaker fell back to its local
+MediaRemote responder. We supplied the verified catalog hint in RAM
+before selecting Bedroom Speakers in Music on iPhone.
+
+| Firmware | What the speaker logged | iPhone Music |
+| --- | --- | --- |
+| 9cd40e8 | Session 48 had availability set from the first metadata request. Artwork requests matched the current item by ID. | Lyrics stayed disabled. |
+| 3b8c542 | Session 11 sent a separate 376-byte UPDATE_CONTENT_ITEM (56) after the first artwork reply. All eight queue requests matched, four for artwork and four for metadata. | Lyrics stayed disabled while playing. Tapping did nothing. The menu recognized the favorite and opened the correct album. |
+
+Neither run logged a queue request with `includeLyrics`. The second
+session also received command 58 (PrepareForSetQueue). Its role remains
+unknown. The log shows a successful send. It cannot confirm which fields
+Music consumed or whether it queried Apple's catalog directly.
+
+The [probe](../main/rtsp/mrp_local.c) sends an update for the same item
+without repeating the JPEG. A [reference client](https://github.com/basmilius/apple-protocols/blob/3431c380baf37bf41b7369418b0e1e82c907cf5f/packages/airplay/src/mrp/player.ts#L333-L360)
+merges such updates by identifier. The probe requires an explicit positive
+catalog hint, a subscription and matching current artwork. Host tests cover
+early and late hints. The hardware comparison above used early hints.
+The native relay and ordinary playback do not need a catalog hint.
+Restored the relay log level to INFO and returned Mac Music to local output.
+
 ## Next experiment
 
-1. **Check a fresh connection first, without a firmware change.** On the
-   Mac play the same catalog edition of “Satanized” as in the Apple TV test.
-   Confirm timed lyrics locally. Apply the verified hint for that item
-   before selecting Bedroom Speakers on iPhone. Confirm that the very first
-   queue response has the ID and availability. Compare with attaching
-   first and adding the hint later. Log the UI outcome separately from
-   metadata, artwork and lyric requests. Restore logging to INFO.
-2. **If a reference player is available**, use the same iPhone and song
-   with the reference playing from its own catalog. Then use the Mac as
-   sender. Compare the active client and player path, device class, queue
-   capabilities, content identifier, service identifier and song IDs.
-   Record only these fields. A working reference can distinguish a
-   player capability requirement from an item metadata problem.
-3. **Isolate how late metadata arrives.** In
-   [mrp_local.c](../main/rtsp/mrp_local.c#L309) a changed catalog hint
-   publishes SET_STATE (4). Once artwork is delivered, the separate
-   UPDATE_CONTENT_ITEM (56) is normally skipped. The
-   [encoder](../main/rtsp/mrp_codec.c#L608) requires artwork for 56.
-   A [reference client](https://github.com/basmilius/apple-protocols/blob/3431c380baf37bf41b7369418b0e1e82c907cf5f/packages/airplay/src/mrp/player.ts#L333-L360)
-   merges item updates by identifier. Test one metadata-only 56 for
-   the same identifier, without repeating the cover or changing the
-   player identity. This is a hypothesis. The re-subscription already
-   delivered fresh state in our test, so a stale cache alone is uncertain.
-   Reject stale items after a skip. Verify that art, transport, seeking
-   and the native relay still work. Leave queue editing unadvertised.
+Use the same iPhone and recording with a HomePod or Apple TV that shows
+timed lyrics on the **iPhone** while the device plays from its own catalog.
+Then stream from the Mac to that device and check the same remote view.
+This distinguishes a change in playback role from a difference between
+Fable and Apple's receiver. No such reference was available in this test.
+
+If the Mac route works there, compare the active client, player path,
+device class, queue capabilities and item fields 24, 44, 54, 55, 76 and
+104 against the [Fable encoder](../main/rtsp/mrp_codec.c). Record only
+these fields. Keep queue editing disabled until the sender can actually
+accept edits. Recheck artwork, transport and seek on any successful build.
