@@ -19,6 +19,7 @@
 #include "hap_internal.h"
 #include "mdc_codec.h"
 #include "socket_utils.h"
+#include "spiram_worker.h"
 #include "sodium.h"
 #include "srp.h"
 
@@ -34,7 +35,6 @@ typedef struct {
   uint32_t sid;
   int listen_fd;
   int fd;
-  TaskHandle_t task;
   volatile bool stop;
   volatile bool running;
   /* Key candidates: the full SRP key (transient pairing) and the 32-byte
@@ -319,9 +319,7 @@ out:
   sodium_memzero(m->ikm, sizeof(m->ikm));
   sodium_memzero(m->read_key, sizeof(m->read_key));
   sodium_memzero(m->write_key, sizeof(m->write_key));
-  m->task = NULL;
-  m->running = false;
-  vTaskDelete(NULL);
+  m->running = false; // rtsp_mdc_start may reuse *m from here on
 }
 
 void rtsp_mdc_stop(uint32_t sid) {
@@ -374,7 +372,8 @@ esp_err_t rtsp_mdc_start(rtsp_conn_t *conn, uint32_t sid,
     return ESP_FAIL;
   }
   m->running = true;
-  if (xTaskCreate(mdc_task, "mdc", MDC_STACK, m, 5, &m->task) != pdPASS) {
+  static spiram_worker_t worker;
+  if (!spiram_worker_run(&worker, mdc_task, "mdc", MDC_STACK, m, 5)) {
     close(m->listen_fd);
     m->listen_fd = -1;
     m->running = false;

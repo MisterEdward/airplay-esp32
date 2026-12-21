@@ -17,6 +17,7 @@
 #include "esp_timer.h"
 #include "sodium.h"
 
+#include "spiram_worker.h"
 #include "srp.h"
 
 static const char *TAG = "srp_pool";
@@ -112,8 +113,8 @@ void srp_pool_start(void) {
     ESP_LOGW(TAG, "no mutex; M1 will compute inline");
     return;
   }
-  if (xTaskCreate(pool_task, "srp_pool", SRP_POOL_STACK, NULL, SRP_POOL_PRIO,
-                  &s_task) != pdPASS) {
+  if (!spiram_task_create(pool_task, "srp_pool", SRP_POOL_STACK, NULL,
+                          SRP_POOL_PRIO, &s_task)) {
     s_task = NULL;
     ESP_LOGW(TAG, "no task; M1 will compute inline");
     return;

@@ -45,6 +45,7 @@
 #include "rtsp_rsa.h"
 #include "settings.h"
 #include "socket_utils.h"
+#include "spiram_worker.h"
 #include "tlv8.h"
 
 #include "rtsp_events.h"
@@ -123,7 +124,7 @@ static int event_client_socket = -1;
 // rtsp_remote.c (POST /command and its response)
 static SemaphoreHandle_t event_io_mutex = NULL;
 static int event_listen_socket = -1;
-static TaskHandle_t event_task_handle = NULL;
+static volatile bool event_task_active;
 static volatile bool event_task_should_stop = false;
 
 void rtsp_get_device_id(char *device_id, size_t len) {
@@ -476,8 +477,7 @@ static void event_port_task(void *pvParameters) {
   rtsp_remote_clear();
   xSemaphoreGive(event_io_mutex);
   event_listen_socket = -1;
-  event_task_handle = NULL;
-  vTaskDelete(NULL);
+  event_task_active = false;
 }
 
 static bool event_port_wait_for_task_stopped(void) {
@@ -486,14 +486,14 @@ static bool event_port_wait_for_task_stopped(void) {
     step = 1;
   }
   int64_t deadline_us = esp_timer_get_time() + EVENT_STOP_WAIT_MS * 1000LL;
-  while (event_task_handle != NULL && esp_timer_get_time() < deadline_us) {
+  while (event_task_active && esp_timer_get_time() < deadline_us) {
     vTaskDelay(step);
   }
-  return event_task_handle == NULL;
+  return !event_task_active;
 }
 
 esp_err_t rtsp_start_event_port_task(int listen_socket) {
-  if (event_task_handle != NULL) {
+  if (event_task_active) {
     rtsp_stop_event_port_task();
     if (!event_port_wait_for_task_stopped()) {
       ESP_LOGE(TAG, "Previous event port task did not stop");
@@ -508,12 +508,12 @@ esp_err_t rtsp_start_event_port_task(int listen_socket) {
   }
   event_task_should_stop = false;
   event_listen_socket = -1;
-  event_task_handle = NULL;
-  BaseType_t ret =
-      xTaskCreate(event_port_task, "event_port", EVENT_STACK_SIZE,
-                  (void *)(intptr_t)listen_socket, 5, &event_task_handle);
-  if (ret != pdPASS) {
-    event_task_handle = NULL;
+  event_task_active = true;
+  static spiram_worker_t worker;
+  if (!spiram_worker_run(&worker, event_port_task, "event_port",
+                         EVENT_STACK_SIZE, (void *)(intptr_t)listen_socket,
+                         5)) {
+    event_task_active = false;
     ESP_LOGE(TAG, "Failed to create event port task");
     return ESP_FAIL;
   }
@@ -544,7 +544,7 @@ bool rtsp_event_client_connected(void) {
 }
 
 void rtsp_stop_event_port_task(void) {
-  if (event_task_handle == NULL) {
+  if (!event_task_active) {
     return;
   }
 
@@ -2103,7 +2103,7 @@ static void handle_setup(int socket, rtsp_conn_t *conn,
           body, body_len, NULL, "groupContainsGroupLeader", &leader);
       ESP_LOGD(RELAY_TAG,
                "sid=%" PRIu32 " SETUP senderSupportsRelay=%s groupUUID=%s "
-                              "groupContainsGroupLeader=%s",
+               "groupContainsGroupLeader=%s",
                conn->sid, relay_flag(has_relay, relay),
                group_uuid[0] ? group_uuid : "absent",
                relay_flag(has_leader, leader));

@@ -15,6 +15,7 @@
 
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "spiram_worker.h"
 #include "mdns.h"
 
 #include "freertos/FreeRTOS.h"
@@ -234,8 +235,8 @@ void dacp_init(void) {
   }
   s_mutex = xSemaphoreCreateMutex();
   s_cmd_queue = xQueueCreate(CMD_QUEUE_LEN, CMD_PATH_MAX);
-  xTaskCreate(dacp_worker_task, "dacp_wk", WORKER_STACK, NULL, 4,
-              &s_worker_handle);
+  spiram_task_create(dacp_worker_task, "dacp_wk", WORKER_STACK, NULL, 4,
+                     &s_worker_handle);
   s_initialized = true;
   ESP_LOGI(TAG, "DACP client initialized");
 }

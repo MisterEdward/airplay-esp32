@@ -20,7 +20,7 @@
 
 #include "crash_log.h"
 #include "log_journal.h"
-#include "spiram_task.h"
+#include "spiram_worker.h"
 
 #include "cJSON.h"
 #include "esp_heap_caps.h"
@@ -557,8 +557,8 @@ esp_err_t log_stream_register(httpd_handle_t server) {
                           .handler = logs_level_post_handler};
   httpd_register_uri_handler(server, &lvl_post);
 
-  task_create_spiram(broadcast_task, "log_ws", BROADCAST_TASK_STACK, NULL, 3,
-                     NULL, NULL);
+  spiram_task_create(broadcast_task, "log_ws", BROADCAST_TASK_STACK, NULL, 3,
+                     NULL);
   ESP_LOGI(TAG, "Log streaming on /ws/logs, journal API on /api/logs");
   return ESP_OK;
 }

@@ -7,11 +7,10 @@
 typedef void *TaskHandle_t;
 typedef void *SemaphoreHandle_t;
 #define pdTRUE           1
-#define pdPASS           1
 #define portMAX_DELAY    1000000
 #define pdMS_TO_TICKS(n) (n)
-#define xTaskCreate(fn, name, size, arg, prio, handle) \
-  ((void)(fn), *(handle) = &locked, pdPASS)
+#define spiram_task_create(fn, name, size, arg, prio, handle) \
+  ((void)(fn), *(handle) = &locked, true)
 #define xSemaphoreCreateMutex() (&locked)
 #define xSemaphoreTake(m, t)    ((void)(m), assert(!locked), locked = true)
 #define xSemaphoreGive(m)       ((void)(m), assert(locked), locked = false)

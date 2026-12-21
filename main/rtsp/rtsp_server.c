@@ -13,6 +13,7 @@
 #include "audio_output.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "spiram_worker.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -43,7 +44,7 @@ static const char *TAG = "rtsp_server";
 #define SERVER_STACK_SIZE 4096
 
 static int server_socket = -1;
-static TaskHandle_t server_task_handle = NULL;
+static volatile bool server_task_active;
 static bool server_running = false;
 
 // RTSP tasks are restartable. Use dynamic TCB allocation so
@@ -213,8 +214,7 @@ static bool claim_session(client_slot_t *slot) {
       vTaskDelay(pdMS_TO_TICKS(20));
       waited_ms += 20;
     }
-    ESP_LOGI(TAG, "Hand-over: slot %d claimed, old session %s after %d ms",
-             idx,
+    ESP_LOGI(TAG, "Hand-over: slot %d claimed, old session %s after %d ms", idx,
              clients[old_idx].task == NULL     ? "exited"
              : clients[old_idx].audio_released ? "released audio"
                                                : "still busy",
@@ -661,8 +661,7 @@ static void server_task(void *pvParameters) {
     s_slot_mutex = xSemaphoreCreateMutex();
     if (s_slot_mutex == NULL) {
       ESP_LOGE(TAG, "Failed to create slot mutex");
-      server_task_handle = NULL;
-      vTaskDelete(NULL);
+      server_task_active = false;
       return;
     }
   }
@@ -681,8 +680,7 @@ static void server_task(void *pvParameters) {
   server_socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   if (server_socket < 0) {
     ESP_LOGE(TAG, "Failed to create socket: %d", errno);
-    server_task_handle = NULL;
-    vTaskDelete(NULL);
+    server_task_active = false;
     return;
   }
 
@@ -699,8 +697,7 @@ static void server_task(void *pvParameters) {
     ESP_LOGE(TAG, "Failed to bind: %d", errno);
     close(server_socket);
     server_socket = -1;
-    server_task_handle = NULL;
-    vTaskDelete(NULL);
+    server_task_active = false;
     return;
   }
 
@@ -708,8 +705,7 @@ static void server_task(void *pvParameters) {
     ESP_LOGE(TAG, "Failed to listen: %d", errno);
     close(server_socket);
     server_socket = -1;
-    server_task_handle = NULL;
-    vTaskDelete(NULL);
+    server_task_active = false;
     return;
   }
 
@@ -795,19 +791,18 @@ static void server_task(void *pvParameters) {
     server_socket = -1;
   }
 
-  server_task_handle = NULL;
-  vTaskDelete(NULL);
+  server_task_active = false;
 }
 
 static bool rtsp_server_wait_for_task_stopped(int timeout_ticks) {
-  while (server_task_handle != NULL && timeout_ticks-- > 0) {
+  while (server_task_active && timeout_ticks-- > 0) {
     vTaskDelay(pdMS_TO_TICKS(50));
   }
-  return server_task_handle == NULL;
+  return !server_task_active;
 }
 
 esp_err_t rtsp_server_start(void) {
-  if (server_task_handle != NULL) {
+  if (server_task_active) {
     if (server_running) {
       return ESP_ERR_INVALID_STATE;
     }
@@ -821,10 +816,11 @@ esp_err_t rtsp_server_start(void) {
   mrp_local_init();
   if (!rtsp_relay_init())
     return ESP_ERR_NO_MEM;
-  BaseType_t task_ret =
-      xTaskCreate(server_task, "rtsp_server", SERVER_STACK_SIZE, NULL, 5,
-                  &server_task_handle);
-  if (task_ret != pdPASS || server_task_handle == NULL) {
+  server_task_active = true;
+  static spiram_worker_t worker;
+  if (!spiram_worker_run(&worker, server_task, "rtsp_server", SERVER_STACK_SIZE,
+                         NULL, 5)) {
+    server_task_active = false;
     return ESP_FAIL;
   }
 
@@ -840,7 +836,7 @@ void rtsp_server_stop(void) {
     server_socket = -1;
   }
 
-  if (server_task_handle != NULL) {
+  if (server_task_active) {
     if (!rtsp_server_wait_for_task_stopped(40)) {
       ESP_LOGW(TAG, "RTSP server task did not exit within timeout");
     }

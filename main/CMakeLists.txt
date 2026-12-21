@@ -3,6 +3,7 @@ set( SRC_FILES
     "alac_magic_cookie.c"
     "persist.c"
     "settings.c"
+    "spiram_worker.c"
     "source_volume.c"
     "source_volume_store.c"
     "audio/audio_receiver.c"
