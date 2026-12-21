@@ -50,7 +50,7 @@ static int64_t s_down_since_us; // start of the current outage; 0 = connected
 // Survives esp_restart() (not a power cycle): set right before a watchdog
 // restart so the next boot, if it fails again, escalates to a deep sleep,
 // which powers the radio down like the power cycle that worked.
-#define WATCHDOG_MAGIC 0x57444f47u
+#define WATCHDOG_MAGIC    0x57444f47u
 #define RADIO_SLEEP_MAGIC 0x5744534cu
 static RTC_NOINIT_ATTR uint32_t s_watchdog_restarts;
 
@@ -478,23 +478,26 @@ esp_err_t wifi_scan(wifi_ap_record_t **ap_list, uint16_t *ap_count) {
     return ESP_ERR_INVALID_ARG;
   }
 
-  // Stop any pending retry and disconnect cleanly
-  esp_timer_stop(s_retry_timer);
-  esp_wifi_disconnect();
-  vTaskDelay(pdMS_TO_TICKS(100));
+  // A connected station can scan as it is. Dropping the link here cut the
+  // music, lost the reply and made the scan fail against the reconnect.
+  if (!s_sta_connected) {
+    esp_timer_stop(s_retry_timer);
+    esp_wifi_disconnect();
+    vTaskDelay(pdMS_TO_TICKS(100));
 
 #if CONFIG_WIFI_PREFER_5GHZ
-  // Clear BSSID lock so next connect can use a fresh scan result
-  if (s_bssid_set) {
-    wifi_config_t sta_cfg;
-    if (esp_wifi_get_config(WIFI_IF_STA, &sta_cfg) == ESP_OK) {
-      memset(sta_cfg.sta.bssid, 0, sizeof(sta_cfg.sta.bssid));
-      sta_cfg.sta.bssid_set = false;
-      esp_wifi_set_config(WIFI_IF_STA, &sta_cfg);
+    // Clear BSSID lock so next connect can use a fresh scan result
+    if (s_bssid_set) {
+      wifi_config_t sta_cfg;
+      if (esp_wifi_get_config(WIFI_IF_STA, &sta_cfg) == ESP_OK) {
+        memset(sta_cfg.sta.bssid, 0, sizeof(sta_cfg.sta.bssid));
+        sta_cfg.sta.bssid_set = false;
+        esp_wifi_set_config(WIFI_IF_STA, &sta_cfg);
+      }
+      s_bssid_set = false;
     }
-    s_bssid_set = false;
-  }
 #endif
+  }
 
   wifi_scan_config_t scan_config = {
       .ssid = NULL,
