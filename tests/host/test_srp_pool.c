@@ -54,7 +54,7 @@ int main(void) {
     assert(out.state == i);
   }
   assert(!srp_pool_take(&out, POOL_USER, POOL_PASS));
-  check_clear(s_spare, sizeof(s_spare));
+  check_clear(s_spare, SRP_POOL_DEPTH * sizeof(*s_spare));
   fail = true;
   assert(!refill_one());
   check_clear(&s_work, sizeof(s_work));
@@ -67,7 +67,7 @@ int main(void) {
   }
   srp_pool_flush();
   assert(!srp_pool_take(&out, POOL_USER, POOL_PASS));
-  check_clear(s_spare, sizeof(s_spare));
+  check_clear(s_spare, SRP_POOL_DEPTH * sizeof(*s_spare));
   check_clear(&s_work, sizeof(s_work));
   assert(!locked);
   printf("PASS: single-use pairing pool depth %d\n", SRP_POOL_DEPTH);

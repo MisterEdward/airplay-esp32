@@ -288,6 +288,7 @@ int main(void) {
   bool ongoing;
   assert(!audio_trace_dropout(0, &entry, &ongoing));
   assert(!audio_trace_dropout(1, &entry, &ongoing));
+  assert(audio_trace_init() && audio_trace_init());
   e.playing = true;
   e.scheduler.epoch = 1;
   e.timeline.frame_samples = 1024;

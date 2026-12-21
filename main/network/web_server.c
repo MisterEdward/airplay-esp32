@@ -172,16 +172,16 @@ static esp_err_t speedtest_download_handler(httpd_req_t *req) {
     bytes = SPEEDTEST_MAX_BYTES;
   }
 
-  // Reuse a single buffer of filler bytes. Static so we don't repeatedly
-  // hammer the heap; content is irrelevant but non-zero to thwart any
-  // compression along the way.
-  static uint8_t filler[SPEEDTEST_CHUNK];
-  static bool filler_init = false;
-  if (!filler_init) {
-    for (size_t i = 0; i < sizeof(filler); i++) {
-      filler[i] = (uint8_t)(i * 37);
-    }
-    filler_init = true;
+  // Content is irrelevant but non-zero to thwart any compression along the
+  // way. Only a speed test needs it, so it does not hold internal RAM.
+  uint8_t *filler = heap_caps_malloc_prefer(
+      SPEEDTEST_CHUNK, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!filler) {
+    return httpd_resp_send_500(req);
+  }
+  for (size_t i = 0; i < SPEEDTEST_CHUNK; i++) {
+    filler[i] = (uint8_t)(i * 37);
   }
 
   httpd_resp_set_type(req, "application/octet-stream");
@@ -192,10 +192,12 @@ static esp_err_t speedtest_download_handler(httpd_req_t *req) {
     ssize_t n =
         remaining < SPEEDTEST_CHUNK ? (ssize_t)remaining : SPEEDTEST_CHUNK;
     if (httpd_resp_send_chunk(req, (const char *)filler, n) != ESP_OK) {
+      free(filler);
       return ESP_FAIL;
     }
     remaining -= (size_t)n;
   }
+  free(filler);
   httpd_resp_send_chunk(req, NULL, 0);
   return ESP_OK;
 }
@@ -481,8 +483,8 @@ static esp_err_t catalog_handler(httpd_req_t *req) {
   const cJSON *id = cJSON_GetObjectItemCaseSensitive(j, "store_id");
   const cJSON *lyrics = cJSON_GetObjectItemCaseSensitive(j, "lyrics_available");
   if (!json_int_in_range(seq, 1, INT32_MAX) || !cJSON_IsBool(lyrics) ||
-      !cJSON_IsNumber(id) || !(id->valuedouble >= 1 &&
-                               id->valuedouble <= 9007199254740991.0) ||
+      !cJSON_IsNumber(id) ||
+      !(id->valuedouble >= 1 && id->valuedouble <= 9007199254740991.0) ||
       id->valuedouble != (double)(uint64_t)id->valuedouble) {
     cJSON_Delete(j);
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid hint");
@@ -1290,8 +1292,8 @@ static esp_err_t artwork_handler(httpd_req_t *req) {
     httpd_resp_send(req, NULL, 0);
     return ESP_OK;
   }
-  httpd_resp_set_type(
-      req, format == METADATA_ARTWORK_PNG ? "image/png" : "image/jpeg");
+  httpd_resp_set_type(req, format == METADATA_ARTWORK_PNG ? "image/png"
+                                                          : "image/jpeg");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   esp_err_t err = httpd_resp_send(req, (const char *)image, len);
   heap_caps_free(image);
@@ -1373,8 +1375,7 @@ static esp_err_t remote_handler(httpd_req_t *req) {
     }
   }
   if (cmd < 0) {
-    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                        "Unknown remote command");
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unknown remote command");
     return ESP_FAIL;
   }
   bool ready = rtsp_remote_ready();

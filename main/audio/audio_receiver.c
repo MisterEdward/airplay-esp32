@@ -365,6 +365,8 @@ esp_err_t audio_receiver_init(void) {
   receiver.buffered_client_socket = -1;
 
   audio_receiver_reset_blocks();
+  if (!audio_trace_init())
+    ESP_LOGW(TAG, "Interruption history disabled: no memory");
   // Optional. A failed reservation must not prevent live playback or USB.
   if (!audio_receiver_set_history(true))
     ESP_LOGW(TAG, "Resume history disabled: 176 KiB PSRAM unavailable");

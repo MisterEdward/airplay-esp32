@@ -12,6 +12,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "sodium.h"
@@ -41,7 +42,7 @@ static const char *const POOL_PASS = "3939";
 static SemaphoreHandle_t s_lock;
 static TaskHandle_t s_task;
 // A single producer, multiple RTSP tasks. Only the producer uses s_work.
-static srp_session_t s_spare[SRP_POOL_DEPTH];
+static srp_session_t *s_spare; // SRP_POOL_DEPTH sets, PSRAM
 static size_t s_head, s_count;
 static unsigned s_generation;
 static srp_session_t s_work;
@@ -97,6 +98,15 @@ void srp_pool_start(void) {
   if (s_task) {
     return;
   }
+  if (!s_spare) {
+    s_spare = heap_caps_calloc_prefer(SRP_POOL_DEPTH, sizeof(*s_spare), 2,
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  }
+  if (!s_spare) {
+    ESP_LOGW(TAG, "no memory; M1 will compute inline");
+    return;
+  }
   s_lock = xSemaphoreCreateMutex();
   if (!s_lock) {
     ESP_LOGW(TAG, "no mutex; M1 will compute inline");
@@ -116,7 +126,7 @@ void srp_pool_flush(void) {
     return;
   }
   xSemaphoreTake(s_lock, portMAX_DELAY);
-  sodium_memzero(&s_spare, sizeof(s_spare));
+  sodium_memzero(s_spare, SRP_POOL_DEPTH * sizeof(*s_spare));
   s_head = s_count = 0;
   ++s_generation;
   xSemaphoreGive(s_lock);

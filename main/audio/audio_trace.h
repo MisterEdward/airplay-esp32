@@ -37,6 +37,8 @@ void audio_trace_clock_ready(void);
 // IDs start at 1 on each boot. False if the entry has been overwritten.
 bool audio_trace_dropout(uint32_t id, audio_dropout_t *out, bool *ongoing);
 
+// Reserve the interruption history. Without it only the totals are kept.
+bool audio_trace_init(void);
 void audio_trace_setup(uint32_t sid, int64_t connected_us, bool tcp);
 void audio_trace_ready(void);
 void audio_trace_data(void);

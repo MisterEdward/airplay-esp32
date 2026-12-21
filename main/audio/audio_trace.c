@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "audio_trace.h"
 #include "audio_gap.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "ptp_clock.h"
@@ -26,7 +27,8 @@ static event_t events[PENDING];
 static unsigned head, count;
 static uint32_t lost;
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-static audio_dropout_t history[AUDIO_DROPOUT_CAPACITY];
+// 12.8 KB in PSRAM. An entry is written once per interruption, not per block.
+static audio_dropout_t *history;
 static struct {
   uint32_t sid, epoch, first_rtp, last_rtp;
   bool tcp, started, have_pcm, scheduled;
@@ -83,7 +85,23 @@ static int16_t age(int n) {
   return n < 0 ? -1 : n > INT16_MAX ? INT16_MAX : n;
 }
 
+bool audio_trace_init(void) {
+  if (history)
+    return true;
+  audio_dropout_t *h =
+      heap_caps_calloc_prefer(AUDIO_DROPOUT_CAPACITY, sizeof(*h), 2,
+                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                              MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  portENTER_CRITICAL(&mux);
+  history = h;
+  portEXIT_CRITICAL(&mux);
+  return h != NULL;
+}
+
 static audio_dropout_t *current(void) {
+  static audio_dropout_t only;
+  if (!history)
+    return &only;
   return &history[(trace.gap.count - 1) % AUDIO_DROPOUT_CAPACITY];
 }
 
@@ -207,7 +225,8 @@ static void gap(event_t *e, int64_t us, bool playing, bool media, bool ptp) {
 bool audio_trace_dropout(uint32_t id, audio_dropout_t *out, bool *ongoing) {
   portENTER_CRITICAL(&mux);
   const audio_gap_t *g = &trace.gap;
-  if (!id || id > g->count || g->count - id >= AUDIO_DROPOUT_CAPACITY) {
+  if (!history || !id || id > g->count ||
+      g->count - id >= AUDIO_DROPOUT_CAPACITY) {
     portEXIT_CRITICAL(&mux);
     return false;
   }
