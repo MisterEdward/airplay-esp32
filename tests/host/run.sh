@@ -75,6 +75,10 @@ touch "$out/freertos/portmacro.h" "$out/freertos/semphr.h"
 $CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/network -I main/audio \
   tests/host/test_trace.c main/audio/audio_clock_map.c -o "$out/test_trace"
 "$out/test_trace"
+touch "$out/freertos/FreeRTOS.h" "$out/freertos/task.h" "$out/esp_log.h"
+$CC $FLAGS -I "$out" -I main tests/host/test_persist.c -o "$out/test_persist"
+"$out/test_persist"
+rm "$out/freertos/FreeRTOS.h" "$out/freertos/task.h" "$out/esp_log.h"
 # Real PCM ring with host substitutes for the RTOS and heap headers.
 touch "$out/esp_err.h" "$out/esp_log.h" "$out/esp_heap_caps.h" \
   "$out/freertos/FreeRTOS.h" "$out/freertos/task.h"

@@ -1,6 +1,7 @@
 set( SRC_FILES
     "main.c"
     "alac_magic_cookie.c"
+    "persist.c"
     "settings.c"
     "source_volume.c"
     "source_volume_store.c"

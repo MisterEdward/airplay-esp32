@@ -488,7 +488,5 @@ void app_main(void) {
 
   buttons_init();
 
-  while (1) {
-    vTaskDelay(pdMS_TO_TICKS(10000));
-  }
+  // Returning deletes this task and frees its stack.
 }

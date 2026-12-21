@@ -9,6 +9,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "persist.h"
 #include "sdkconfig.h"
 
 #include <string.h>
@@ -37,7 +38,8 @@ unsigned audio_peq_tone(void) {
   return __atomic_load_n(&s_tone, __ATOMIC_ACQUIRE);
 }
 #endif
-static TaskHandle_t s_persist_task;
+static TickType_t s_changed; // last change, starts PERSIST_DELAY_MS
+static bool s_can_save;
 
 uint32_t audio_peq_store_rate(void) {
   return PEQ_RATE;
@@ -63,7 +65,7 @@ static void apply_locked(void) {
   log_design();
 }
 
-// Persist s_cfg.  Mutex held.  Only from persist_task(): the NVS write stalls
+// Persist s_cfg.  Mutex held.  Only from persist_check(): the NVS write stalls
 // the flash cache, which the playout timeline does not ride through.
 static esp_err_t save_locked(void) {
   nvs_handle_t nvs;
@@ -96,33 +98,27 @@ static bool output_quiet(void) {
          st.envelope_state == ENVELOPE_SILENT && !st.pause_pending;
 }
 
-// Its own task: an NVS write overflows the timer service task's 2 KB stack
-// (that panicked the board).  Woken by every change; saves once
-// PERSIST_DELAY_MS pass without another one and the output is quiet.
-static void persist_task(void *arg) {
-  (void)arg;
-  for (;;) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    while (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(PERSIST_DELAY_MS)) > 0 ||
-           !output_quiet()) {
-    }
-    xSemaphoreTake(s_mutex, portMAX_DELAY);
-    if (s_dirty && save_locked() == ESP_OK) {
-      s_dirty = false;
+// Runs on the persist task. Saves once PERSIST_DELAY_MS pass without another
+// change and the output is quiet.
+static void persist_check(void) {
+  xSemaphoreTake(s_mutex, portMAX_DELAY);
+  if (s_dirty &&
+      xTaskGetTickCount() - s_changed >= pdMS_TO_TICKS(PERSIST_DELAY_MS) &&
+      output_quiet()) {
+    // A failed write waits for the next change, as before.
+    s_dirty = false;
+    if (save_locked() == ESP_OK) {
       ESP_LOGI(TAG, "EQ saved");
     }
-    xSemaphoreGive(s_mutex);
   }
+  xSemaphoreGive(s_mutex);
 }
 
 // A change was applied: save it once the output is quiet.  Mutex held.
 static esp_err_t mark_dirty_locked(void) {
   s_dirty = true;
-  if (!s_persist_task) {
-    return ESP_ERR_INVALID_STATE;
-  }
-  xTaskNotifyGive(s_persist_task);
-  return ESP_OK;
+  s_changed = xTaskGetTickCount();
+  return s_can_save ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
 #ifdef CONFIG_FABLE_HIFI
@@ -141,10 +137,10 @@ esp_err_t audio_peq_store_init(void) {
     return ESP_OK;
   }
   s_mutex = xSemaphoreCreateMutex();
-  if (!s_mutex || xTaskCreate(persist_task, "peq_save", 4096, NULL, 1,
-                              &s_persist_task) != pdPASS) {
+  if (!s_mutex) {
     return ESP_ERR_NO_MEM;
   }
+  s_can_save = persist_register(persist_check);
   peq_config_default(&s_cfg);
   nvs_handle_t nvs;
   if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {

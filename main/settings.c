@@ -9,6 +9,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "persist.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -537,7 +538,7 @@ bool settings_has_eq(void) {
 
 static volatile uint8_t g_channel_mode;
 static volatile bool g_channel_mode_dirty;
-static TaskHandle_t g_channel_save_task;
+static volatile TickType_t g_channel_changed;
 
 // Nothing is being timed: no AirPlay stream, no fade in progress.
 static bool output_quiet(void) {
@@ -571,39 +572,18 @@ static esp_err_t channel_mode_write(uint8_t mode) {
   return err;
 }
 
-// Its own task: an NVS write needs more stack than the button or timer
-// tasks have.  Woken by every change; started by the first one.
-static void channel_save_task(void *arg) {
-  (void)arg;
-  for (;;) {
-    if (!g_channel_mode_dirty) {
-      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    }
-    while (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(CHANNEL_SAVE_DELAY_MS)) > 0 ||
-           !output_quiet()) {
-    }
-    // Clear before reading: a change that lands after the read sets it again
-    // and wakes the task for another save.
-    g_channel_mode_dirty = false;
-    channel_mode_write(g_channel_mode);
+// Runs on the persist task.
+static void channel_save_check(void) {
+  if (!g_channel_mode_dirty ||
+      xTaskGetTickCount() - g_channel_changed <
+          pdMS_TO_TICKS(CHANNEL_SAVE_DELAY_MS) ||
+      !output_quiet()) {
+    return;
   }
-}
-
-static bool channel_save_task_start(void) {
-  static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-  static bool started;
-  portENTER_CRITICAL(&mux);
-  bool mine = !started;
-  started = true;
-  portEXIT_CRITICAL(&mux);
-  if (mine && xTaskCreate(channel_save_task, "chan_save", 4096, NULL, 1,
-                          &g_channel_save_task) != pdPASS) {
-    portENTER_CRITICAL(&mux);
-    started = false;
-    portEXIT_CRITICAL(&mux);
-    return false;
-  }
-  return true;
+  // Clear before reading: a change that lands after the read sets it again
+  // for another save.
+  g_channel_mode_dirty = false;
+  channel_mode_write(g_channel_mode);
 }
 
 esp_err_t settings_get_channel_mode(uint8_t *mode) {
@@ -628,15 +608,11 @@ esp_err_t settings_get_channel_mode(uint8_t *mode) {
 
 esp_err_t settings_set_channel_mode(uint8_t mode) {
   g_channel_mode = mode;
+  g_channel_changed = xTaskGetTickCount();
   g_channel_mode_dirty = true;
-  if (!channel_save_task_start()) {
+  if (!persist_register(channel_save_check)) {
     ESP_LOGE(TAG, "Channel mode %d is applied but will not be saved", mode);
     return ESP_ERR_NO_MEM;
-  }
-  // The task handle is published by xTaskCreate(); a caller that races the
-  // first one may not see it yet, and the task checks the flag when it starts.
-  if (g_channel_save_task) {
-    xTaskNotifyGive(g_channel_save_task);
   }
   return ESP_OK;
 }
