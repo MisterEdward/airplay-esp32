@@ -606,7 +606,8 @@ size_t mrp_encode(uint8_t *buf, size_t cap, unsigned type, const char *uuid,
     state(w, s, req);
     break;
   case MRP_UPDATE_ITEM:
-    if (!s->art_len)
+    // The catalog probe updates an existing item without another JPEG.
+    if (!s->art_len && !(s->store_id && s->lyrics_available))
       return 0;
     m = begin(w, 60);
     content_item(w, 1, s, true);

@@ -40,6 +40,7 @@ typedef struct {
   bool now_playing, volume_updates, output_updates;
   float volume;
   uint32_t revision, cover_seq;
+  bool lyrics_announced;
   int64_t cover_due;
 } local_stream_t;
 
@@ -191,8 +192,11 @@ static bool snapshot(struct mrp_local *l) {
   }
   if (seq != l->art_seq || !meta.has_artwork)
     l->pending_seq = 0;
-  if (item)
+  if (item) {
     uuid(l->item);
+    for (size_t i = 0; i < LOCAL_STREAMS; ++i)
+      l->streams[i].lyrics_announced = false;
+  }
   // In the other order, do not attach the previous song's cover to the
   // new item. Title, transport and volume changes are still immediate.
   if (seq != l->art_seq || !meta.has_artwork)
@@ -247,7 +251,8 @@ static bool send_frame(rtsp_conn_t *conn, local_stream_t *slot, unsigned type,
   bool queue = type == MRP_STATE && req && req->type == MRP_QUEUE;
   bool match = queue && mrp_queue_matches(req, state.item);
   uint8_t *art = NULL;
-  if (type == MRP_UPDATE_ITEM ||
+  // Only the delayed cover path requests image bytes for an item update.
+  if ((type == MRP_UPDATE_ITEM && slot->cover_seq != l->art_seq) ||
       (match && state.has_art && (req->artwork_width || req->artwork_height))) {
     if (copy_cover(l->art_seq, &art, &state.art_len)) {
       state.art = art;
@@ -381,6 +386,20 @@ void mrp_local_poll(rtsp_conn_t *conn) {
     }
     if (slot->now_playing || slot->volume_updates)
       publish(conn, slot, false);
+    // Only the opt-in catalog hint sets lyrics_available. Wait for the
+    // current state and cover to arrive before refreshing the same item.
+    if (!l->state.lyrics_available) {
+      slot->lyrics_announced = false;
+    } else if (slot->now_playing && !slot->lyrics_announced &&
+               slot->revision == l->revision && l->state.store_id &&
+               l->state.has_art && slot->cover_seq == l->art_seq &&
+               !l->pending_seq && device_status_artwork_matches(l->art_seq)) {
+      slot->lyrics_announced =
+          send_frame(conn, slot, MRP_UPDATE_ITEM, NULL, true);
+      ESP_LOGD(TAG, "sid=%u catalog item update seq=%u sent=%d",
+               (unsigned)conn->sid, (unsigned)l->art_seq,
+               slot->lyrics_announced);
+    }
     if (slot->cover_due && now >= slot->cover_due) {
       slot->cover_due = 0;
       if (slot->now_playing && l->state.has_art &&

@@ -27,7 +27,7 @@ typedef struct {
   struct mrp_local *rc_local;
 } rtsp_conn_t;
 static rtsp_session_info_t test_session = {1, "MacBookPro17,1", -18, false};
-static unsigned events, frames, commands, covers;
+static unsigned events, frames, commands, covers, hints;
 static int64_t fake_now;
 static bool native;
 static int seeks;
@@ -85,7 +85,12 @@ static bool rtsp_relay_write_local(rtsp_conn_t *c, uint32_t s, const uint8_t *p,
   while (n) {
     assert(mrp_next(&p, &n, &msg));
     ++frames;
-    covers += msg.type == MRP_UPDATE_ITEM;
+    if (msg.type == MRP_UPDATE_ITEM) {
+      if (metadata.lyrics_available)
+        ++hints;
+      else
+        ++covers;
+    }
   }
   return true;
 }
@@ -174,6 +179,30 @@ int main(void) {
   mrp_local_poll(&c2);
   assert(mrp_local_handle(&c2, 1, art, sizeof(art)));
   assert(copies == 1 && previews == 1 && !locked);
+  // Both controllers have the same cover. One is already subscribed,
+  // the other joins after the hint. Each gets one separate item update.
+  metadata.store_id = 42;
+  metadata.lyrics_available = true;
+  mrp_local_poll(&c);
+  assert(hints == 1 && copies == 1);
+  mrp_local_poll(&c2);
+  assert(hints == 1);
+  assert(mrp_local_handle(&c2, 1, sub, sizeof(sub)));
+  mrp_local_poll(&c2);
+  assert(hints == 2 && copies == 1);
+  metadata.position_secs++;
+  mrp_local_poll(&c);
+  mrp_local_poll(&c2);
+  assert(hints == 2 && copies == 1);
+  metadata.lyrics_available = false;
+  mrp_local_poll(&c);
+  metadata.lyrics_available = true;
+  mrp_local_poll(&c);
+  assert(hints == 3 && copies == 1);
+  metadata.lyrics_available = false;
+  metadata.store_id = 0;
+  metadata.position_secs = 0;
+  mrp_local_poll(&c);
   free(c2.rc_local);
   uint8_t *image = NULL;
   size_t len = 0;

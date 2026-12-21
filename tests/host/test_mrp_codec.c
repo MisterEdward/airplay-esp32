@@ -71,6 +71,14 @@ int main(void) {
     assert(contains(buf, size, lyrics_id, sizeof(lyrics_id)) == (flags == 3));
     assert(contains(buf, size, subscription, sizeof(subscription)) ==
            (flags == 3));
+    size =
+        mrp_encode(buf, sizeof(buf), MRP_UPDATE_ITEM, uuid, NULL, &probe, true);
+    assert(!!size == (flags == 3));
+    if (size) {
+      check(buf, size, MRP_UPDATE_ITEM);
+      assert(contains(buf, size, lyrics_id, sizeof(lyrics_id)));
+      assert(contains(buf, size, (const uint8_t *)"track", 5));
+    }
   }
   const uint8_t jpeg[] = {0xff, 0xd8, 0xff, 0xe1, 0, 4,  0, 0, 0xff, 0xff,
                           0xc2, 0,    8,    8,    1, 64, 2, 0, 3};
