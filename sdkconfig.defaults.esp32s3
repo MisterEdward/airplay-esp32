@@ -80,6 +80,10 @@ CONFIG_OUTPUT_SAMPLE_RATE_48000=y
 # onto core 1 and preempts the audio and USB tasks in bursts.
 CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 
+# sys_evt runs the Wi-Fi and IP handlers. The log hook formats each line into
+# 384 bytes of the caller's stack, which left 408 of the default 2304 bytes.
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=3584
+
 # OTA rollback: a new image must call esp_ota_mark_app_valid_cancel_rollback()
 # once the network and AirPlay stack are up, otherwise the bootloader reverts
 # to the previous image on the next reset.  NOTE: this only takes effect after
