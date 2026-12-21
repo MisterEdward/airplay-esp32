@@ -14,6 +14,7 @@
 
 #include "audio_buffer.h"
 #include "audio_decoder.h"
+#include "audio_play_request.h"
 #include "audio_output.h"
 #include "audio_receiver_internal.h"
 #include "audio_stream.h"
@@ -765,7 +766,9 @@ static void snapshot_pause_position(void) {
   }
 }
 
-void audio_receiver_set_playing(bool playing) {
+static audio_play_request_t play_request;
+
+static void apply_playing(bool playing) {
   audio_timing_set_playing(&receiver.timing, playing);
   if (!playing) {
     snapshot_pause_position();
@@ -777,6 +780,15 @@ void audio_receiver_set_playing(bool playing) {
     audio_trace_pause();
     receiver.blocks_read_in_sequence = 0;
   }
+}
+
+void audio_receiver_set_playing(bool playing) {
+  audio_play_request_set(&play_request, playing);
+  apply_playing(playing);
+}
+
+uint32_t audio_receiver_play_request(void) {
+  return audio_play_request_get(&play_request);
 }
 
 void audio_receiver_reset_timing(void) {
@@ -1205,6 +1217,16 @@ void audio_receiver_set_deferred_flush(uint32_t flush_until_ts) {
   receiver.timing.deferred_flush_pending = true;
   ESP_LOGI(TAG, "Deferred flush armed: flush_until_ts=%" PRIu32,
            flush_until_ts);
+}
+
+void audio_receiver_finish_pause(uint32_t seen) {
+  audio_receiver_pause();
+  bool playing;
+  while (audio_play_request_changed(&play_request, &seen, &playing)) {
+    ESP_LOGI(TAG, "Request during the end of a pause: %s",
+             playing ? "play" : "stop");
+    apply_playing(playing);
+  }
 }
 
 void audio_receiver_pause(void) {

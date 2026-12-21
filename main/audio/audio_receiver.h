@@ -187,6 +187,14 @@ void audio_receiver_set_deferred_flush(uint32_t flush_until_ts);
 void audio_receiver_pause(void);
 
 /**
+ * For the render task, which pauses after the fade. Read the request before
+ * looking at the pending pause and hand it to finish_pause(), so a resume
+ * that lands in between is applied again.
+ */
+uint32_t audio_receiver_play_request(void);
+void audio_receiver_finish_pause(uint32_t seen);
+
+/**
  * Set the stream playout latency in samples, added to every frame's
  * anchor-scheduled play time.  Realtime streams (type 96): latencyMin from
  * SETUP (default 11025 = 250 ms).  Buffered streams (type 103): 0.

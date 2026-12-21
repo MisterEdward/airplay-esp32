@@ -27,7 +27,11 @@ static esp_err_t i2s_channel_write(i2s_chan_handle_t handle, const void *data,
   return ESP_OK;
 }
 
-void audio_receiver_pause(void) {
+uint32_t audio_receiver_play_request(void) {
+  return 0;
+}
+void audio_receiver_finish_pause(uint32_t seen) {
+  (void)seen;
   assert(audio_envelope_is_silent(&s_env));
   paused++;
   pause_at = pulls;

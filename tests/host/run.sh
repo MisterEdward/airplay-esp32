@@ -44,6 +44,8 @@ $CC $FLAGS -I tests/host/fakes_reset -I tests/host/fakes_ptp \
 "$out/test_crash_log"
 $CC $FLAGS -I main/network tests/host/test_task_cpu.c -o "$out/test_task_cpu"
 "$out/test_task_cpu"
+$CC $FLAGS -I main/audio tests/host/test_play_request.c -o "$out/test_play_request"
+"$out/test_play_request"
 $CC $FLAGS -I main/audio tests/host/test_buffered_read.c -o "$out/test_buffered_read"
 "$out/test_buffered_read"
 

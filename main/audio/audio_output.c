@@ -649,11 +649,12 @@ static void playback_task(void *arg) {
 
     // Let the receiver snapshot its cursor after the last pull of the
     // pause ramp. The short ramp can finish within a single pull.
+    const uint32_t play_request = audio_receiver_play_request();
     if (s_pause_pending && audio_envelope_is_silent(&s_env)) {
       handover_in = false;
       s_pause_pending = false;
       audio_envelope_cut(&s_env); // A pause during priming clears the wait.
-      audio_receiver_pause();
+      audio_receiver_finish_pause(play_request);
       // A flush resets the resampler, a pause did not: on resume its filter
       // still held the last music samples and played them, unenveloped, in
       // the first block of scheduled silence -- the click ~0.7 s before the
