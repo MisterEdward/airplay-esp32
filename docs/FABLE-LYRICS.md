@@ -84,6 +84,26 @@ early and late hints. The hardware comparison above used early hints.
 The native relay and ordinary playback do not need a catalog hint.
 Restored the relay log level to INFO and returned Mac Music to local output.
 
+## Speaker role profiles, 2026-12-21
+
+Firmware e7f4a8a adds a volatile `pod` switch to `/api/debug/seek_mode` for the
+local responder only. `pod=0` keeps the Mac profile and is the boot
+default. `pod=1` sets `canAccessAppleMusic` and leaves the Mac player
+description in place. `pod=2` also describes the speaker as the active
+HomePod player. Changing it reconnects only the Music remote. The audio
+path and Home pairing stay untouched. Same recording, same Mac to Bedroom
+Speakers route, same early catalog hint as above.
+
+| Profile | What the speaker logged | iPhone Music |
+| --- | --- | --- |
+| `pod=2` (HomePod) | Session 2 got a 380-byte DEVICE_INFO and a catalog item update. Queue requests matched by ID with `lyrics_available=1`. Command 58 again. | Artwork, favorite and progress shown. Lyrics gray at 0:50. |
+| `pod=1` (Apple Music capability) | Session 3 got a 532-byte DEVICE_INFO and the same item update. Metadata and artwork requests matched with `lyrics_available=1`. | Lyrics gray at 1:18. |
+
+Neither profile drew a queue request with `includeLyrics`. So the device
+class and the advertised Apple Music capability are not enough on their
+own. The switch was returned to `pod=0`, Music on the Mac was paused and
+its only output is the MacBook again.
+
 ## Next experiment
 
 Use the same iPhone and recording with a HomePod or Apple TV that shows
