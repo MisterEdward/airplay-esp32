@@ -720,6 +720,8 @@ normal preroll below 3 s and silence encoded in music do not count.
 `GET /api/debug/ptp_trace` lists `[ms, raw_us, filtered_us]` for the first 20 s
 of PTP samples after a filter reset. `seek_mode?settle=0` restores the PTP
 filter from before b857d3d.
+`watch=0` turns off TCP keepalive for new connections, and `auth=0` lets
+unpaired connections take the session again.
 
 `GET /api/debug/stall?ms=N` stops buffered reads for 0–60000 ms (0 cancels).
 It starts before the next recv, possibly after the current recv returns.
