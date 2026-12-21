@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 /**
- * Initialize WiFi in both AP and STA modes
+ * Start STA and enable the setup AP for provisioning or watchdog recovery.
  * @param ap_ssid AP SSID (if NULL, uses default)
  * @param ap_password AP password (if NULL, uses default or open)
  */

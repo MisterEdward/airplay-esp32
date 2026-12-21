@@ -426,7 +426,9 @@ void app_main(void) {
     // Wait for initial WiFi connection if credentials exist
     if (settings_has_wifi_credentials()) {
       if (!wifi_wait_connected(30000)) {
-        ESP_LOGI(TAG, "Connect to 'ESP32-AirPlay-Setup' -> http://192.168.4.1");
+        ESP_LOGI(
+            TAG,
+            "Still waiting for WiFi. Setup AP available on watchdog recovery.");
       }
     } else {
       ESP_LOGI(TAG, "Connect to 'ESP32-AirPlay-Setup' -> http://192.168.4.1");

@@ -5,6 +5,7 @@
 #include "audio_tap_ring.h"
 #include "log_journal.h"
 #include "source_volume.h"
+#include "wifi_retry.h"
 
 #include <assert.h>
 #include <limits.h>
@@ -302,7 +303,24 @@ static void test_tap_ring(void) {
   assert(out[0] == 0 && out[10] == 5);
 }
 
+static void test_wifi_retry(void) {
+  assert(wifi_setup_needed(false, false));
+  assert(wifi_setup_needed(false, true));
+  assert(!wifi_setup_needed(true, false));
+  assert(wifi_setup_needed(true, true));
+  unsigned total = 0;
+  for (unsigned attempt = 1; attempt <= 8; ++attempt) {
+    unsigned delay = wifi_retry_delay_s(attempt);
+    assert(attempt < 5 ? !delay : (delay >= 2 && delay <= 5));
+    total += delay;
+  }
+  // Boot 100 previously scheduled 5 + 10 + 20 + 30 s through retry 8.
+  assert(total == 12);
+  assert(wifi_retry_delay_s(UINT_MAX) == 3);
+}
+
 int main(void) {
+  test_wifi_retry();
   test_shape();
   test_envelope_fade_in();
   test_envelope_fade_out_and_reverse();
