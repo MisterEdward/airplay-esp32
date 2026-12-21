@@ -5,6 +5,7 @@
 //   test claim <request file> <0|1>  prints NONE, SESSION or REMOTE_CONTROL
 //   test rcsetup <stream id> <port>  writes the type 130 SETUP answer plist
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,7 +71,25 @@ static int rcsetup(unsigned long stream_id, unsigned long port) {
   return 0;
 }
 
+static void test_command_scope(void) {
+  const char *audio[] = {
+      "ANNOUNCE",      "SETUP",         "RECORD",   "PAUSE",
+      "FLUSH",         "FLUSHBUFFERED", "TEARDOWN", "setrateanchortime",
+      "SET_PARAMETER", "SETPEERS",      "SETPEERSX"};
+  for (size_t i = 0; i < sizeof(audio) / sizeof(*audio); ++i)
+    assert(rtsp_needs_command_lock(audio[i], false, false));
+  assert(rtsp_needs_command_lock("OPTIONS", false, true));
+  assert(!rtsp_needs_command_lock("OPTIONS", false, false));
+  assert(!rtsp_needs_command_lock("setup", true, false));
+  assert(!rtsp_needs_command_lock("post", false, false));
+  assert(!rtsp_needs_command_lock("POST", true, false));
+  assert(!rtsp_needs_command_lock("GET", false, false));
+  assert(!rtsp_needs_command_lock("GET_PARAMETER", false, false));
+  assert(rtsp_needs_command_lock("UNKNOWN", false, false));
+}
+
 int main(int argc, char **argv) {
+  test_command_scope();
   if (argc == 4 && strcmp(argv[1], "claim") == 0) {
     return claim(argv[2], atoi(argv[3]));
   }

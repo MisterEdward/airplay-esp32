@@ -4,6 +4,7 @@
 #include "rtsp_claim.h"
 
 #include <string.h>
+#include <strings.h>
 
 #include "plist.h"
 
@@ -90,4 +91,17 @@ rtsp_claim_t rtsp_request_claim(const uint8_t *msg, size_t len,
     }
   }
   return RTSP_CLAIM_SESSION;
+}
+
+bool rtsp_needs_command_lock(const char *method, bool remote_control_only,
+                             bool legacy_challenge) {
+  if (!strcasecmp(method, "OPTIONS"))
+    return legacy_challenge;
+  if (!strcasecmp(method, "SETUP"))
+    return !remote_control_only;
+  // GET and GET_PARAMETER build per-request replies. POST uses per-client
+  // state and the pairing, publication and relay locks. Default to keeping
+  // new methods serialized until their shared state has been reviewed.
+  return strcasecmp(method, "GET") && strcasecmp(method, "GET_PARAMETER") &&
+         strcasecmp(method, "POST");
 }

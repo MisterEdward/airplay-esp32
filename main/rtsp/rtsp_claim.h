@@ -28,3 +28,8 @@ typedef enum {
 // remote_control_only: the connection is already a remote control.
 rtsp_claim_t rtsp_request_claim(const uint8_t *msg, size_t len,
                                 bool remote_control_only);
+
+// Audio mutations serialize with MDC. Legacy challenge responses also
+// share the RSA context used by ANNOUNCE. Call after claim classification.
+bool rtsp_needs_command_lock(const char *method, bool remote_control_only,
+                             bool legacy_challenge);

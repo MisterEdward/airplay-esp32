@@ -1,4 +1,5 @@
 #include "rtsp_handlers.h"
+#include "rtsp_claim.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -687,25 +688,27 @@ static void apply_setrateanchortime(rtsp_conn_t *conn, const uint8_t *body,
 static bool apply_flushbuffered(rtsp_conn_t *conn, const uint8_t *body,
                                 size_t body_len);
 
-// Serializes RTSP method handlers with MDC commands applied from the MDC
+// Serializes audio session changes with commands applied from the MDC
 // task (recursive: a handler may stop the MDC listener).
 static SemaphoreHandle_t s_cmd_lock;
 static portMUX_TYPE s_cmd_lock_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static SemaphoreHandle_t cmd_lock(void) {
-  if (!s_cmd_lock) {
-    SemaphoreHandle_t created = xSemaphoreCreateRecursiveMutex();
-    taskENTER_CRITICAL(&s_cmd_lock_mux);
-    if (!s_cmd_lock) {
-      s_cmd_lock = created;
-      created = NULL;
-    }
-    taskEXIT_CRITICAL(&s_cmd_lock_mux);
-    if (created) {
-      vSemaphoreDelete(created);
-    }
+  SemaphoreHandle_t lock = __atomic_load_n(&s_cmd_lock, __ATOMIC_ACQUIRE);
+  if (lock)
+    return lock;
+  SemaphoreHandle_t created = xSemaphoreCreateRecursiveMutex();
+  taskENTER_CRITICAL(&s_cmd_lock_mux);
+  lock = __atomic_load_n(&s_cmd_lock, __ATOMIC_RELAXED);
+  if (!lock && created) {
+    lock = created;
+    __atomic_store_n(&s_cmd_lock, lock, __ATOMIC_RELEASE);
+    created = NULL;
   }
-  return s_cmd_lock;
+  taskEXIT_CRITICAL(&s_cmd_lock_mux);
+  if (created)
+    vSemaphoreDelete(created);
+  return lock;
 }
 
 bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
@@ -721,6 +724,7 @@ bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
          ++i)
       vTaskDelay(pdMS_TO_TICKS(10));
   }
+  const int64_t wait_start = esp_timer_get_time();
   SemaphoreHandle_t lock = cmd_lock();
   // Never block forever: TEARDOWN holds the lock while it stops this task.
   while (!lock || xSemaphoreTakeRecursive(lock, pdMS_TO_TICKS(50)) != pdTRUE) {
@@ -732,6 +736,7 @@ bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
     xSemaphoreGiveRecursive(lock);
     return false;
   }
+  const int64_t wait_us = esp_timer_get_time() - wait_start;
   bool handled = true;
   if (conn->apap.sample_rate && command != MDC_FOURCC('f', 's', 'h', 'b')) {
     uint32_t sample = 0;
@@ -792,6 +797,9 @@ bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
     handled = false;
   }
   xSemaphoreGiveRecursive(lock);
+  if (wait_us > 2000)
+    ESP_LOGW(TAG, "sid=%" PRIu32 " MDC cmd=%08" PRIx32 " lock wait=%lld us",
+             conn->sid, command, (long long)wait_us);
   return handled;
 }
 
@@ -930,13 +938,23 @@ int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
   for (const rtsp_method_handler_t *h = method_handlers; h->method; h++) {
     if (strcasecmp(req.method, h->method) == 0) {
       int64_t t0 = esp_timer_get_time();
-      // A relay POST may wait for a response on the event socket. Its
-      // private locks protect it without stalling MDC anchor commands.
       bool command =
           h->handler == handle_post && strcmp(req.path, "/command") == 0;
-      SemaphoreHandle_t lock = command ? NULL : cmd_lock();
-      if (lock) {
-        xSemaphoreTakeRecursive(lock, portMAX_DELAY);
+      bool challenge =
+          h->handler == handle_options && !conn->encrypted_mode &&
+          parse_raw_header(raw_request, raw_len, "Apple-Challenge:");
+      SemaphoreHandle_t lock = NULL;
+      int64_t wait_us = 0;
+      if (rtsp_needs_command_lock(req.method, conn->remote_control_only,
+                                  challenge)) {
+        const int64_t wait_start = esp_timer_get_time();
+        lock = cmd_lock();
+        if (!lock || xSemaphoreTakeRecursive(lock, portMAX_DELAY) != pdTRUE) {
+          rtsp_send_response(socket, conn, 503, "Service Unavailable", req.cseq,
+                             NULL, NULL, 0);
+          return -1;
+        }
+        wait_us = esp_timer_get_time() - wait_start;
       }
       h->handler(socket, conn, &req, raw_request, raw_len);
       if (lock) {
@@ -944,6 +962,9 @@ int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
       }
       int64_t t_end = esp_timer_get_time();
       int64_t took_us = t_end - t0;
+      if (wait_us > 2000)
+        ESP_LOGW(TAG, "sid=%" PRIu32 " RTSP %s lock wait=%lld us", conn->sid,
+                 req.method, (long long)wait_us);
       // Session start, one line per request: where the time from connect to
       // the first anchor goes.  "sender" is the gap between our previous
       // reply and this request (network RTT plus the sender's own work), so
@@ -1086,13 +1107,30 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
     int64_t protocol_version = 2;
 #endif
 
-    if (request_uses_rtsp(req)) {
-      static uint8_t body[1024];
+    // Concurrent /info requests can outlive one another in send().
+    // Keep the larger XML reply off the RTSP task stack.
+    const bool binary = request_uses_rtsp(req);
+    const size_t capacity = binary ? 1024 : 4096;
+    char *body =
+        heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!body)
+      body = malloc(capacity);
+    if (!body) {
+      if (binary)
+        rtsp_send_response(socket, conn, 500, "Internal Error", req->cseq, NULL,
+                           NULL, 0);
+      else
+        rtsp_send_http_response(socket, conn, 500, "Internal Error",
+                                "text/plain", "Internal Error", 14);
+      return;
+    }
+    if (binary) {
       size_t body_len = bplist_build_info_response(
-          body, sizeof(body), device_id, device_name, pk, 32, profile.features,
-          protocol_version, profile.srcvers, fex, mdns_airplay_model(),
-          mdns_airplay_pairing_id(), status_flags);
+          (uint8_t *)body, capacity, device_id, device_name, pk, 32,
+          profile.features, protocol_version, profile.srcvers, fex,
+          mdns_airplay_model(), mdns_airplay_pairing_id(), status_flags);
       if (body_len == 0) {
+        free(body);
         ESP_LOGE(TAG, "Failed to build binary /info response");
         rtsp_send_response(socket, conn, 500, "Internal Error", req->cseq, NULL,
                            NULL, 0);
@@ -1100,14 +1138,14 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
       }
       rtsp_send_response(socket, conn, 200, "OK", req->cseq,
                          "Content-Type: application/x-apple-binary-plist\r\n",
-                         (const char *)body, body_len);
+                         body, body_len);
+      free(body);
       return;
     }
 
-    static char body[4096];
     plist_t p;
 
-    plist_init(&p, body, sizeof(body));
+    plist_init(&p, body, capacity);
     plist_begin(&p);
     plist_dict_begin(&p);
 
@@ -1161,6 +1199,7 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
 
     rtsp_send_http_response(socket, conn, 200, "OK", "text/x-apple-plist+xml",
                             body, body_len);
+    free(body);
   } else {
     ESP_LOGW(TAG, "Unknown GET path: %s", req->path);
     if (request_uses_rtsp(req)) {
