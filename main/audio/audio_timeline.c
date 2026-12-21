@@ -527,6 +527,41 @@ void audio_timeline_set_playback_floor(audio_timeline_t *t, uint32_t epoch,
   portEXIT_CRITICAL(&t->lock);
 }
 
+static bool slot_reusable_locked(const audio_timeline_t *t,
+                                 const audio_timeline_desc_t *d,
+                                 uint32_t epoch) {
+  if (d->writing || d->reading)
+    return false;
+  if (!d->used || d->epoch != epoch)
+    return true;
+  const uint32_t end = d->rtp_start + t->frame_samples;
+  return t->playback_floor_valid && t->playback_floor_epoch == epoch &&
+         rtp_diff(end, t->playback_floor_rtp) <= 0;
+}
+
+bool audio_timeline_slot_reusable(audio_timeline_t *t, uint32_t epoch,
+                                  uint32_t rtp_start) {
+  if (!t || !t->desc)
+    return false;
+
+  portENTER_CRITICAL(&t->lock);
+  // Predict ensure_base_locked without changing phase while waiting.
+  const bool same_epoch = t->base_valid && t->base_epoch == epoch;
+  const bool aligned =
+      same_epoch &&
+      rtp_diff(rtp_start, t->base_rtp) % (int32_t)t->frame_samples == 0;
+  bool ready = false;
+  if (aligned || !same_epoch || (!t->count && !t->writing_count)) {
+    const uint16_t idx = aligned ? slot_index_for_start(t, rtp_start) : 0;
+    const audio_timeline_desc_t *d = &t->desc[idx];
+    // An exact duplicate succeeds without writing, just as in reserve().
+    ready = slot_reusable_locked(t, d, epoch) ||
+            (d->used && d->epoch == epoch && d->rtp_start == rtp_start);
+  }
+  portEXIT_CRITICAL(&t->lock);
+  return ready;
+}
+
 bool audio_timeline_reserve(audio_timeline_t *t, uint32_t epoch,
                             uint32_t rtp_start,
                             audio_timeline_reservation_t *reservation,
@@ -556,24 +591,9 @@ bool audio_timeline_reserve(audio_timeline_t *t, uint32_t epoch,
     return true;
   }
 
-  /* Another owner holds this physical slot.  Never steal it, even when it has
-   * the same RTP: only a committed, idle READY block is safe to recycle. */
-  if (desc->writing || desc->reading) {
+  if (!slot_reusable_locked(t, desc, epoch)) {
     portEXIT_CRITICAL(&t->lock);
     return false;
-  }
-
-  if (desc->used && desc->epoch == epoch) {
-    /* Direct-ring collision: recycle only data the scheduler explicitly
-     * jumped past. Unread/future PCM remains protected by backpressure. */
-    const uint32_t old_end = desc->rtp_start + t->frame_samples;
-    const bool stale = t->playback_floor_valid &&
-                       t->playback_floor_epoch == epoch &&
-                       rtp_diff(old_end, t->playback_floor_rtp) <= 0;
-    if (!stale) {
-      portEXIT_CRITICAL(&t->lock);
-      return false;
-    }
   }
 
   /* Obsolete-epoch or playback-floor-stale READY data is logically free. */
@@ -833,6 +853,16 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
       h->discontinuity = h->pcm != NULL;
       n = conceal_span_locked(t, epoch, cursor, block_start,
                               requested - produced);
+      // A late AAC commit can land behind a concealed cursor. It must not
+      // block the same slot one revolution later. Keep partial frames live.
+      const uint32_t end = cursor + (uint32_t)n;
+      if (t->frame_samples == AUDIO_TIMELINE_FRAME_SAMPLES &&
+          (!t->playback_floor_valid || t->playback_floor_epoch != epoch ||
+           rtp_diff(end, t->playback_floor_rtp) > 0)) {
+        t->playback_floor_valid = true;
+        t->playback_floor_epoch = epoch;
+        t->playback_floor_rtp = end;
+      }
       portEXIT_CRITICAL(&t->lock);
 
       memset(&out[produced * channels], 0, n * channels * sizeof(int16_t));

@@ -1556,10 +1556,11 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
   if (parsed == ESP_OK) {
-    const char *names[] = {"guard", "seq",      "fade",  "history", "cut",
-                           "ramp",  "holdover", "blend", "fast",    "mrp",
-                           "prime"};
-    int switches[] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+    const char *names[] = {"guard", "seq",  "fade",     "history",
+                           "cut",   "ramp", "holdover", "blend",
+                           "fast",  "mrp",  "prime",    "drop_aac"};
+    int switches[sizeof(names) / sizeof(names[0])];
+    memset(switches, -1, sizeof(switches));
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
       esp_err_t found =
           httpd_query_key_value(query, names[i], value, sizeof(value));
@@ -1570,7 +1571,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
         return httpd_resp_send_err(
             req, HTTPD_400_BAD_REQUEST,
             "guard, seq, fade, history, cut, ramp, "
-            "holdover, blend, fast, mrp and prime must be 0 or 1");
+            "holdover, blend, fast, mrp, prime and drop_aac must be 0 or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1671,6 +1672,9 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       mrp_local_set_enabled(switches[9]);
     if (switches[10] >= 0)
       rtsp_relay_arm(switches[10]);
+    if (switches[11] >= 0 && !audio_receiver_debug_drop_aac(switches[11]))
+      return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                 "drop_aac requires active buffered playback");
   }
   char body[384];
   snprintf(body, sizeof(body),

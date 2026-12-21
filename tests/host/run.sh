@@ -78,7 +78,11 @@ $CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/network -I main/audio \
 # Real PCM ring with host substitutes for the RTOS and heap headers.
 touch "$out/esp_err.h" "$out/esp_log.h" "$out/esp_heap_caps.h" \
   "$out/freertos/FreeRTOS.h" "$out/freertos/task.h"
-$CC $FLAGS -I "$out" -I main/audio tests/host/test_timeline.c -o "$out/test_timeline"
+$CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio \
+  -include stdio.h -include tests/host/fakes_timeline.h \
+  -D'ESP_LOGE(tag,...)=((void)(tag),(void)sizeof(printf(__VA_ARGS__)))' \
+  tests/host/test_timeline.c main/audio/audio_engine_v2.c main/audio/audio_epoch.c \
+  main/audio/audio_scheduler.c main/audio/audio_clock_map.c -lm -o "$out/test_timeline"
 "$out/test_timeline"
 # The actual I2S renderer and EQ against a memory sink. No device I/O.
 mkdir "$out/driver"

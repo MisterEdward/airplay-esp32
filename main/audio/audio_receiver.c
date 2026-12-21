@@ -459,6 +459,13 @@ static void apply_history_mode(void) {
   }
 }
 
+bool audio_receiver_debug_drop_aac(bool arm) {
+  return receiver.engine_v2_ready &&
+         (!arm ||
+          (receiver.stream && receiver.stream == receiver.buffered_stream)) &&
+         audio_engine_v2_debug_drop_aac(&receiver.engine_v2, arm);
+}
+
 bool audio_receiver_set_history(bool enabled) {
   // Reserve at receiver init, before HTTP starts. An explicit enable can
   // retry after a failed allocation. Keep storage across toggles so a

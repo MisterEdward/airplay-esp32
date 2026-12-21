@@ -26,6 +26,7 @@ typedef struct {
   audio_format_t format;
   bool initialized;
   bool playing;
+  uint32_t debug_drop_epoch; // Zero unless a single AAC drop is armed.
   uint64_t blocks_inserted;
   uint64_t blocks_rejected;
   uint64_t concealed_samples;
@@ -88,6 +89,7 @@ bool audio_engine_v2_set_anchor(audio_engine_v2_t *engine, uint32_t anchor_rtp,
 // an anchor is known but the matching network clock has not locked yet.
 void audio_engine_v2_wait_for_anchor(audio_engine_v2_t *engine, int64_t now_us);
 void audio_engine_v2_set_playing(audio_engine_v2_t *engine, bool playing);
+bool audio_engine_v2_debug_drop_aac(audio_engine_v2_t *engine, bool arm);
 bool audio_engine_v2_is_nearly_full(audio_engine_v2_t *engine);
 /* The RTP of the next frame to play, while the scheduler is playing.  Read
  * without a lock, so it can be a block out of date: the realtime receive task

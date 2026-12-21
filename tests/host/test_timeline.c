@@ -6,6 +6,7 @@
 
 #include "fakes_timeline.h"
 #include "audio_timeline.c"
+#include "audio_trace.h"
 
 static audio_timeline_t ring;
 enum {
@@ -46,8 +47,94 @@ static void resume(uint32_t old, uint32_t anchor, uint32_t next) {
   assert(start == next);
 }
 
+int64_t fake_now_us = 1000000;
+
+void audio_trace_start_stall(const audio_engine_v2_t *engine, int64_t now_us,
+                             size_t blocks) {
+  (void)engine;
+  (void)now_us;
+  (void)blocks;
+  assert(false);
+}
+
+// Model a decoder that can run ahead. A zero timeout yields to the reader
+// on backpressure. A refused reservation, by contrast, loses that block.
+static void missing_block(unsigned rate, uint32_t first) {
+  audio_engine_v2_t e;
+  audio_format_t format = {.sample_rate = 44100, .channels = 2};
+  assert(audio_engine_v2_init(&e, &format, 1024, 192) == ESP_OK);
+  uint32_t id = audio_epoch_get(&e.epoch);
+  assert(!audio_engine_v2_debug_drop_aac(&e, true));
+  e.playing = true;
+  e.scheduler.state = AUDIO_SCHED_PLAYING;
+  int16_t pcm[2048] = {0};
+  uint32_t next = first;
+  for (unsigned i = 0; i < 192; ++i, next += 1024) {
+    if (i == 5)
+      assert(audio_engine_v2_debug_drop_aac(&e, true));
+    assert(audio_engine_v2_push_pcm_wait(&e, id, next, pcm, 1024, 2, 0) ==
+           (i != 5));
+  }
+  size_t total = 0;
+  for (unsigned i = 0; i < 2000; ++i) {
+    for (unsigned k = 0; k < rate; ++k) {
+      uint64_t rejected = e.blocks_rejected;
+      if (!audio_engine_v2_push_pcm_wait(&e, id, next, pcm, 1024, 2, 0) &&
+          e.blocks_rejected == rejected)
+        break;
+      next += 1024;
+    }
+    size_t lost = 0;
+    assert(audio_timeline_read(&e.timeline, id, first + i * 1024, pcm, 1024, 2,
+                               true, &lost) == 1024);
+    total += lost;
+  }
+  fprintf(stderr, "ring %ux: rejected=%llu concealed=%zu samples\n", rate,
+          (unsigned long long)e.blocks_rejected, total);
+  assert(!e.blocks_rejected && total == 1024);
+  assert(audio_engine_v2_debug_drop_aac(&e, true));
+  audio_engine_v2_set_playing(&e, false);
+  assert(!e.debug_drop_epoch);
+  audio_engine_v2_deinit(&e);
+}
+
+static void late_commit(void) {
+  audio_timeline_clear(&ring);
+  const uint32_t first = UINT32_MAX - 1023U;
+  const uint32_t next = first + 192U * 1024;
+  audio_timeline_reservation_t slot;
+  int16_t *pcm;
+  assert(audio_timeline_reserve(&ring, epoch, first, &slot, &pcm));
+  assert(!audio_timeline_slot_reusable(&ring, epoch, next));
+  assert(!audio_timeline_slot_reusable(&ring, epoch, next + 1));
+  assert(push(0));
+  int16_t out[706];
+  size_t lost;
+  for (unsigned i = 0; i < 3; i++) {
+    assert(audio_timeline_read(&ring, epoch, first + i * 353, out, 353, 2, true,
+                               &lost) == 353);
+    assert(lost == (i == 2 ? 318 : 353));
+  }
+  assert(ring.playback_floor_rtp == 0);
+  assert(!audio_timeline_slot_reusable(&ring, epoch, next));
+  assert(audio_timeline_commit(&ring, &slot));
+  ring.desc[0].reading = true;
+  assert(!audio_timeline_slot_reusable(&ring, epoch, next));
+  ring.desc[0].reading = false;
+  assert(audio_timeline_slot_reusable(&ring, epoch, next));
+  assert(push(next));
+  assert(audio_timeline_slot_reusable(&ring, epoch, next));
+  assert(!audio_timeline_slot_reusable(&ring, epoch, next + 192U * 1024));
+  assert(audio_timeline_slot_reusable(&ring, epoch + 1, next + 1));
+  audio_timeline_clear(&ring);
+  assert(audio_timeline_slot_reusable(&ring, epoch, next + 1));
+}
+
 int main(void) {
+  missing_block(10, 0);
+  missing_block(2, UINT32_MAX - 8123);
   assert(audio_timeline_init(&ring, 192, 1024) == ESP_OK);
+  late_commit();
   resume(stale_rtp, anchor_rtp, fresh_rtp);
   resume(fresh_rtp, stale_rtp - 13224, stale_rtp);
 

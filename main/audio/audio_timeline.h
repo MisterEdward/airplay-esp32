@@ -187,6 +187,10 @@ size_t audio_timeline_trim_for_anchor(audio_timeline_t *timeline,
                                       uint32_t max_ahead);
 
 size_t audio_timeline_free_slots(audio_timeline_t *timeline);
+/* Can this particular RTP be reserved (or accepted as a duplicate)?
+ * A free slot elsewhere is not sufficient in a direct-mapped ring. */
+bool audio_timeline_slot_reusable(audio_timeline_t *timeline, uint32_t epoch,
+                                  uint32_t rtp_start);
 bool audio_timeline_is_nearly_full(audio_timeline_t *timeline);
 
 /* True when `rtp_start` cannot be addressed yet because it carries a different

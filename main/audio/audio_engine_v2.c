@@ -86,6 +86,7 @@ uint32_t audio_engine_v2_begin_epoch(audio_engine_v2_t *engine,
   }
   portENTER_CRITICAL(&engine->publish_lock);
   uint32_t next = audio_epoch_advance(&engine->epoch);
+  __atomic_store_n(&engine->debug_drop_epoch, 0, __ATOMIC_RELEASE);
   audio_timeline_clear_slots(&engine->timeline);
   portEXIT_CRITICAL(&engine->publish_lock);
   /* Outside the critical section: waking a producer blocked on a full
@@ -284,6 +285,7 @@ void audio_engine_v2_set_playing(audio_engine_v2_t *engine, bool playing) {
   engine->playing = playing;
 
   if (!playing) {
+    __atomic_store_n(&engine->debug_drop_epoch, 0, __ATOMIC_RELEASE);
     engine->start_watchdog_armed = false;
     if (engine->scheduler.state != AUDIO_SCHED_PAUSED) {
       audio_scheduler_set_paused(&engine->scheduler, true);
@@ -426,6 +428,19 @@ bool audio_engine_v2_push_pcm(audio_engine_v2_t *engine, uint32_t epoch,
   return true;
 }
 
+bool audio_engine_v2_debug_drop_aac(audio_engine_v2_t *engine, bool arm) {
+  if (!engine || !engine->initialized)
+    return false;
+  const uint32_t epoch = audio_epoch_get(&engine->epoch);
+  if (arm &&
+      (!engine->playing || engine->scheduler.state != AUDIO_SCHED_PLAYING ||
+       engine->timeline.frame_samples != AUDIO_TIMELINE_FRAME_SAMPLES))
+    return false;
+  __atomic_store_n(&engine->debug_drop_epoch, arm ? epoch : 0,
+                   __ATOMIC_RELEASE);
+  return true;
+}
+
 bool audio_engine_v2_push_pcm_wait(audio_engine_v2_t *engine, uint32_t epoch,
                                    uint32_t first_rtp, const int16_t *pcm,
                                    size_t samples, uint8_t channels,
@@ -460,8 +475,19 @@ bool audio_engine_v2_push_pcm_wait(audio_engine_v2_t *engine, uint32_t epoch,
                (unsigned)held, first_rtp);
       audio_timeline_clear(&engine->timeline);
     }
-    if (!audio_timeline_phase_blocked(&engine->timeline, epoch, first_rtp) &&
-        audio_timeline_free_slots(&engine->timeline) > 0U) {
+    if (audio_timeline_slot_reusable(&engine->timeline, epoch, first_rtp)) {
+      // Only the buffered decoder uses this path. Wait for the target slot
+      // before injecting the loss so the ring is under normal backpressure.
+      uint32_t armed = epoch;
+      if (__atomic_load_n(&engine->debug_drop_epoch, __ATOMIC_ACQUIRE) ==
+              epoch &&
+          __atomic_compare_exchange_n(&engine->debug_drop_epoch, &armed, 0,
+                                      false, __ATOMIC_ACQ_REL,
+                                      __ATOMIC_ACQUIRE)) {
+        ESP_LOGW(TAG, "debug drop AAC epoch=%" PRIu32 " rtp=%" PRIu32, epoch,
+                 first_rtp);
+        return false;
+      }
       return audio_engine_v2_push_pcm(engine, epoch, first_rtp, pcm, samples,
                                       channels);
     }
