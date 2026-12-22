@@ -743,6 +743,8 @@ unpaired connections take the session again.
 
 `GET /api/debug/stall?ms=N` stops buffered reads for 0–60000 ms (0 cancels).
 Add `&ptp=N` to drop every clock message for N ms (`ms=0&ptp=12000`: clock only).
+`GET /api/debug/netloss?n=N` drops about 1 in N incoming TCP data segments (0 stops,
+at most 2 min). Without `n` it reports how many it dropped.
 It starts before the next recv, possibly after the current recv returns.
 Use the logged start and end. The TCP connection can still receive bytes
 until its window fills. This does **not** make a blocking recv time out.
