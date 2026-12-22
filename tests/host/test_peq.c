@@ -185,11 +185,12 @@ static double run_rms(const peq_design_t *d, double f, double amp, int *clipped,
   size_t n = 0;
   *clipped = 0;
   *peak = 0;
-  bool first = true;
+  memset(buf, 0, sizeof(buf));
+  peq_process(&rt, d, buf, BLOCK);
+  peq_runtime_reset(&rt); // Skip the warm-up.
   for (int b = 0; b < SECS * FS / BLOCK; b++) {
     sine(buf, BLOCK, f, amp, &phase);
-    peq_process(&rt, first ? d : NULL, buf, BLOCK);
-    first = false;
+    peq_process(&rt, NULL, buf, BLOCK);
     for (int i = 0; i < BLOCK; i++) {
       int16_t s = buf[2 * i];
       if (s == 32767 || s == -32768) {
@@ -276,12 +277,12 @@ static void test_switch_is_smooth(void) {
   double max_slope = 2 * M_PI * 1000.0 / FS * amp; // sine's own max step
   int16_t last = 0;
   double worst = 0;
-  for (int b = 0; b < 60; b++) {
+  for (int b = 0; b < 2000; b++) {
     sine(buf, BLOCK, 1000, amp, &phase);
     const peq_design_t *next = NULL;
-    if (b % 4 == 1) {
+    if (b % 100 == 1) {
       next = &on;
-    } else if (b % 4 == 3) {
+    } else if (b % 100 == 51) {
       next = &off;
     }
     peq_process(&rt, next, buf, BLOCK);
@@ -298,6 +299,55 @@ static void test_switch_is_smooth(void) {
   CHECK(worst < 1.15 * max_slope);
 }
 
+// From a cut in the middle to a boost in the bass, at the levels Astra's
+// review measured 1.78 times full scale. Every step a big one, or a slider's.
+static void test_switch_does_not_ring(void) {
+  static const float bands[][4] = {// from fc, gain -> to fc, gain
+                                   {1000, -6, 60, 6},   {5000, -6, 60, 6},
+                                   {60, 6, 1000, -6},   {8000, 9, 30, 12},
+                                   {60, 3, 60, 4},      {60, 3, 80, 3},
+                                   {1000, -3, 1000, -4}};
+  static const double tones[] = {40, 60, 1000, 5000};
+  for (unsigned c = 0; c < sizeof(bands) / sizeof(bands[0]); c++) {
+    for (unsigned t = 0; t < 4; t++) {
+      for (int q = 1; q <= 4; q *= 4) {
+        peq_design_t a, b;
+        peq_config_t cfg = one_band(PEQ_PK, bands[c][0], bands[c][1], (float)q);
+        peq_design(&cfg, FS, &a);
+        cfg = one_band(PEQ_PK, bands[c][2], bands[c][3], (float)q);
+        peq_design(&cfg, FS, &b);
+        peq_runtime_t rt;
+        peq_runtime_init(&rt);
+        int16_t buf[BLOCK * 2];
+        size_t phase = 0;
+        int peak[3] = {0};
+        for (int k = 0; k < 400; k++) {
+          sine(buf, BLOCK, tones[t], 20000, &phase);
+          peq_process(&rt, k == 0 ? &a : k == 150 ? &b : NULL, buf, BLOCK);
+          const int part = k < 50 ? -1 : k < 150 ? 0 : k < 300 ? 1 : 2;
+          for (int i = 0; part >= 0 && i < BLOCK * 2; i++) {
+            peak[part] = abs(buf[i]) > peak[part] ? abs(buf[i]) : peak[part];
+          }
+        }
+        CHECK(!rt.switching && rt.cur.bq[0][0].b0 == b.bq[0][0].b0);
+        const int steady = peak[0] > peak[2] ? peak[0] : peak[2];
+        CHECK(peak[1] <= steady * 1.05 + 4);
+      }
+    }
+  }
+  // A flush during the warm-up leaves the new design in charge.
+  peq_design_t d;
+  peq_config_t cfg = one_band(PEQ_PK, 60, 6, 1.0f);
+  peq_design(&cfg, FS, &d);
+  peq_runtime_t rt;
+  peq_runtime_init(&rt);
+  int16_t buf[BLOCK * 2] = {0};
+  peq_process(&rt, &d, buf, BLOCK);
+  CHECK(rt.switching && !rt.cur.active);
+  peq_runtime_reset(&rt);
+  CHECK(!rt.switching && rt.cur.active);
+}
+
 int main(void) {
   test_parse();
   test_shapes();
@@ -305,6 +355,7 @@ int main(void) {
   test_process();
   test_bypass_and_silence();
   test_switch_is_smooth();
+  test_switch_does_not_ring();
   if (failures) {
     fprintf(stderr, "peq tests: %d failure(s)\n", failures);
     return 1;

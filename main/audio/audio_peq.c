@@ -402,6 +402,10 @@ void peq_runtime_init(peq_runtime_t *rt) {
 
 void peq_runtime_reset(peq_runtime_t *rt) {
   memset(rt->st, 0, sizeof(rt->st));
+  if (rt->switching) {
+    rt->cur = rt->next;
+    rt->switching = false;
+  }
 }
 
 // Run one channel of a design over a chunk, in place.
@@ -463,17 +467,30 @@ void peq_process(peq_runtime_t *rt, const peq_design_t *next,
     rt->cur = *next; // bypass to bypass: nothing to fade
     next = NULL;
   }
-  bool fade = next != NULL;
+  if (next) {
+    rt->next = *next;
+    memset(rt->next_st, 0, sizeof(rt->next_st));
+    rt->warm = next->active ? PEQ_WARM_FRAMES : 0;
+    rt->switching = true;
+  }
+  float *in = rt->in, *wet = rt->wet, *dry = rt->dry;
+  const bool fade = rt->switching && rt->warm <= 0;
+  if (rt->switching && !fade) {
+    for (int ch = 0; ch < PEQ_CHANNELS; ch++) {
+      for (size_t base = 0; base < frames; base += PEQ_CHUNK) {
+        int n = (int)(frames - base < PEQ_CHUNK ? frames - base : PEQ_CHUNK);
+        for (int k = 0; k < n; k++) {
+          wet[k] = (float)pcm[(base + (size_t)k) * 2 + (size_t)ch];
+        }
+        run_cascade(&rt->next, ch, rt->next_st[ch], wet, n);
+      }
+    }
+    rt->warm -= (int)frames;
+  }
   if (!fade && !rt->cur.active) {
     return; // bypass: bit-exact
   }
-  if (fade && !rt->cur.active) {
-    // Coming out of bypass: the history is stale.  The crossfade starts at
-    // the dry signal, so the cascade's start-up transient is faded in.
-    peq_runtime_reset(rt);
-  }
 
-  float *in = rt->in, *wet = rt->wet, *dry = rt->dry;
 #ifdef CONFIG_FABLE_HIFI
   // In steady state each side needs just one scratch plane. Read both
   // channels before writing either one, including on unaligned tails.
@@ -507,10 +524,6 @@ void peq_process(peq_runtime_t *rt, const peq_design_t *next,
   }
 #endif
   for (int ch = 0; ch < PEQ_CHANNELS; ch++) {
-    peq_state_t old_st[PEQ_MAX_BANDS];
-    if (fade) {
-      memcpy(old_st, rt->st[ch], sizeof(old_st));
-    }
     for (size_t base = 0; base < frames; base += PEQ_CHUNK) {
       int n = (int)(frames - base < PEQ_CHUNK ? frames - base : PEQ_CHUNK);
       bool signal = false;
@@ -522,8 +535,8 @@ void peq_process(peq_runtime_t *rt, const peq_design_t *next,
       memcpy(wet, in, sizeof(float) * (size_t)n);
       if (fade) {
         memcpy(dry, in, sizeof(float) * (size_t)n);
-        run_cascade(&rt->cur, ch, old_st, dry, n);
-        run_cascade(next, ch, rt->st[ch], wet, n);
+        run_cascade(&rt->cur, ch, rt->st[ch], dry, n);
+        run_cascade(&rt->next, ch, rt->next_st[ch], wet, n);
         for (int k = 0; k < n; k++) {
           float t = (float)(base + (size_t)k + 1) / (float)frames;
           wet[k] = dry[k] + (wet[k] - dry[k]) * t;
@@ -555,6 +568,8 @@ void peq_process(peq_runtime_t *rt, const peq_design_t *next,
     }
   }
   if (fade) {
-    rt->cur = *next;
+    rt->cur = rt->next;
+    memcpy(rt->st, rt->next_st, sizeof(rt->st));
+    rt->switching = false;
   }
 }

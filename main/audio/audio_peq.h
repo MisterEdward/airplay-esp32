@@ -16,14 +16,14 @@
  *
  * Runs in the render task on the block that leaves the resampler, before the
  * envelope applies volume and fades.  The filters are processed in float
- * (Direct Form I: the state is the real signal history, so a coefficient
- * change does not upset it), and Fable keeps the result in float through gain.
+ * (Direct Form I), and Fable keeps the result in float through gain.
  * Narrow builds use TPDF dither at the 16-bit boundary.
  *
- * A new design never replaces the old one mid-signal: the render task picks
- * it up at a block boundary and crossfades the old cascade's output into
- * the new one over that block, so changing filters or bypassing them while
- * music plays makes no click.
+ * A new design never replaces the old one mid-signal: it first runs unheard
+ * for PEQ_WARM_FRAMES, from silence, and then one block crossfades from the
+ * old cascade's output to its own. It must not start from the old cascade's
+ * history: a bass boost handed the history of a 1 kHz cut rang to several
+ * times full scale.
  *
  * Pure C, no ESP-IDF: designed and processed on the host in
  * tests/host/test_peq.c.
@@ -86,10 +86,16 @@ typedef struct {
 
 /** Render-side state, owned by the render task. */
 #define PEQ_CHUNK 128
+/** About 85 ms: five time constants of a 95 Hz filter with Q 5. */
+#define PEQ_WARM_FRAMES 4096
 
 typedef struct {
   peq_design_t cur;
   peq_state_t st[PEQ_CHANNELS][PEQ_MAX_BANDS];
+  bool switching; // next is warming up, or crossfades in this block
+  int warm;       // frames next still runs unheard
+  peq_design_t next;
+  peq_state_t next_st[PEQ_CHANNELS][PEQ_MAX_BANDS];
   uint32_t rng; // dither noise
   // Scratch, here rather than on the render task's stack.
 #ifdef CONFIG_FABLE_HIFI
@@ -142,14 +148,14 @@ peq_type_t peq_type_from_name(const char *name);
 /** Initialise the runtime to identity. */
 void peq_runtime_init(peq_runtime_t *rt);
 
-/** Forget the signal history (flush, pause, source switch). */
+/** Forget the signal history (flush, pause, source switch). A design that was
+ *  warming up takes over at once: there is nothing to crossfade. */
 void peq_runtime_reset(peq_runtime_t *rt);
 
 /**
  * Process interleaved stereo in render_sample_t units in place.
  *
- * @param next  a new design to switch to during this block (crossfaded from
- *              the current one), or NULL to keep the current one
+ * @param next  a new design to switch to, or NULL. Not while rt->switching.
  */
 void peq_process(peq_runtime_t *rt, const peq_design_t *next,
                  render_sample_t *pcm, size_t frames);

@@ -52,6 +52,7 @@ int main(void) {
   peq_design_t design = {.active = true, .gain = {.5f, .5f}};
   float pcm[706] = {0};
   peq_process(&rt, &design, pcm, 353);
+  peq_runtime_reset(&rt); // Skip the warm-up.
   pcm[0] = 1;
   pcm[1] = -1;
   peq_process(&rt, NULL, pcm, 353);

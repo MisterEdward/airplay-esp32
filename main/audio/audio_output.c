@@ -376,7 +376,7 @@ static int32_t current_volume_target(audio_source_t src) {
 #ifdef CONFIG_AUDIO_PEQ
 static void peq_render(render_sample_t *pcm, size_t frames) {
   const peq_design_t *next = NULL;
-  if (s_peq_seq != s_peq_seen) {
+  if (s_peq_seq != s_peq_seen && !s_peq.switching) {
     portENTER_CRITICAL(&s_peq_mux);
     s_peq_next = s_peq_latest;
     s_peq_seen = s_peq_seq;
