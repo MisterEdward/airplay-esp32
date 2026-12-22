@@ -15,6 +15,7 @@
 
 typedef struct {
   int16_t *pcm; // The block being filled, one storage block in PSRAM.
+  int16_t *old; // Another, to read the old track from the ring.
   bool active;
   uint32_t epoch;
   uint8_t channels;
@@ -41,13 +42,20 @@ bool audio_splice_push(audio_splice_t *splice, audio_engine_v2_t *engine,
 size_t audio_splice_flush(audio_splice_t *splice, audio_engine_v2_t *engine,
                           uint32_t epoch, uint32_t flush_rtp);
 
-// Does the frame at `rtp` start inside the frame before it, at `last_rtp`? Then
-// it is the first of the next track, and what the old one's last block holds
-// past `rtp` is not to be heard. The iPhone announces that position
-// (flushFromTS), the Mac does not.
+// Is the frame at `rtp`, after the one at `last_rtp`, the first of the next
+// track? A track rarely ends on the border of a block, so the next one starts
+// inside the old one's last block, or up to 0.7 s before what was already sent
+// of it (AutoMix). Both senders report that track's start at this very RTP.
+// The iPhone announces the forward case (flushFromTS), the Mac does not.
 bool audio_splice_track_start(const audio_splice_t *splice,
                               const audio_engine_v2_t *engine,
                               uint32_t last_rtp, uint32_t rtp);
+
+// Drop the old track from `rtp` on. A decoder that starts afresh fades its
+// first frame in, so mix the old track into it, fading out the same way.
+void audio_splice_track_cut(audio_splice_t *splice, audio_engine_v2_t *engine,
+                            uint32_t epoch, uint32_t rtp, int16_t *pcm,
+                            size_t samples, uint8_t channels);
 
 // seek_mode?trackcut. Applies at the next track.
 void audio_splice_set_track_cut(bool enabled);

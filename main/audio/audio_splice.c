@@ -3,6 +3,7 @@
 #include "audio_splice.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,6 +11,10 @@
 #include "esp_log.h"
 
 #define FRAME AUDIO_TIMELINE_FRAME_SAMPLES
+
+// Audio that must stay queued ahead of a cut further back, about 90 ms, for
+// the new track to be decoded and queued behind it.
+#define CUT_LEAD 4096
 
 static const char *TAG = "audio_splice";
 
@@ -40,10 +45,12 @@ bool audio_splice_init(audio_splice_t *s) {
   const size_t bytes = FRAME * AUDIO_V2_MAX_CHANNELS * sizeof(*s->pcm);
 #ifdef CONFIG_SPIRAM
   s->pcm = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  s->old = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else
   s->pcm = malloc(bytes);
+  s->old = malloc(bytes);
 #endif
-  return s->pcm != NULL;
+  return s->pcm && s->old;
 }
 
 // Before the first start a block of another phase is a leftover of a seek,
@@ -60,9 +67,16 @@ bool audio_splice_ready(const audio_splice_t *s, const audio_engine_v2_t *e) {
 bool audio_splice_track_start(const audio_splice_t *s,
                               const audio_engine_v2_t *e, uint32_t last_rtp,
                               uint32_t rtp) {
-  const uint32_t step = rtp - last_rtp;
-  return step > 0 && step < FRAME && audio_splice_get_track_cut() &&
-         audio_splice_ready(s, e);
+  const int32_t step = (int32_t)(rtp - last_rtp);
+  if (step % (int32_t)FRAME == 0 || step >= (int32_t)FRAME ||
+      step < -(int32_t)(FRAME * AUDIO_V2_TIMELINE_BLOCKS) ||
+      !audio_splice_get_track_cut() || !audio_splice_ready(s, e)) {
+    return false;
+  }
+  // Too late to go back: let the old track play out, as join does.
+  const uint32_t cursor =
+      __atomic_load_n(&e->scheduler.cursor_rtp, __ATOMIC_RELAXED);
+  return step > 0 || (int32_t)(rtp - cursor) >= CUT_LEAD;
 }
 
 static void begin(audio_splice_t *s, uint32_t epoch, uint8_t channels,
@@ -100,6 +114,41 @@ size_t audio_splice_flush(audio_splice_t *s, audio_engine_v2_t *e,
              s->fill);
   }
   return dropped;
+}
+
+void audio_splice_track_cut(audio_splice_t *s, audio_engine_v2_t *e,
+                            uint32_t epoch, uint32_t rtp, int16_t *pcm,
+                            size_t samples, uint8_t channels) {
+  size_t done = 0;
+  while (s->old && channels == e->format.channels && done < samples) {
+    const uint32_t at = rtp + (uint32_t)done;
+    const int16_t *old = s->old;
+    uint32_t start = s->start;
+    uint32_t end = s->start + s->fill;
+    if (s->active && s->epoch == epoch && (int32_t)(at - start) >= 0) {
+      old = s->pcm; // The block in hand, which the ring does not have yet.
+    } else if (audio_timeline_copy_block(&e->timeline, epoch, at, s->old,
+                                         channels, &start)) {
+      end = start + FRAME;
+    } else {
+      break;
+    }
+    if ((int32_t)(end - at) <= 0) {
+      break; // The old track ends here.
+    }
+    for (uint32_t i = at - start; i < end - start && done < samples;
+         i++, done++) {
+      const float c =
+          cosf(((float)done + 0.5f) * (float)M_PI_2 / (float)samples);
+      for (uint8_t ch = 0; ch < channels; ch++) {
+        const float v = (float)pcm[done * channels + ch] +
+                        (float)old[i * channels + ch] * c * c;
+        pcm[done * channels + ch] =
+            (int16_t)lrintf(fminf(fmaxf(v, -32768.f), 32767.f));
+      }
+    }
+  }
+  (void)audio_splice_flush(s, e, epoch, rtp);
 }
 
 bool audio_splice_push(audio_splice_t *s, audio_engine_v2_t *e, uint32_t epoch,

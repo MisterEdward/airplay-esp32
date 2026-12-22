@@ -3,6 +3,7 @@
 // ring. Each sample carries its own RTP and which stream it came from, so a
 // sample at the wrong place, a repeat and a hole all show.
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 
 #include "fakes_timeline.h"
@@ -81,7 +82,23 @@ static void start(uint32_t first) {
 
 static void stop(void) {
   free(s.pcm);
+  free(s.old);
   audio_engine_v2_deinit(&e);
+}
+
+// The new track's first frame, faded in as a fresh decoder does, comes out
+// whole where the old track still has audio.
+static void track_cut(uint32_t rtp, int32_t step) {
+  int16_t pcm[2048];
+  for (unsigned i = 0; i < 1024; i++) {
+    const double w = sin((i + 0.5) * M_PI_2 / 1024);
+    pcm[2 * i] = (int16_t)lrint(left(rtp + i) * w * w);
+    pcm[2 * i + 1] = (int16_t)lrint(1000 * w * w);
+  }
+  audio_splice_track_cut(&s, &e, id, rtp, pcm, 1024, 2);
+  for (int i = 0; audio_splice_get_enabled() && i < 1024 - step && i < 1024;
+       i++)
+    assert(abs(pcm[2 * i] - left(rtp + (uint32_t)i)) <= 1);
 }
 
 // Fill the ring, step, then let the decoder run `rate` frames per read.
@@ -99,13 +116,18 @@ static heard_t run(uint32_t first, int32_t step, bool flush, unsigned rate) {
         const uint32_t last = next - (uint32_t)step;
         assert(!audio_splice_track_start(&s, &e, next, next));
         assert(!audio_splice_track_start(&s, &e, next - 1024, next));
-        assert(!audio_splice_track_start(&s, &e, next + 1, next));
+        assert(!audio_splice_track_start(&s, &e, next + 1024, next));
+        assert(!audio_splice_track_start(&s, &e, next + 200 * 1024 + 1, next));
         audio_splice_set_track_cut(false);
         assert(!audio_splice_track_start(&s, &e, last, next));
         audio_splice_set_track_cut(true);
+        e.scheduler.cursor_rtp = next - 4095;
+        assert(audio_splice_track_start(&s, &e, last, next) ==
+               (step > 0 && audio_splice_get_enabled()));
+        e.scheduler.cursor_rtp = read_rtp;
         assert(audio_splice_track_start(&s, &e, last, next) ==
                audio_splice_get_enabled());
-        audio_splice_flush(&s, &e, id, next);
+        track_cut(next, step);
         due = false;
       }
       // With no timeout a full ring sends the frame back, and the block in
@@ -130,15 +152,26 @@ static void recorded_steps(void) {
     int32_t step;
     bool flush;
   } steps[] = {
-      {4000204559U, -19090, false}, {4083422569U, -6827, false},
-      {4110446367U, -11408, false}, {1039213309U, -4664, false},
-      {2569192304U, -3204, false},  {403092784U, -7851, false},
-      {396455899U, 261, true},      {408443765U, 581, true},
-      {480210290U, 509, true},      {3228508643U, 923, true},
-      {3000U, 261, true},           {3000U, -4664, false},
-      {3451416983U, 121, true},     {2183922324U, 222, true},
-      {4191360637U, 778, true},     {2541288960U, 298, true},
+      {4000204559U, -19090, true},
+      {4083422569U, -6827, true},
+      {4110446367U, -11408, true},
+      {1039213309U, -4664, true},
+      {2569192304U, -3204, true},
+      {403092784U, -7851, true},
+      {396455899U, 261, true},
+      {408443765U, 581, true},
+      {480210290U, 509, true},
+      {3228508643U, 923, true},
+      {3000U, 261, true},
+      {3000U, -4664, false},
+      {3451416983U, 121, true},
+      {2183922324U, 222, true},
+      {4191360637U, 778, true},
+      {2541288960U, 298, true},
       {476392707U, 603, true},
+      {195939014U, -26681, true},
+      {UINT32_MAX - 900U, -32158, true},
+      {2259838911U, -32158, false},
   };
   for (unsigned i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
     const uint32_t first =

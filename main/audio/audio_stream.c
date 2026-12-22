@@ -329,10 +329,11 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
     return false;
   }
 
-  // The old track ends here, inside a block already queued.
+  // The old track ends here, inside audio already queued.
   if (track_start) {
-    (void)audio_splice_flush(&state->splice, &state->engine_v2, packet->epoch,
-                             rtp);
+    audio_splice_track_cut(&state->splice, &state->engine_v2, packet->epoch,
+                           rtp, decode_buffer, (size_t)decoded_samples,
+                           (uint8_t)channels);
   }
 
   // Record actual grid conflicts in either direction after both gates. Only a
