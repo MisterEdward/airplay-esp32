@@ -317,8 +317,8 @@ static void late_start_update(audio_engine_v2_t *engine, int64_t output_ns) {
                             map->playout_offset_ns -
                             samples_to_ns(hold - map->anchor_rtp, rate);
     if (shift_ns > 0 || late_ns > LATE_START_GRACE_MS * 1000000LL) {
-      const bool found = audio_timeline_find_contiguous_from(
-          &engine->timeline, s->epoch, hold, 1U, INT32_MAX, &next);
+      const bool found =
+          audio_timeline_find_next(&engine->timeline, s->epoch, hold, &next);
       const int64_t ahead_ns = found ? samples_to_ns(next - hold, rate) : 0;
       map->anchor_network_ns =
           engine->late_original_ns +

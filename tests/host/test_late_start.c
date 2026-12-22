@@ -172,7 +172,7 @@ int main(void) {
   realtime(2935635433U, 2935732306U, 300);
   realtime(4058488010U, 4058584685U, 325);
   // Times count from the anchor command at 3745526.
-  const uint32_t seek = 1275629100U;
+  enum { seek = 1275629100U };
   static const burst_t recorded[] = {{5560, 7930, 1275629059U, 82},
                                      {7930, 8000, 1275776515U, 11},
                                      {8000, 13010, 1275824643U, 267},
@@ -222,6 +222,29 @@ int main(void) {
   now = RUN("wrap", true, UINT32_MAX - 1999U, wrap, 9000);
   assert(now.first == UINT32_MAX - 1999U && now.start_ms < 4200 &&
          now.silent_ms == 0);
+
+  // The sender skipped more than the ring holds (192 blocks), also when the
+  // first piece is a lone packet, and across the wrap.
+  static const uint32_t anchors[] = {seek, UINT32_MAX - 300000U};
+  for (unsigned a = 0; a < 2; a++) {
+    for (unsigned skip = 191; skip <= 400; skip += skip < 194 ? 1 : 103) {
+      const burst_t far[] = {
+          {6000, 6300, anchors[a] + skip * 1024, 192},
+          {6300, 14000, anchors[a] + (skip + 192) * 1024, 500}};
+      now = RUN("skipped past the ring", true, anchors[a], far, 12000);
+      assert(now.first == anchors[a] + skip * 1024);
+      // At once if it is overdue, on its own time if it is not yet.
+      const double due = 149 + skip * 1024 * 1000.0 / RATE;
+      const double from = due > 6000 ? due : 6000;
+      assert(now.start_ms > from - 1 && now.start_ms < from + 100);
+      assert(now.silent_ms == 0);
+    }
+  }
+  static const burst_t far_lone[] = {{6000, 6001, seek + 200U * 1024, 1},
+                                     {6001, 6300, seek + 450U * 1024, 192},
+                                     {6300, 14000, seek + 642U * 1024, 500}};
+  now = RUN("lone, then far", true, seek, far_lone, 12000);
+  assert(now.first == seek + 450U * 1024 && now.start_ms < 10650 && now.silent_ms == 0);
 
   puts("Late and realtime start tests passed");
   return 0;

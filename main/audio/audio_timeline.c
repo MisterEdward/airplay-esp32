@@ -766,6 +766,30 @@ done:
   return ok;
 }
 
+bool audio_timeline_find_next(audio_timeline_t *t, uint32_t epoch,
+                              uint32_t target, uint32_t *start_rtp) {
+  if (!t || !t->desc || !start_rtp) {
+    return false;
+  }
+  portENTER_CRITICAL(&t->lock);
+  bool ok = find_covering_or_next_locked(t, epoch, target, start_rtp);
+  if (!ok && t->base_valid && t->base_epoch == epoch) {
+    for (uint16_t i = 0; i < t->capacity; ++i) {
+      const audio_timeline_desc_t *d = &t->desc[i];
+      if (!d->used || d->writing || d->epoch != epoch ||
+          rtp_diff(d->rtp_start, target) <= 0) {
+        continue;
+      }
+      if (!ok || rtp_diff(d->rtp_start, *start_rtp) < 0) {
+        *start_rtp = d->rtp_start;
+        ok = true;
+      }
+    }
+  }
+  portEXIT_CRITICAL(&t->lock);
+  return ok;
+}
+
 bool audio_timeline_has_playable_from(audio_timeline_t *t, uint32_t epoch,
                                       uint32_t target) {
   if (!t || !t->desc) {

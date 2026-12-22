@@ -237,6 +237,10 @@ bool audio_timeline_find_contiguous_from(audio_timeline_t *timeline,
                                          uint32_t required_samples,
                                          uint32_t max_future_samples,
                                          uint32_t *start_rtp);
+// The nearest audio from target_rtp on, however far ahead. The search above
+// covers one ring of positions, but a sender can skip more than that.
+bool audio_timeline_find_next(audio_timeline_t *timeline, uint32_t epoch,
+                              uint32_t target_rtp, uint32_t *start_rtp);
 bool audio_timeline_has_playable_from(audio_timeline_t *timeline,
                                       uint32_t epoch, uint32_t target_rtp);
 /* With `conceal_missing`, silence stands in for missing blocks and the audio
