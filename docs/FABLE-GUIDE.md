@@ -696,6 +696,16 @@ forced play command. Test an idle transition with
 `scripts/fable/test_raop_handoff.py` and simulated clock loss with
 `tests/host/run.sh`.
 
+**RTP steps inside a song.** An iPhone sometimes steps its RTP by part of a
+1024-sample frame without a flush or a new epoch. `audio_splice.c` cuts the new
+frames on the ring's existing grid, so nothing waits. A step back keeps the
+audio already queued and drops the overlap; a deferred flush in the middle of a
+block keeps the samples ahead of the cut. `audio_splice: join` or `cut` in the
+journal marks one. `seek_mode?splice=0` restores the old wait, and only then do
+the next two causes normally appear. `seek_mode?step=N` shifts the RTP of all
+later frames of the current epoch by N samples to fake a step; playback stays
+off by N until the next seek, so do not use it in a group.
+
 `track_phase` means the next decoded AAC packet matched a deferred
 `flushFromTS` and was blocked by the outgoing track's 1024-sample grid.
 Only a gap at the end of the last published block qualifies. This evidence
