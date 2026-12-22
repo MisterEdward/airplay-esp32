@@ -712,7 +712,11 @@ size_t audio_scheduler_render(audio_scheduler_t *scheduler,
        * not enough: playback underruns on the very next callback, re-enters
        * preroll and starts again, which is the double `start decision' plus
        * conceal seen after a seek.  Require a quarter of the configured
-       * preroll so arriving AAC frames have somewhere to land first. */
+       * preroll so arriving AAC frames have somewhere to land first.
+       *
+       * Only audio that is due now: taking a block up to one render ahead
+       * played it that much early, up to 8 ms, for the servo or a step to work
+       * off.  The next render reaches it on time. */
       uint32_t fallback_samples = scheduler->preroll_samples / 4U;
       if (fallback_samples < AUDIO_V2_BLOCK_SAMPLES) {
         fallback_samples = AUDIO_V2_BLOCK_SAMPLES;
@@ -720,10 +724,9 @@ size_t audio_scheduler_render(audio_scheduler_t *scheduler,
       if (fallback_due) {
         scheduler->fallback_attempts++;
       }
-      if (fallback_due &&
-          audio_timeline_find_contiguous_from(
-              timeline, scheduler->epoch, wanted_rtp, fallback_samples,
-              AUDIO_V2_BLOCK_SAMPLES, &start_rtp)) {
+      if (fallback_due && audio_timeline_find_contiguous_from(
+                              timeline, scheduler->epoch, wanted_rtp,
+                              fallback_samples, 0U, &start_rtp)) {
         scheduler->cursor_rtp = start_rtp;
         /* O(1) recovery jump: skipped READY slots are reclaimed lazily. */
         audio_timeline_set_playback_floor(timeline, scheduler->epoch,

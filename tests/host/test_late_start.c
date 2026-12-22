@@ -129,7 +129,48 @@ static heard_t show(const char *name, bool local, uint32_t anchor,
 #define RUN(name, local, anchor, b, end) \
   show(name, local, anchor, b, sizeof(b) / sizeof((b)[0]), end)
 
+// Mac realtime starts on record. The sender's first packet is due ~2 s after
+// it is sent, so the fallback is long due when the schedule comes near it.
+// `early` is how far ahead of the schedule the start took that packet.
+static void realtime(uint32_t anchor, uint32_t first, uint32_t early) {
+  const audio_format_t format = {.sample_rate = RATE, .channels = 2};
+  const int64_t base_ns = 70343539476879LL;
+  fake_now_us = 1000000;
+  assert(audio_engine_v2_init(&e, &format, 352, 512) == ESP_OK);
+  const uint32_t id = audio_engine_v2_begin_epoch(&e, fake_now_us);
+  // Phase of the render blocks as recorded: one falls `early` before `first`.
+  const uint32_t phase = (first - anchor + 11025 - early) % READ;
+  assert(audio_engine_v2_set_anchor(&e, anchor, (uint64_t)base_ns, 250000000));
+  audio_engine_v2_set_playing(&e, true);
+  int16_t pcm[2 * READ];
+  for (unsigned b = 0; b < 250; b++) {
+    for (unsigned i = 0; i < READ; i++)
+      pcm[2 * i] = pcm[2 * i + 1] = left(first + b * READ + i);
+    assert(audio_engine_v2_push_pcm(&e, id, first + b * READ, pcm, READ, 2));
+  }
+  for (uint64_t frame = phase; e.scheduler.state != AUDIO_SCHED_PLAYING;
+       frame += READ) {
+    assert(frame < 3 * RATE);
+    fake_now_us = 1000000 + (int64_t)(frame * 1000000 / RATE);
+    const int64_t at_ns =
+        base_ns + (int64_t)((frame * 1000000000ULL + RATE - 1) / RATE);
+    assert(audio_engine_v2_render(&e, at_ns, "ptp", pcm, READ) == READ);
+  }
+  const int32_t ahead =
+      (int32_t)(e.scheduler.cursor_rtp - READ - e.scheduler.wanted_rtp);
+  fprintf(stderr, "realtime: recorded %u samples early, now %d\n", early,
+          (int)ahead);
+  assert(ahead == 0 && pcm[0] == left(e.scheduler.wanted_rtp));
+  assert(e.scheduler.wanted_rtp - first < READ);
+  audio_engine_v2_deinit(&e);
+}
+
 int main(void) {
+  realtime(2954224741U, 2954314392U, 317);
+  realtime(3614372078U, 3614469007U, 110);
+  realtime(62441867U, 62538537U, 213);
+  realtime(2935635433U, 2935732306U, 300);
+  realtime(4058488010U, 4058584685U, 325);
   // Times count from the anchor command at 3745526.
   const uint32_t seek = 1275629100U;
   static const burst_t recorded[] = {{5560, 7930, 1275629059U, 82},
@@ -182,6 +223,6 @@ int main(void) {
   assert(now.first == UINT32_MAX - 1999U && now.start_ms < 4200 &&
          now.silent_ms == 0);
 
-  puts("Late start tests passed");
+  puts("Late and realtime start tests passed");
   return 0;
 }
