@@ -262,9 +262,8 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
     return false;
   }
 
-  // The first frame of the next track, where the sender said the old one ends.
-  // A restarted decoder plays it without the old track's tail mixed in, so
-  // there is nothing to silence.
+  // The first frame of the next track. A restarted decoder plays it without the
+  // old track's tail mixed in, so there is nothing to silence.
   const bool track_start =
       state->aac_diag_rtp_valid && state->aac_diag_epoch == packet->epoch &&
       audio_splice_track_start(&state->splice, &state->engine_v2,

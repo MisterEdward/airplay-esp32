@@ -27,7 +27,6 @@
 #include "audio_output.h"
 #include "apap_time.h"
 #include "audio_receiver.h"
-#include "audio_splice.h"
 #include "audio_stream.h"
 #ifdef CONFIG_BT_A2DP_ENABLE
 #include "dac.h"
@@ -2847,9 +2846,9 @@ static bool apply_flushbuffered(rtsp_conn_t *conn, const uint8_t *body,
       // Measured on the iPhone (docs/FABLE-GUIDE.md section 3): the range
       // [fromSeq, untilSeq) names packets the sender never sends, and the
       // next track arrives at flushFromTS, inside the old track's last frame.
-      // The decode task cuts there when that very frame comes. Upstream's
-      // engine cuts at flushUntilTS, seconds into the next track.
-      audio_splice_note_track_end((uint32_t)flush_from_ts);
+      // The decode task cuts there when that frame comes, announced or not
+      // (audio_splice_track_start). Upstream's engine cuts at flushUntilTS,
+      // seconds into the next track. Only the gap diagnostics use this.
     } else {
       has_until = !got_from_seq && got_until_seq;
       immediate_until_seq = (uint32_t)flush_until_seq;

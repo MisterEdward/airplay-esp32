@@ -41,12 +41,10 @@ bool audio_splice_push(audio_splice_t *splice, audio_engine_v2_t *engine,
 size_t audio_splice_flush(audio_splice_t *splice, audio_engine_v2_t *engine,
                           uint32_t epoch, uint32_t flush_rtp);
 
-// Where the sender says its current track ends (flushFromTS). Any task.
-void audio_splice_note_track_end(uint32_t rtp);
-
-// Is the frame at `rtp` the first of the next track, inside the last block of
-// the old one? What that block holds past `rtp` is not to be heard. True once
-// per announcement.
+// Does the frame at `rtp` start inside the frame before it, at `last_rtp`? Then
+// it is the first of the next track, and what the old one's last block holds
+// past `rtp` is not to be heard. The iPhone announces that position
+// (flushFromTS), the Mac does not.
 bool audio_splice_track_start(const audio_splice_t *splice,
                               const audio_engine_v2_t *engine,
                               uint32_t last_rtp, uint32_t rtp);

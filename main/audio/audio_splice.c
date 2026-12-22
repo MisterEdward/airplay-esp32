@@ -33,17 +33,6 @@ bool audio_splice_get_track_cut(void) {
   return __atomic_load_n(&track_cut, __ATOMIC_RELAXED);
 }
 
-static portMUX_TYPE track_mux = portMUX_INITIALIZER_UNLOCKED;
-static bool track_end_valid;
-static uint32_t track_end_rtp;
-
-void audio_splice_note_track_end(uint32_t rtp) {
-  portENTER_CRITICAL(&track_mux);
-  track_end_rtp = rtp;
-  track_end_valid = true;
-  portEXIT_CRITICAL(&track_mux);
-}
-
 bool audio_splice_init(audio_splice_t *s) {
   if (s->pcm) {
     return true;
@@ -72,17 +61,8 @@ bool audio_splice_track_start(const audio_splice_t *s,
                               const audio_engine_v2_t *e, uint32_t last_rtp,
                               uint32_t rtp) {
   const uint32_t step = rtp - last_rtp;
-  if (step == 0 || step >= FRAME || !audio_splice_get_track_cut() ||
-      !audio_splice_ready(s, e)) {
-    return false;
-  }
-  portENTER_CRITICAL(&track_mux);
-  const bool match = track_end_valid && rtp == track_end_rtp;
-  if (match) {
-    track_end_valid = false;
-  }
-  portEXIT_CRITICAL(&track_mux);
-  return match;
+  return step > 0 && step < FRAME && audio_splice_get_track_cut() &&
+         audio_splice_ready(s, e);
 }
 
 static void begin(audio_splice_t *s, uint32_t epoch, uint8_t channels,
