@@ -15,6 +15,12 @@
 #define HAP_PAIRINGS_MAX   16
 #define HAP_PAIRING_ID_MAX 64
 
+// Whoever proved its key in pair-verify. An empty id means nobody did.
+typedef struct {
+  char id[HAP_PAIRING_ID_MAX + 1];
+  uint8_t pk[32];
+} hap_controller_t;
+
 size_t hap_pairings_add_remove(const uint8_t *req, size_t req_len, uint8_t *out,
                                size_t cap);
 size_t hap_pairings_list(uint8_t *out, size_t cap);

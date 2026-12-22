@@ -99,8 +99,7 @@ esp_err_t hap_pair_verify_m1(hap_session_t *session, const char *device_id,
   return ok ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-static bool check_controller(const hap_session_t *s, const uint8_t *plain,
-                             size_t n) {
+static bool check_controller(hap_session_t *s, const uint8_t *plain, size_t n) {
   size_t id_len, sig_len;
   if (!tlv8_valid_single(plain, n))
     return false;
@@ -114,7 +113,13 @@ static bool check_controller(const hap_session_t *s, const uint8_t *plain,
   memcpy(transcript, s->client_public_key, 32);
   memcpy(transcript + 32, id, id_len);
   memcpy(transcript + 32 + id_len, s->session_public_key, 32);
-  return crypto_sign_verify_detached(sig, transcript, 64 + id_len, pk) == 0;
+  if (crypto_sign_verify_detached(sig, transcript, 64 + id_len, pk) != 0)
+    return false;
+  // The lookup accepted the id, so it fits and has no zero byte inside.
+  memcpy(s->controller.id, id, id_len);
+  s->controller.id[id_len] = '\0';
+  memcpy(s->controller.pk, pk, sizeof(pk));
+  return true;
 }
 
 esp_err_t hap_pair_verify_m3(hap_session_t *session, const uint8_t *input,
@@ -126,6 +131,7 @@ esp_err_t hap_pair_verify_m3(hap_session_t *session, const uint8_t *input,
   bool pending = session->verify_tlv_pending &&
                  session->pair_verify_state == PAIR_VERIFY_STATE_M2;
   session->verify_tlv_pending = false;
+  session->controller = (hap_controller_t){0};
   size_t state_len, encrypted_len;
   const uint8_t *state =
       tlv8_find(input, input_len, TLV_TYPE_STATE, &state_len);

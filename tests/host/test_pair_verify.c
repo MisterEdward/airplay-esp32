@@ -85,6 +85,8 @@ static void trial(enum trial mode) {
   assert(!s.verify_tlv_pending && !memcmp(resp, "\x06\x01\x04", 3));
   if (mode == OK) {
     assert(result == ESP_OK && n == 3 && s.session_established);
+    assert(!strcmp(s.controller.id, (const char *)id) &&
+           !memcmp(s.controller.pk, pk, 32));
     assert(!s.encrypt_nonce && !s.decrypt_nonce && !s.pair_setup_transient);
     assert(!memcmp(s.shared_secret, secret, 32));
     derive(key, secret, "Control-Salt", "Control-Read-Encryption-Key");
@@ -93,6 +95,7 @@ static void trial(enum trial mode) {
     assert(!memcmp(key, s.decrypt_key, 32));
   } else {
     assert(result != ESP_OK && n == 6 && !s.session_established);
+    assert(!s.controller.id[0]);
     assert(!memcmp(resp + 3, "\x07\x01\x02", 3));
     assert(sodium_is_zero(s.shared_secret, 32) &&
            sodium_is_zero(s.encrypt_key, 32));

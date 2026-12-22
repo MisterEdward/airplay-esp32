@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include "esp_err.h"
+#include "hap_pairings.h"
 
 /**
  * HAP (HomeKit Accessory Protocol) implementation for AirPlay 2
@@ -59,6 +60,9 @@ typedef struct {
   int pair_setup_state;
   bool pair_setup_transient;
   bool session_established;
+  // Set by pair-verify only. Transient pair-setup uses a public PIN and
+  // identifies nobody.
+  hap_controller_t controller;
 
   // SRP session for pair-setup
   struct srp_session *srp;
