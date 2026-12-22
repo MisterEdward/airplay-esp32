@@ -46,7 +46,8 @@ size_t audio_splice_flush(audio_splice_t *splice, audio_engine_v2_t *engine,
 // track? A track rarely ends on the border of a block, so the next one starts
 // inside the old one's last block, or up to 0.7 s before what was already sent
 // of it (AutoMix). Both senders report that track's start at this very RTP.
-// The iPhone announces the forward case (flushFromTS), the Mac does not.
+// The iPhone announces the forward case (flushFromTS), the Mac only
+// sometimes.
 bool audio_splice_track_start(const audio_splice_t *splice,
                               const audio_engine_v2_t *engine,
                               uint32_t last_rtp, uint32_t rtp);
