@@ -74,6 +74,11 @@ $CC $FLAGS -I main/hap tests/host/test_pairings.c main/hap/hap_pairings.c \
 "$out/test_pairings"
 "$out/test_apap_probe"
 "$out/test_seek_gate"
+# Functions of the receiver and the RTSP server, with fakes around them.
+python3 tests/host/extract.py main/audio/audio_receiver.c arm_anchor \
+  render_arm_anchor anchor_request_t publish_anchor >"$out/anchor.inc"
+$CC $FLAGS -I "$out" tests/host/test_anchor_arm.c -o "$out/test_anchor_arm"
+"$out/test_anchor_arm"
 # Engine v2 event snapshots with a fake monotonic clock.
 mkdir "$out/freertos"
 touch "$out/freertos/portmacro.h" "$out/freertos/semphr.h"

@@ -200,6 +200,13 @@ static esp_err_t audio_receiver_ensure_engine_v2(audio_stream_type_t type) {
   return ESP_OK;
 }
 
+// Whoever changes the pending anchor or acts on it holds this. The render task
+// arms one as soon as the clock allows, which could otherwise fall between the
+// control task's "not armed yet" and its clearing of the old map: that wiped
+// the map just installed, and nothing armed it again (silence until the next
+// anchor). The render task only tries: it asks again 8 ms later.
+static SemaphoreHandle_t anchor_mutex;
+
 // Discard everything buffered for the buffered path and wait for a fresh
 // anchor.  Advancing the epoch invalidates in-flight decode jobs and the whole
 // timeline in one step, so no stale PCM can reach the new segment.
@@ -209,6 +216,7 @@ static void audio_receiver_reset_engine_v2(void) {
     return;
   }
   audio_decode_worker_discard_pending(receiver.decode_worker);
+  xSemaphoreTake(anchor_mutex, portMAX_DELAY);
   audio_trace_epoch(
       audio_engine_v2_begin_epoch(&receiver.engine_v2, esp_timer_get_time()));
   // aac_diag_rtp_valid stays set: the first frame of the new epoch then
@@ -218,6 +226,7 @@ static void audio_receiver_reset_engine_v2(void) {
   // aac_prime_left is left alone too: the decode worker owns it under the
   // decoder mutex, and may already have primed a frame of the new epoch.
   receiver.engine_v2_anchor_pending = false;
+  xSemaphoreGive(anchor_mutex);
   receiver.handover = (audio_handover_t){0};
 }
 
@@ -288,10 +297,8 @@ static int64_t anchor_local_us(void) {
   return (receiver.timing.anchor_local_time_ns + shift_ns) / 1000LL;
 }
 
-// Keeps the pending anchor's fields together.
-static portMUX_TYPE anchor_mux = portMUX_INITIALIZER_UNLOCKED;
-
-static void audio_receiver_arm_engine_v2_anchor(void) {
+// Caller holds anchor_mutex.
+static void arm_anchor(void) {
   if (!receiver.engine_v2_anchor_pending) {
     return;
   }
@@ -310,21 +317,50 @@ static void audio_receiver_arm_engine_v2_anchor(void) {
   if (!usable) {
     return;
   }
-  // The RTSP task may be writing a newer anchor right now.
-  portENTER_CRITICAL(&anchor_mux);
-  const bool pending = receiver.engine_v2_anchor_pending;
-  const uint32_t rtp = receiver.engine_v2_anchor_rtp;
-  const uint64_t network_ns = receiver.engine_v2_anchor_network_ns;
-  const int64_t playout_offset_ns = receiver.engine_v2_playout_offset_ns;
-  const bool anchor_local = receiver.engine_v2_anchor_local;
-  portEXIT_CRITICAL(&anchor_mux);
-  if (pending && audio_engine_v2_set_anchor(&receiver.engine_v2, rtp,
-                                            network_ns, playout_offset_ns)) {
-    if (anchor_local && receiver.stream == receiver.buffered_stream) {
+  if (audio_engine_v2_set_anchor(&receiver.engine_v2,
+                                 receiver.engine_v2_anchor_rtp,
+                                 receiver.engine_v2_anchor_network_ns,
+                                 receiver.engine_v2_playout_offset_ns)) {
+    if (receiver.engine_v2_anchor_local &&
+        receiver.stream == receiver.buffered_stream) {
       audio_engine_v2_allow_late_start(&receiver.engine_v2);
     }
     receiver.engine_v2_anchor_pending = false;
   }
+}
+
+static void render_arm_anchor(void) {
+  if (receiver.engine_v2_anchor_pending &&
+      xSemaphoreTake(anchor_mutex, 0) == pdTRUE) {
+    arm_anchor();
+    xSemaphoreGive(anchor_mutex);
+  }
+}
+
+typedef struct {
+  uint32_t rtp;
+  uint64_t network_ns;
+  uint64_t clock_id; // 0 on the AirPlay 1 sync path, which runs on NTP
+  int64_t playout_offset_ns;
+  bool local;
+} anchor_request_t;
+
+static void publish_anchor(const anchor_request_t *a) {
+  xSemaphoreTake(anchor_mutex, portMAX_DELAY);
+  receiver.engine_v2_anchor_rtp = a->rtp;
+  receiver.engine_v2_anchor_network_ns = a->network_ns;
+  receiver.engine_v2_anchor_local = a->local;
+  receiver.engine_v2_anchor_uses_ptp = a->clock_id != 0;
+  receiver.engine_v2_anchor_clock_id = a->clock_id;
+  receiver.engine_v2_playout_offset_ns = a->playout_offset_ns;
+  receiver.engine_v2_anchor_pending = true;
+  arm_anchor();
+  if (receiver.engine_v2_anchor_pending) {
+    // No usable clock yet.  Keep the buffered PCM and wait rather than
+    // discarding a full pre-buffer.
+    audio_engine_v2_wait_for_anchor(&receiver.engine_v2, esp_timer_get_time());
+  }
+  xSemaphoreGive(anchor_mutex);
 }
 
 esp_err_t audio_receiver_init(void) {
@@ -332,6 +368,9 @@ esp_err_t audio_receiver_init(void) {
     return ESP_OK;
   }
 
+  if (!anchor_mutex && !(anchor_mutex = xSemaphoreCreateMutex())) {
+    return ESP_ERR_NO_MEM;
+  }
   receiver.realtime_stream = audio_stream_create_realtime();
   if (receiver.realtime_stream) {
     receiver.realtime_stream->ctx = &receiver;
@@ -745,24 +784,11 @@ void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
     const int64_t playout_offset_ns =
         ((int64_t)receiver.timing.playout_latency_samples * 1000000000LL) /
         sample_rate;
-    portENTER_CRITICAL(&anchor_mux);
-    receiver.engine_v2_anchor_rtp = rtp_time;
-    receiver.engine_v2_anchor_network_ns = network_time_ns;
-    receiver.engine_v2_anchor_local = local;
-    // A timeline ID is only present on the AirPlay 2 (PTP) anchors; the
-    // AirPlay 1 sync packet path passes 0.
-    receiver.engine_v2_anchor_uses_ptp = (clock_id != 0);
-    receiver.engine_v2_anchor_clock_id = clock_id;
-    receiver.engine_v2_playout_offset_ns = playout_offset_ns;
-    receiver.engine_v2_anchor_pending = true;
-    portEXIT_CRITICAL(&anchor_mux);
-    audio_receiver_arm_engine_v2_anchor();
-    if (receiver.engine_v2_anchor_pending) {
-      // No usable clock yet.  Keep the buffered PCM and wait rather than
-      // discarding a full pre-buffer.
-      audio_engine_v2_wait_for_anchor(&receiver.engine_v2,
-                                      esp_timer_get_time());
-    }
+    publish_anchor(&(anchor_request_t){.rtp = rtp_time,
+                                       .network_ns = network_time_ns,
+                                       .clock_id = clock_id,
+                                       .playout_offset_ns = playout_offset_ns,
+                                       .local = local});
   }
   if (gates_armed) {
     audio_seek_release(&receiver.seek_gate);
@@ -1056,7 +1082,7 @@ static size_t read_pcm(int16_t *buffer, size_t samples, int16_t *old) {
   }
 
   if (engine_v2_active()) {
-    audio_receiver_arm_engine_v2_anchor();
+    render_arm_anchor();
     // The scheduler works in the sender's clock domain: network = local +
     // offset.
     audio_engine_v2_t *e = &receiver.engine_v2;
