@@ -123,6 +123,7 @@ static heard_t show(const char *name, bool local, uint32_t anchor,
           name, local ? "new" : "old", h.start_ms, (int32_t)(h.first - anchor),
           h.silent_ms, h.skipped_ms, h.lag_ms);
   assert(h.backwards == 0);
+  assert(h.start_ms >= 0); // nothing below may pass on a start that never came
   return h;
 }
 
@@ -214,7 +215,13 @@ int main(void) {
                                  {3001, 3300, 1275629059U + 40U * 1024, 192},
                                  {3300, 9000, 1275629059U + 232U * 1024, 300}};
   now = RUN("lone packet", true, seek, lone, 8000);
-  assert(now.start_ms < 3300 && now.silent_ms == 0);
+  assert(now.start_ms >= 3000 && now.start_ms < 3300 && now.silent_ms == 0);
+  static const burst_t lone_far[] = {
+      {3000, 3001, 1275629059U, 1},
+      {3001, 3300, 1275629059U + 195U * 1024, 192},
+      {3300, 14000, 1275629059U + 387U * 1024, 300}};
+  now = RUN("lone packet, far", true, seek, lone_far, 12000);
+  assert(now.start_ms >= 3000 && now.start_ms < 4800 && now.silent_ms == 0);
 
   // Late across the 32-bit wrap.
   static const burst_t wrap[] = {{4000, 4300, UINT32_MAX - 2047U, 192},

@@ -89,6 +89,22 @@ $CC $FLAGS -I "$out" tests/host/test_rtsp_handover.c -o "$out/test_rtsp_handover
     rtsp_server_wait_for_task_stopped rtsp_server_is_running rtsp_server_start
   python3 tests/host/extract.py main/network/web_server.c resume_airplay
 } >"$out/start.inc"
+python3 tests/host/extract.py main/network/web_server.c ota_update_handler \
+  >"$out/ota_handler.inc"
+python3 tests/host/extract.py main/audio/audio_receiver.c \
+  audio_receiver_finish_pause >"$out/finish.inc"
+{ python3 tests/host/extract.py main/audio/audio_stream.c \
+    apply_aac_transient_mute
+  python3 tests/host/extract.py main/audio/audio_splice.c audio_splice_fade
+  python3 tests/host/extract.py main/audio/audio_stream.c mute_after_break
+} >"$out/mute.inc"
+{ python3 tests/host/extract.py main/settings.c channel_save_check
+  python3 tests/host/extract.py main/audio/audio_peq_store.c persist_check
+} >"$out/save.inc"
+for test in test_finish_pause test_break_mute test_deferred_save; do
+  $CC $FLAGS -I "$out" -I main -I main/audio "tests/host/$test.c" -o "$out/$test"
+  "$out/$test"
+done
 $CC $FLAGS -I "$out" tests/host/test_rtsp_start.c -o "$out/test_rtsp_start"
 "$out/test_rtsp_start"
 # Engine v2 event snapshots with a fake monotonic clock.

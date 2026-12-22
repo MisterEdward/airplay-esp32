@@ -54,6 +54,46 @@ static void vTaskDelay(int ms) {
 }
 #include "start.inc"
 
+// The upload handler itself, with a failing or good upload.
+enum { HTTPD_400_BAD_REQUEST = 400, HTTPD_500_INTERNAL_SERVER_ERROR = 500 };
+enum { RESTART_OTA = 1 };
+typedef struct {
+  int content_len;
+} httpd_req_t;
+static int upload, reboots, status, stops_seen;
+#define ESP_LOGI(tag, ...)              ((void)0)
+#define ota_size_fits(n)                ((n) < 1000)
+#define httpd_resp_send_err(r, code, m) ((void)(m), status = (code))
+#define httpd_resp_sendstr(r, m)        (status = 200)
+#define crash_log_note_restart(a, b, c) ((void)0)
+#define wifi_shutdown_for_restart()     ((void)0)
+#define esp_restart()                   (reboots++)
+#define esp_err_to_name(e)              "error"
+static int ota_start_from_http(httpd_req_t *r) {
+  (void)r;
+  assert(!rtsp_server_is_running());
+  return upload;
+}
+static void rtsp_server_stop(void) {
+  stops_seen++;
+  server_running = server_task_active = false;
+}
+#include "ota_handler.inc"
+
+static void update(int result, int failing, bool was_up, int want_reboots) {
+  upload = result;
+  fail = failing;
+  server_running = server_task_active = was_up;
+  starting = false;
+  delay = 30, stopping = refuse = reboots = status = stops_seen = 0;
+  httpd_req_t req = {.content_len = 500};
+  ota_update_handler(&req);
+  assert(stops_seen == 1 && reboots == want_reboots);
+  assert(status == (result ? 500 : 200));
+  if (result && was_up && !want_reboots)
+    assert(rtsp_server_is_running());
+}
+
 static void reset(int d, int f, int r, int s) {
   now_ms = starts = 0;
   starting = server_running = false;
@@ -82,6 +122,14 @@ int main(void) {
   assert(resume_airplay() && starts == 1);
   reset(30, 1000, 0, 0);
   assert(!resume_airplay() && starts == 5 && now_ms < 6000);
+  update(ESP_FAIL, 0, true, 0);
+  update(ESP_FAIL, 2, true, 0);
+  update(ESP_FAIL, 1000, true, 1); // deaf otherwise
+  update(ESP_FAIL, 0, false, 0);
+  update(ESP_OK, 0, true, 1);
+  httpd_req_t bad = {.content_len = 5000};
+  stops_seen = 0;
+  assert(ota_update_handler(&bad) == ESP_FAIL && status == 400 && !stops_seen);
   puts("RTSP start: the caller hears whether the port is open");
   return 0;
 }
