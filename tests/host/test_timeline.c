@@ -205,7 +205,38 @@ static void gap_fade(uint32_t frame, bool enabled) {
   audio_timeline_deinit(&t);
 }
 
+// The next block is being written while this one is read, up to the read that
+// needs it: no hole, no dip, wherever the reads fall.
+static void writer_busy(uint32_t phase, uint32_t frames) {
+  audio_timeline_t t = {0};
+  assert(audio_timeline_init(&t, 8, 1024) == ESP_OK);
+  audio_timeline_reservation_t r[2];
+  int16_t *pcm = NULL, out[2 * 353];
+  for (unsigned b = 0; b < 2; b++) {
+    assert(audio_timeline_reserve(&t, 1, b * 1024, &r[b], &pcm));
+    for (unsigned i = 0; i < 2048; i++)
+      pcm[i] = 20000;
+    if (b == 0)
+      assert(audio_timeline_commit(&t, &r[b]));
+  }
+  bool written = false;
+  for (uint32_t at = phase; at < 1100; at += frames) {
+    if (!written && at + frames > 1024)
+      written = audio_timeline_commit(&t, &r[1]);
+    size_t lost = 0;
+    assert(audio_timeline_read(&t, 1, at, out, frames, 2, true, &lost) ==
+           frames);
+    assert(lost == 0);
+    for (unsigned i = 0; i < 2 * frames; i++)
+      assert(out[i] == 20000);
+  }
+  audio_timeline_deinit(&t);
+}
+
 int main(void) {
+  for (uint32_t frames = 351; frames <= 353; frames++)
+    for (uint32_t phase = 0; phase < frames; phase++)
+      writer_busy(phase, frames);
   gap_fade(1024, false);
   gap_fade(1024, true);
   gap_fade(352, false);

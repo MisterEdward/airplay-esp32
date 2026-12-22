@@ -82,6 +82,7 @@ bool audio_splice_track_start(const audio_splice_t *s,
 static void begin(audio_splice_t *s, uint32_t epoch, uint8_t channels,
                   uint32_t start, uint32_t fill) {
   s->active = true;
+  s->audio = fill != 0;
   s->epoch = epoch;
   s->channels = channels;
   s->start = start;
@@ -151,6 +152,19 @@ void audio_splice_track_cut(audio_splice_t *s, audio_engine_v2_t *e,
   (void)audio_splice_flush(s, e, epoch, rtp);
 }
 
+void audio_splice_fade(int16_t *pcm, size_t frames, uint8_t channels, bool in) {
+  const size_t len =
+      frames < AUDIO_GAP_FADE_FRAMES ? frames : AUDIO_GAP_FADE_FRAMES;
+  int16_t *at = in ? pcm : pcm + (frames - len) * channels;
+  for (size_t i = 0; i < len; i++) {
+    const int32_t gain = (int32_t)(in ? i + 1 : len - i);
+    for (uint8_t ch = 0; ch < channels; ch++) {
+      int16_t *v = &at[i * channels + ch];
+      *v = (int16_t)((int32_t)*v * gain / (int32_t)(len + 1));
+    }
+  }
+}
+
 bool audio_splice_push(audio_splice_t *s, audio_engine_v2_t *e, uint32_t epoch,
                        uint32_t rtp, const int16_t *pcm, size_t samples,
                        uint8_t channels, uint32_t timeout_ms) {
@@ -196,6 +210,12 @@ bool audio_splice_push(audio_splice_t *s, audio_engine_v2_t *e, uint32_t epoch,
         s->start += (uint32_t)gap / FRAME * FRAME;
         continue;
       }
+      // Audio of this stream is missing. Only what is still in hand can fade
+      // out; the ring sees no hole here.
+      if (s->audio && audio_timeline_get_gap_fade()) {
+        audio_splice_fade(s->pcm, s->fill, channels, false);
+      }
+      s->audio = false;
       n = (size_t)gap < room ? (size_t)gap : room;
       memset(&s->pcm[s->fill * channels], 0, n * channels * sizeof(*pcm));
     } else {
@@ -203,6 +223,7 @@ bool audio_splice_push(audio_splice_t *s, audio_engine_v2_t *e, uint32_t epoch,
       memcpy(&s->pcm[s->fill * channels], &pcm[used * channels],
              n * channels * sizeof(*pcm));
       used += n;
+      s->audio = true;
     }
     s->fill += (uint32_t)n;
     if (s->fill == FRAME) {
@@ -213,6 +234,7 @@ bool audio_splice_push(audio_splice_t *s, audio_engine_v2_t *e, uint32_t epoch,
       }
       s->start += FRAME;
       s->fill = 0;
+      s->audio = false;
     }
   }
   // Ending exactly on a border means the sender is back on the ring's grid.

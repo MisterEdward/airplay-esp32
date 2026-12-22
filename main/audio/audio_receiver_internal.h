@@ -68,6 +68,7 @@ typedef struct audio_receiver_state {
   bool aac_diag_rtp_valid;
   // Buffered frames still to be silenced after a break in the RTP sequence.
   uint8_t aac_prime_left;
+  bool aac_muted; // the last frame was silenced
   audio_splice_t splice;
 
   // Last SETRATEANCHORTIME, kept in the sender's PTP domain so it can be

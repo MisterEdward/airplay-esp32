@@ -64,6 +64,23 @@ static bool apply_aac_transient_mute(audio_receiver_state_t *state, bool wanted,
   return true;
 }
 
+// Silence the frames after a break, and fade in the first one after them. A
+// lost packet leaves a hole in the ring and then these frames, so the ring's
+// own fade at the end of the hole falls on silence.
+static void mute_after_break(audio_receiver_state_t *state, int16_t *pcm,
+                             size_t samples, int channels) {
+  if (state->aac_prime_left > 0) {
+    state->aac_prime_left--;
+    state->aac_muted =
+        apply_aac_transient_mute(state, true, pcm, samples, channels);
+  } else if (state->aac_muted) {
+    state->aac_muted = false;
+    if (audio_timeline_get_gap_fade()) {
+      audio_splice_fade(pcm, samples, (uint8_t)channels, true);
+    }
+  }
+}
+
 bool audio_stream_accept_timestamp(audio_receiver_state_t *state,
                                    uint32_t timestamp) {
   if (!state) {
@@ -311,13 +328,7 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
   state->aac_diag_last_rtp = rtp;
   state->aac_diag_rtp_valid = true;
 
-  bool mute = false;
-  if (state->aac_prime_left > 0) {
-    state->aac_prime_left--;
-    mute = true;
-  }
-  apply_aac_transient_mute(state, mute, decode_buffer, (size_t)decoded_samples,
-                           channels);
+  mute_after_break(state, decode_buffer, (size_t)decoded_samples, channels);
   xSemaphoreGive(state->decoder_mutex);
 
   (void)__atomic_add_fetch(&state->engine_v2.diag_decode_ok, 1U,

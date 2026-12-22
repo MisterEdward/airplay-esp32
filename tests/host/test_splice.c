@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "fakes_timeline.h"
 #include "audio_timeline.c"
@@ -286,7 +287,48 @@ static void edges(void) {
   stop();
 }
 
+// A lost frame while the stream is off the ring's grid: the hole straddles two
+// blocks, so the ring is given its zeros as audio.
+static void lost_frame(void) {
+  const uint32_t first = 500000;
+  start(first);
+  fill_ring(first);
+  const uint32_t end = first + 20 * 1024;
+  audio_splice_flush(&s, &e, id, end);
+  int16_t pcm[2 * READ];
+  for (unsigned i = 0; i < 7; i++) {
+    if (i == 2)
+      continue;
+    int16_t loud[2048];
+    for (unsigned k = 0; k < 2048; k++)
+      loud[k] = 20000;
+    if (i == 3)
+      audio_splice_fade(loud, 1024, 2, true); // as audio_stream.c does
+    assert(
+        audio_splice_push(&s, &e, id, end - 100 + i * 1024, loud, 1024, 2, 0));
+  }
+  int last = 20000, step = 0;
+  unsigned zeros = 0;
+  for (uint32_t at = end; at + READ <= end + 5 * 1024; at += READ) {
+    size_t lost = 0;
+    assert(audio_timeline_read(&e.timeline, id, at, pcm, READ, 2, true,
+                               &lost) == READ);
+    assert(lost == 0);
+    for (unsigned i = 0; i < READ; i++) {
+      const int v = pcm[2 * i];
+      step = abs(v - last) > step ? abs(v - last) : step;
+      zeros += v == 0;
+      last = v;
+    }
+  }
+  fprintf(stderr, "lost frame off the grid: %u zeros, largest step %d\n", zeros,
+          step);
+  assert(zeros == 1024 && step < 200);
+  stop();
+}
+
 int main(void) {
+  lost_frame();
   recorded_steps();
   edges();
   fprintf(stderr, "audio splice ok\n");

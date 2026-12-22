@@ -17,6 +17,7 @@ typedef struct {
   int16_t *pcm; // The block being filled, one storage block in PSRAM.
   int16_t *old; // Another, to read the old track from the ring.
   bool active;
+  bool audio; // The block being filled ends in audio, not in padding.
   uint32_t epoch;
   uint8_t channels;
   uint32_t start; // RTP of the block being filled, always on the ring's grid.
@@ -36,6 +37,9 @@ bool audio_splice_ready(const audio_splice_t *splice,
 bool audio_splice_push(audio_splice_t *splice, audio_engine_v2_t *engine,
                        uint32_t epoch, uint32_t rtp, const int16_t *pcm,
                        size_t samples, uint8_t channels, uint32_t timeout_ms);
+
+// Ramp the first or last AUDIO_GAP_FADE_FRAMES frames next to silence.
+void audio_splice_fade(int16_t *pcm, size_t frames, uint8_t channels, bool in);
 
 // audio_engine_v2_deferred_flush() that keeps the samples ahead of a cut in
 // the middle of a block.

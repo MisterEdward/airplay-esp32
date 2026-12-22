@@ -983,9 +983,14 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
       n = avail;
     }
     t->desc[index].reading = true;
+    // A block being written right now is not a hole: the copy takes far less
+    // than the render period left before it is needed.
+    const uint32_t after = block_start + t->frame_samples;
+    const audio_timeline_desc_t *ahead =
+        &t->desc[slot_index_for_start(t, after)];
     const bool hole_ahead =
-        ready_index_for_start(t, epoch, block_start + t->frame_samples) ==
-        UINT16_MAX;
+        !desc_ready_exact(ahead, epoch, after) &&
+        !(ahead->writing && ahead->epoch == epoch && ahead->rtp_start == after);
     int16_t *history = channels == AUDIO_V2_MAX_CHANNELS &&
                                t->frame_samples == AUDIO_TIMELINE_FRAME_SAMPLES
                            ? h->pcm
