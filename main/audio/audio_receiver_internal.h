@@ -14,6 +14,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include "audio_splice.h"
 #include "audio_buffer.h"
 #include "audio_decode_worker.h"
 #include "audio_decoder.h"
@@ -67,6 +68,7 @@ typedef struct audio_receiver_state {
   bool aac_diag_rtp_valid;
   // Buffered frames still to be silenced after a break in the RTP sequence.
   uint8_t aac_prime_left;
+  audio_splice_t splice;
 
   // Last SETRATEANCHORTIME, kept in the sender's PTP domain so it can be
   // re-armed once the PTP clock locks.  An anchor that arrives while the
@@ -180,6 +182,7 @@ bool audio_stream_process_accepted_frame(audio_receiver_state_t *state,
 // True when the next decoded AAC frame is a post-seek/resume priming frame and
 // must be silenced.  Read where the block counters are advanced, because the
 // buffered path advances them on the TCP reader and decodes elsewhere.
+void audio_stream_debug_step(uint32_t epoch, int32_t samples);
 bool audio_stream_aac_prime_mute_wanted(const audio_receiver_state_t *state);
 
 // Buffered path: decode one encoded access unit and publish the PCM into the

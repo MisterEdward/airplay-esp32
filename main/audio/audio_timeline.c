@@ -420,6 +420,30 @@ size_t audio_timeline_discard_from(audio_timeline_t *t, uint32_t epoch,
   return dropped;
 }
 
+bool audio_timeline_copy_block(audio_timeline_t *t, uint32_t epoch,
+                               uint32_t rtp, int16_t *out, uint8_t channels,
+                               uint32_t *start_rtp) {
+  if (!t || !t->desc) {
+    return false;
+  }
+  const int16_t *pcm = NULL;
+  portENTER_CRITICAL(&t->lock);
+  if (t->base_valid && t->base_epoch == epoch) {
+    const uint32_t start = block_start_for_cursor(t, rtp);
+    const uint16_t index = ready_index_for_start(t, epoch, start);
+    if (index != UINT16_MAX) {
+      pcm = slot_pcm(t, index);
+      *start_rtp = start;
+    }
+  }
+  portEXIT_CRITICAL(&t->lock);
+  if (!pcm) {
+    return false;
+  }
+  memcpy(out, pcm, (size_t)t->frame_samples * channels * sizeof(*out));
+  return true;
+}
+
 static bool outside_anchor(const audio_timeline_t *t, uint32_t start,
                            uint32_t anchor, uint32_t span) {
   // A block straddling the anchor owns its first playable sample.

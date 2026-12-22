@@ -44,6 +44,7 @@
 #include "lwip/sockets.h"
 #include "audio_output.h"
 #include "audio_receiver.h"
+#include "audio_splice.h"
 #include "audio_trace.h"
 #include "ptp_clock.h"
 #include "socket_utils.h"
@@ -1602,10 +1603,10 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "query too long");
   }
   if (parsed == ESP_OK) {
-    const char *names[] = {"guard",      "seq",    "fade",     "history",
-                           "cut",        "ramp",   "holdover", "blend",
-                           "fast",       "mrp",    "prime",    "drop_aac",
-                           "send_limit", "settle", "watch",    "auth"};
+    const char *names[] = {
+        "guard",      "seq",    "fade",  "history", "cut",   "ramp",
+        "holdover",   "blend",  "fast",  "mrp",     "prime", "drop_aac",
+        "send_limit", "settle", "watch", "auth",    "splice"};
     int switches[sizeof(names) / sizeof(names[0])];
     memset(switches, -1, sizeof(switches));
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
@@ -1619,8 +1620,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
             req, HTTPD_400_BAD_REQUEST,
             "guard, seq, fade, history, cut, ramp, "
             "holdover, blend, fast, mrp, prime, "
-            "drop_aac, send_limit, settle, watch and auth must be 0 "
-            "or 1");
+            "drop_aac, send_limit, settle, watch, auth and splice "
+            "must be 0 or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1732,15 +1733,22 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       socket_utils_set_watch_peers(switches[14]);
     if (switches[15] >= 0)
       rtsp_server_set_claim_auth(switches[15]);
+    if (switches[16] >= 0)
+      audio_splice_set_enabled(switches[16]);
+    if (httpd_query_key_value(query, "step", value, sizeof(value)) == ESP_OK &&
+        !audio_receiver_debug_step_aac(atoi(value)))
+      return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                 "step requires a buffered stream");
   }
-  char body[384];
+  char body[448];
   snprintf(body, sizeof(body),
            "{\"verify\":%s,\"audio_buffer_kb\":%u,\"guard\":%s,\"seq\":%s,"
            "\"fade\":%s,"
            "\"history\":%s,\"cut\":%s,\"ramp\":%s,\"holdover\":%s,\"blend\":%s,"
            "\"fast\":%s,\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s,"
            "\"home\":%d,\"pod\":%d,\"mrp\":%s,\"prime\":%s,\"send_limit\":%s,"
-           "\"raop\":%s,\"settle\":%s,\"watch\":%s,\"auth\":%s}",
+           "\"raop\":%s,\"settle\":%s,\"watch\":%s,\"auth\":%s,"
+           "\"splice\":%s}",
            mdns_fast_verify() ? "true" : "false",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
@@ -1762,7 +1770,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            mdns_airplay_get_raop_classic() ? "true" : "false",
            ptp_clock_get_settle() ? "true" : "false",
            socket_utils_get_watch_peers() ? "true" : "false",
-           rtsp_server_get_claim_auth() ? "true" : "false");
+           rtsp_server_get_claim_auth() ? "true" : "false",
+           audio_splice_get_enabled() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);

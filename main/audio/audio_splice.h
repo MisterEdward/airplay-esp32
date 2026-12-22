@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The PCM ring addresses blocks on one grid of frame-long steps per epoch. A
+// sender can step its RTP by part of a frame without a new epoch, at a track
+// change or in the middle of a song. Waiting for the ring to play out before
+// taking the new grid leaves a gap. Cut the new frames on the old grid
+// instead: every sample keeps its own RTP position, only the block borders
+// move. Decode task only, apart from the switch.
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "audio_engine_v2.h"
+
+typedef struct {
+  int16_t *pcm; // The block being filled, one storage block in PSRAM.
+  bool active;
+  uint32_t epoch;
+  uint8_t channels;
+  uint32_t start; // RTP of the block being filled, always on the ring's grid.
+  uint32_t fill;
+  uint32_t count; // Splices since boot.
+} audio_splice_t;
+
+// Without storage the ring behaves as before, so a failure is not fatal.
+bool audio_splice_init(audio_splice_t *splice);
+
+// Can a frame that does not fit the ring's grid be joined to it now?
+bool audio_splice_ready(const audio_splice_t *splice,
+                        const audio_engine_v2_t *engine);
+
+// audio_engine_v2_push_pcm_wait() for a decoded frame at any RTP. A step back
+// without a flush keeps the audio already queued and drops the overlap.
+bool audio_splice_push(audio_splice_t *splice, audio_engine_v2_t *engine,
+                       uint32_t epoch, uint32_t rtp, const int16_t *pcm,
+                       size_t samples, uint8_t channels, uint32_t timeout_ms);
+
+// audio_engine_v2_deferred_flush() that keeps the samples ahead of a cut in
+// the middle of a block.
+size_t audio_splice_flush(audio_splice_t *splice, audio_engine_v2_t *engine,
+                          uint32_t epoch, uint32_t flush_rtp);
+
+// seek_mode?splice. Applies at the next step.
+void audio_splice_set_enabled(bool enabled);
+bool audio_splice_get_enabled(void);

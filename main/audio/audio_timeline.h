@@ -186,6 +186,12 @@ size_t audio_timeline_trim_for_anchor(audio_timeline_t *timeline,
                                       uint32_t epoch, uint32_t rtp,
                                       uint32_t max_ahead);
 
+/* Copy the READY block holding `rtp` and report where it starts. For the
+ * producer only: nobody else writes a slot, so its PCM cannot change. */
+bool audio_timeline_copy_block(audio_timeline_t *timeline, uint32_t epoch,
+                               uint32_t rtp, int16_t *out, uint8_t channels,
+                               uint32_t *start_rtp);
+
 size_t audio_timeline_free_slots(audio_timeline_t *timeline);
 /* Can this particular RTP be reserved (or accepted as a duplicate)?
  * A free slot elsewhere is not sufficient in a direct-mapped ring. */

@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "audio_splice.h"
+
+#include <inttypes.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+
+#define FRAME AUDIO_TIMELINE_FRAME_SAMPLES
+
+static const char *TAG = "audio_splice";
+
+static bool splice_enabled = true;
+
+void audio_splice_set_enabled(bool enabled) {
+  __atomic_store_n(&splice_enabled, enabled, __ATOMIC_RELAXED);
+}
+
+bool audio_splice_get_enabled(void) {
+  return __atomic_load_n(&splice_enabled, __ATOMIC_RELAXED);
+}
+
+bool audio_splice_init(audio_splice_t *s) {
+  if (s->pcm) {
+    return true;
+  }
+  const size_t bytes = FRAME * AUDIO_V2_MAX_CHANNELS * sizeof(*s->pcm);
+#ifdef CONFIG_SPIRAM
+  s->pcm = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+  s->pcm = malloc(bytes);
+#endif
+  return s->pcm != NULL;
+}
+
+// Before the first start a block of another phase is a leftover of a seek,
+// which audio_engine_v2_push_pcm_wait() sorts out. During preroll the ring
+// can still be about to be trimmed.
+bool audio_splice_ready(const audio_splice_t *s, const audio_engine_v2_t *e) {
+  const audio_scheduler_state_t state =
+      __atomic_load_n(&e->scheduler.state, __ATOMIC_RELAXED);
+  return audio_splice_get_enabled() && s->pcm &&
+         e->timeline.frame_samples == FRAME &&
+         (state == AUDIO_SCHED_PLAYING || state == AUDIO_SCHED_PAUSED);
+}
+
+static void begin(audio_splice_t *s, uint32_t epoch, uint8_t channels,
+                  uint32_t start, uint32_t fill) {
+  s->active = true;
+  s->epoch = epoch;
+  s->channels = channels;
+  s->start = start;
+  s->fill = fill;
+  s->count++;
+}
+
+size_t audio_splice_flush(audio_splice_t *s, audio_engine_v2_t *e,
+                          uint32_t epoch, uint32_t flush_rtp) {
+  if (s->active && s->epoch == epoch && (int32_t)(flush_rtp - s->start) >= 0) {
+    // Only the block in hand can reach past the cut.
+    if (flush_rtp - s->start < s->fill) {
+      s->fill = flush_rtp - s->start;
+    }
+    return audio_engine_v2_deferred_flush(e, epoch, flush_rtp);
+  }
+
+  // The ring drops whole blocks. Save the one the cut goes through.
+  s->active = false;
+  const uint8_t channels = (uint8_t)e->format.channels;
+  uint32_t start = 0;
+  const bool saved = audio_splice_ready(s, e) &&
+                     audio_timeline_copy_block(&e->timeline, epoch, flush_rtp,
+                                               s->pcm, channels, &start) &&
+                     start != flush_rtp;
+  const size_t dropped = audio_engine_v2_deferred_flush(e, epoch, flush_rtp);
+  if (saved) {
+    begin(s, epoch, channels, start, flush_rtp - start);
+    ESP_LOGI(TAG, "cut at rtp=%" PRIu32 " keeps %" PRIu32 " samples", flush_rtp,
+             s->fill);
+  }
+  return dropped;
+}
+
+bool audio_splice_push(audio_splice_t *s, audio_engine_v2_t *e, uint32_t epoch,
+                       uint32_t rtp, const int16_t *pcm, size_t samples,
+                       uint8_t channels, uint32_t timeout_ms) {
+  const int32_t limit = (int32_t)(FRAME * AUDIO_V2_TIMELINE_BLOCKS);
+  if (s->active && (s->epoch != epoch || s->channels != channels)) {
+    s->active = false;
+  }
+  if (s->active) {
+    const int32_t step = (int32_t)(rtp - (s->start + s->fill));
+    if (step > limit || step < -limit) {
+      s->active = false;
+    }
+  } else if (audio_timeline_phase_blocked(&e->timeline, epoch, rtp) &&
+             audio_splice_ready(s, e)) {
+    audio_timeline_diag_t diag;
+    if (audio_timeline_get_diag(&e->timeline, epoch, rtp, &diag) &&
+        diag.has_newest) {
+      const int32_t step = (int32_t)(rtp - diag.newest_end_rtp);
+      if (step <= limit && step >= -limit) {
+        begin(s, epoch, channels, diag.newest_end_rtp, 0);
+        ESP_LOGI(TAG, "join at rtp=%" PRIu32 " step=%" PRId32, s->start, step);
+      }
+    }
+  }
+  if (!s->active) {
+    return audio_engine_v2_push_pcm_wait(e, epoch, rtp, pcm, samples, channels,
+                                         timeout_ms);
+  }
+
+  size_t used = 0;
+  while (used < samples) {
+    const int32_t gap = (int32_t)(rtp + (uint32_t)used - (s->start + s->fill));
+    const size_t room = FRAME - s->fill;
+    size_t n = samples - used;
+    if (gap < 0) {
+      // Audio for this position is queued already.
+      used += (size_t)-gap < n ? (size_t)-gap : n;
+      continue;
+    }
+    if (gap > 0) {
+      if (s->fill == 0 && gap >= (int32_t)FRAME) {
+        // Whole missing blocks stay holes in the ring.
+        s->start += (uint32_t)gap / FRAME * FRAME;
+        continue;
+      }
+      n = (size_t)gap < room ? (size_t)gap : room;
+      memset(&s->pcm[s->fill * channels], 0, n * channels * sizeof(*pcm));
+    } else {
+      n = n < room ? n : room;
+      memcpy(&s->pcm[s->fill * channels], &pcm[used * channels],
+             n * channels * sizeof(*pcm));
+      used += n;
+    }
+    s->fill += (uint32_t)n;
+    if (s->fill == FRAME) {
+      if (!audio_engine_v2_push_pcm_wait(e, epoch, s->start, s->pcm, FRAME,
+                                         channels, timeout_ms)) {
+        s->active = false;
+        return false;
+      }
+      s->start += FRAME;
+      s->fill = 0;
+    }
+  }
+  // Ending exactly on a border means the sender is back on the ring's grid.
+  if (s->fill == 0 && s->start == rtp + (uint32_t)samples) {
+    s->active = false;
+  }
+  return true;
+}

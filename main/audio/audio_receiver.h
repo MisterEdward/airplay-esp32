@@ -149,6 +149,10 @@ void audio_receiver_set_anchor_guard(bool enable);
 bool audio_receiver_get_anchor_guard(void);
 // Volatile one-shot for the current buffered session only.
 bool audio_receiver_debug_drop_aac(bool arm);
+// Shift the RTP of every later frame of the current epoch, as a sender that
+// steps in the middle of a song does. Playback is off by that much until the
+// next seek, so for solo tests only.
+bool audio_receiver_debug_step_aac(int32_t samples);
 // Buffered resume history defaults on if its PSRAM reserve succeeds.
 bool audio_receiver_set_history(bool enabled);
 bool audio_receiver_get_history(void);

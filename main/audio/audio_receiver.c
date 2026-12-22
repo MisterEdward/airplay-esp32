@@ -161,6 +161,9 @@ static esp_err_t audio_receiver_ensure_engine_v2(audio_stream_type_t type) {
       ESP_LOGE(TAG, "Engine init failed: %s", esp_err_to_name(err));
       return err;
     }
+    if (!audio_splice_init(&receiver.splice)) {
+      ESP_LOGW(TAG, "No PSRAM to join RTP steps");
+    }
     receiver.engine_v2_ready = true;
   }
 
@@ -467,6 +470,15 @@ bool audio_receiver_debug_drop_aac(bool arm) {
          (!arm ||
           (receiver.stream && receiver.stream == receiver.buffered_stream)) &&
          audio_engine_v2_debug_drop_aac(&receiver.engine_v2, arm);
+}
+
+bool audio_receiver_debug_step_aac(int32_t samples) {
+  if (!receiver.engine_v2_ready || !receiver.stream ||
+      receiver.stream != receiver.buffered_stream) {
+    return false;
+  }
+  audio_stream_debug_step(audio_epoch_get(&receiver.engine_v2.epoch), samples);
+  return true;
 }
 
 bool audio_receiver_set_history(bool enabled) {

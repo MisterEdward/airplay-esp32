@@ -27,6 +27,15 @@
 
 static const char *TAG = "audio_stream";
 
+// seek_mode?step. The offset is stored first and read last.
+static int32_t debug_step_samples;
+static uint32_t debug_step_epoch;
+
+void audio_stream_debug_step(uint32_t epoch, int32_t samples) {
+  __atomic_store_n(&debug_step_samples, samples, __ATOMIC_RELAXED);
+  __atomic_store_n(&debug_step_epoch, epoch, __ATOMIC_RELEASE);
+}
+
 extern const audio_stream_ops_t audio_stream_realtime_ops;
 extern const audio_stream_ops_t audio_stream_buffered_ops;
 
@@ -237,6 +246,11 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
     return false;
   }
 
+  uint32_t rtp = packet->rtp_timestamp;
+  if (__atomic_load_n(&debug_step_epoch, __ATOMIC_ACQUIRE) == packet->epoch) {
+    rtp += (uint32_t)__atomic_load_n(&debug_step_samples, __ATOMIC_RELAXED);
+  }
+
   // The decoder is destroyed and recreated by audio_receiver_set_format() on
   // the RTSP task, so the worker must hold the mutex across the whole decode.
   if (!state->decoder_mutex ||
@@ -286,20 +300,19 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
   const uint32_t frame_samples = state->engine_v2.timeline.frame_samples;
   bool off_grid = false;
   if (state->aac_diag_rtp_valid) {
-    const int32_t delta =
-        (int32_t)(packet->rtp_timestamp - state->aac_diag_last_rtp);
+    const int32_t delta = (int32_t)(rtp - state->aac_diag_last_rtp);
     if (state->aac_diag_epoch != packet->epoch) {
       state->aac_prime_left = AAC_PRIME_FRAMES;
     } else if (delta != (int32_t)frame_samples) {
       off_grid = frame_samples && delta % (int32_t)frame_samples != 0;
       ESP_LOGW(TAG,
                "RTP step %" PRId32 " at rtp=%" PRIu32 " (expected %" PRIu32 ")",
-               delta, packet->rtp_timestamp, frame_samples);
+               delta, rtp, frame_samples);
       state->aac_prime_left = AAC_PRIME_FRAMES;
     }
   }
   state->aac_diag_epoch = packet->epoch;
-  state->aac_diag_last_rtp = packet->rtp_timestamp;
+  state->aac_diag_last_rtp = rtp;
   state->aac_diag_rtp_valid = true;
 
   bool mute = false;
@@ -318,33 +331,32 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
   // its successors replace the tail of the outgoing track.  Applied before the
   // push so the freed slots are immediately reusable.
   uint32_t flush_until_ts = 0;
-  if (audio_timing_take_deferred_flush(&state->timing, packet->rtp_timestamp,
-                                       &flush_until_ts)) {
-    (void)audio_engine_v2_deferred_flush(&state->engine_v2, packet->epoch,
-                                         flush_until_ts);
+  if (audio_timing_take_deferred_flush(&state->timing, rtp, &flush_until_ts)) {
+    (void)audio_splice_flush(&state->splice, &state->engine_v2, packet->epoch,
+                             flush_until_ts);
     state->blocks_read_in_sequence = 0;
   }
 
   // Re-check the gates: a concurrent seek can have armed them while this
   // frame was in the decoder.
-  if (timestamp_is_gated(state, packet->rtp_timestamp)) {
+  if (timestamp_is_gated(state, rtp)) {
     return false;
   }
 
-  // Record actual grid conflicts in either direction after both gates.
-  if (off_grid &&
+  // Record actual grid conflicts in either direction after both gates. Only a
+  // frame that cannot be joined waits for the ring to drain.
+  if (off_grid && !audio_splice_ready(&state->splice, &state->engine_v2) &&
       audio_timeline_phase_blocked(&state->engine_v2.timeline, packet->epoch,
-                                   packet->rtp_timestamp)) {
-    audio_trace_track_blocked(packet->epoch, packet->rtp_timestamp);
+                                   rtp)) {
+    audio_trace_track_blocked(packet->epoch, rtp);
   }
-  if (!audio_engine_v2_push_pcm_wait(&state->engine_v2, packet->epoch,
-                                     packet->rtp_timestamp, decode_buffer,
-                                     (size_t)decoded_samples, (uint8_t)channels,
-                                     AUDIO_DECODE_PUSH_TIMEOUT_MS)) {
+  if (!audio_splice_push(&state->splice, &state->engine_v2, packet->epoch, rtp,
+                         decode_buffer, (size_t)decoded_samples,
+                         (uint8_t)channels, AUDIO_DECODE_PUSH_TIMEOUT_MS)) {
     return false;
   }
 
-  audio_trace_pcm(packet->epoch, packet->rtp_timestamp);
+  audio_trace_pcm(packet->epoch, rtp);
   // The arrival was already counted by the TCP reader that enqueued it; this
   // path owns the decode side of the tally.
   state->stats.packets_decoded++;

@@ -92,6 +92,13 @@ $CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio \
   -D'ESP_LOGE(tag,...)=((void)(tag),(void)sizeof(printf(__VA_ARGS__)))' \
   tests/host/test_timeline.c main/audio/audio_engine_v2.c main/audio/audio_epoch.c \
   main/audio/audio_scheduler.c main/audio/audio_clock_map.c -lm -o "$out/test_timeline"
+$CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio \
+  -include stdio.h -include tests/host/fakes_timeline.h \
+  -D'ESP_LOGE(tag,...)=((void)(tag),(void)sizeof(printf(__VA_ARGS__)))' \
+  tests/host/test_splice.c main/audio/audio_splice.c \
+  main/audio/audio_engine_v2.c main/audio/audio_epoch.c \
+  main/audio/audio_scheduler.c main/audio/audio_clock_map.c -lm -o "$out/test_splice"
+"$out/test_splice"
 "$out/test_timeline"
 # The actual I2S renderer and EQ against a memory sink. No device I/O.
 mkdir "$out/driver"
