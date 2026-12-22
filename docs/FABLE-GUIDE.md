@@ -341,6 +341,7 @@ accepts `kb` for the next SETUP and the following volatile switches.
   the recovery block in the total silence. A hold is outside the scheduler,
   so `dropout_ms` alone misses that part. Toggle before the group change.
   `holdover=0` goes back to silence until the new lock (~0.8 s).
+  It also carries a playing stream for up to 30 s when Sync stops.
 - `blend=1` (default) replaces that re-acquisition, for errors from 100 µs
   to 25 ms on a clean locked handover, with a 256-frame (5.8 ms at
   44.1 kHz) crossfade from the old cursor to the new position: no silent
@@ -741,6 +742,7 @@ filter from before b857d3d.
 unpaired connections take the session again.
 
 `GET /api/debug/stall?ms=N` stops buffered reads for 0–60000 ms (0 cancels).
+Add `&ptp=N` to drop every clock message for N ms (`ms=0&ptp=12000`: clock only).
 It starts before the next recv, possibly after the current recv returns.
 Use the logged start and end. The TCP connection can still receive bytes
 until its window fills. This does **not** make a blocking recv time out.
