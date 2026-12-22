@@ -79,6 +79,18 @@ python3 tests/host/extract.py main/audio/audio_receiver.c arm_anchor \
   render_arm_anchor anchor_request_t publish_anchor >"$out/anchor.inc"
 $CC $FLAGS -I "$out" tests/host/test_anchor_arm.c -o "$out/test_anchor_arm"
 "$out/test_anchor_arm"
+python3 tests/host/extract.py main/rtsp/rtsp_server.c audio_hold_t \
+  client_slot_t >"$out/handover.inc"
+python3 tests/host/extract.py main/rtsp/rtsp_server.c find_retiring \
+  take_over_audio begin_audio_cleanup >"$out/handover_fn.inc"
+$CC $FLAGS -I "$out" tests/host/test_rtsp_handover.c -o "$out/test_rtsp_handover"
+"$out/test_rtsp_handover"
+{ python3 tests/host/extract.py main/rtsp/rtsp_server.c \
+    rtsp_server_wait_for_task_stopped rtsp_server_is_running rtsp_server_start
+  python3 tests/host/extract.py main/network/web_server.c resume_airplay
+} >"$out/start.inc"
+$CC $FLAGS -I "$out" tests/host/test_rtsp_start.c -o "$out/test_rtsp_start"
+"$out/test_rtsp_start"
 # Engine v2 event snapshots with a fake monotonic clock.
 mkdir "$out/freertos"
 touch "$out/freertos/portmacro.h" "$out/freertos/semphr.h"

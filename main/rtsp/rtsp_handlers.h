@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "sdkconfig.h"
 
 #include "rtsp_conn.h"
@@ -86,6 +88,12 @@ typedef struct {
  */
 int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
                   size_t raw_len);
+
+/**
+ * The recursive lock around every request or command that changes the audio
+ * session. NULL only when out of memory.
+ */
+SemaphoreHandle_t rtsp_command_lock(void);
 
 /**
  * Get device ID string (MAC address format)

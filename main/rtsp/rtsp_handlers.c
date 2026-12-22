@@ -698,7 +698,7 @@ static bool apply_flushbuffered(rtsp_conn_t *conn, const uint8_t *body,
 static SemaphoreHandle_t s_cmd_lock;
 static portMUX_TYPE s_cmd_lock_mux = portMUX_INITIALIZER_UNLOCKED;
 
-static SemaphoreHandle_t cmd_lock(void) {
+SemaphoreHandle_t rtsp_command_lock(void) {
   SemaphoreHandle_t lock = __atomic_load_n(&s_cmd_lock, __ATOMIC_ACQUIRE);
   if (lock)
     return lock;
@@ -730,14 +730,14 @@ bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
       vTaskDelay(pdMS_TO_TICKS(10));
   }
   const int64_t wait_start = esp_timer_get_time();
-  SemaphoreHandle_t lock = cmd_lock();
+  SemaphoreHandle_t lock = rtsp_command_lock();
   // Never block forever: TEARDOWN holds the lock while it stops this task.
   while (!lock || xSemaphoreTakeRecursive(lock, pdMS_TO_TICKS(50)) != pdTRUE) {
     if (!lock || (stop && *stop)) {
       return false;
     }
   }
-  if (stop && *stop) {
+  if (conn->retired || (stop && *stop)) {
     xSemaphoreGiveRecursive(lock);
     return false;
   }
@@ -958,13 +958,18 @@ int rtsp_dispatch(int socket, rtsp_conn_t *conn, const uint8_t *raw_request,
       if (rtsp_needs_command_lock(req.method, conn->remote_control_only,
                                   challenge)) {
         const int64_t wait_start = esp_timer_get_time();
-        lock = cmd_lock();
+        lock = rtsp_command_lock();
         if (!lock || xSemaphoreTakeRecursive(lock, portMAX_DELAY) != pdTRUE) {
           rtsp_send_response(socket, conn, 503, "Service Unavailable", req.cseq,
                              NULL, NULL, 0);
           return -1;
         }
         wait_us = esp_timer_get_time() - wait_start;
+        if (conn->retired) {
+          // Replaced while it waited: the audio is the next session's now.
+          xSemaphoreGiveRecursive(lock);
+          return -1;
+        }
       }
       h->handler(socket, conn, &req, raw_request, raw_len);
       if (lock) {

@@ -26,6 +26,7 @@ struct rtsp_conn {
   hap_session_t *hap_session;
   bool encrypted_mode;
   bool owns_session;
+  volatile bool retired; // replaced: no more commands
 
   // Volume control: Q15 fixed-point (0-32768)
   // 32768 = 0 dB (unity), 0 = mute
@@ -85,7 +86,7 @@ struct rtsp_conn {
   bool remote_control_only;
   int rc_event_client;           // the controller's event connection, accepted
   uint32_t rc_event_bytes;       // received on it, discarded
-  struct mrp_local *rc_local; // optional, owned by this controller's task
+  struct mrp_local *rc_local;    // optional, owned by this controller's task
   uint64_t rc_event_write_nonce; // our requests on it (rtsp_relay.c)
   int rc_data_socket;            // listener for the type 130 data stream
   uint16_t rc_data_port;         // its port

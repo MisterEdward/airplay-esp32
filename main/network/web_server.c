@@ -941,6 +941,19 @@ static esp_err_t biamp_post_handler(httpd_req_t *req) {
 }
 #endif /* CONFIG_DAC_TAS58XX */
 
+// A shortage of sockets or memory right after a failed upload may pass.
+static bool resume_airplay(void) {
+  for (int i = 0; i < 5; i++) {
+    if (i) {
+      vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    if (rtsp_server_start() == ESP_OK || rtsp_server_is_running()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static esp_err_t ota_update_handler(httpd_req_t *req) {
   if (req->content_len == 0) {
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No firmware uploaded");
@@ -963,7 +976,7 @@ static esp_err_t ota_update_handler(httpd_req_t *req) {
   if (err != ESP_OK) {
     // The running firmware is untouched, so AirPlay comes back. A reboot is
     // the fallback, since the speaker would stay deaf without it.
-    const bool back = !airplay || rtsp_server_start() == ESP_OK;
+    const bool back = !airplay || resume_airplay();
     ESP_LOGE(TAG, "OTA failed: %s, AirPlay %s", esp_err_to_name(err),
              back ? "resumed" : "did not resume, rebooting");
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,

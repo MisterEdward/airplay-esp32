@@ -46,11 +46,21 @@ static const char *TAG = "rtsp_server";
 
 static int server_socket = -1;
 static volatile bool server_task_active;
-static bool server_running = false;
+static volatile bool server_running = false;
 
 // RTSP tasks are restartable. Use dynamic TCB allocation so
 // reconnect/start-stop paths cannot reuse static task memory before FreeRTOS
 // idle finishes deletion.
+
+// Who stops the shared audio path when a session ends. Exactly one task does,
+// and always before the next session uses it: normally the old one, or its
+// successor when the old one is stuck in a request.
+typedef enum {
+  AUDIO_HELD = 0,
+  AUDIO_CLEANING, // its own task is stopping it
+  AUDIO_RELEASED,
+  AUDIO_TAKEN, // the successor did, so its own task must not
+} audio_hold_t;
 
 // Client slot for tracking connections
 typedef struct {
@@ -59,7 +69,7 @@ typedef struct {
   int socket;
   volatile bool should_stop;
   volatile bool is_old;         // Marked as old client being killed
-  volatile bool audio_released; // cleanup has stopped/flushed the audio path
+  volatile audio_hold_t hold;   // changes under s_slot_mutex
   volatile bool claimed;        // only the sender owns the session
   volatile bool remote_control; // evict after probes
 } client_slot_t;
@@ -76,6 +86,7 @@ static SemaphoreHandle_t s_slot_mutex = NULL;
 #define SLOT_EXIT_POLL_MS 100
 #define SLOT_EXIT_TIMEOUT 30   // polls, 3 s
 #define HANDOVER_WAIT_MS  2500 // old session releasing the audio path
+#define HANDOVER_CLEAN_MS 5000 // the same, once it is at it
 // Guards slot->conn against the status API reading a connection that the
 // client task is about to free.
 static portMUX_TYPE s_slot_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -178,6 +189,99 @@ static void close_remote_controls(void) {
   rtsp_relay_reset();
 }
 
+// Stop the audio path, whichever session left it running.
+static void stop_session_audio(uint32_t sid) {
+  // Immediate: stop audio and NTP.  The output flush fades the block the
+  // render task holds, so even a dropped connection ends with a short ramp
+  // instead of a truncated waveform.
+  audio_output_resume();
+  audio_receiver_stop();
+  audio_receiver_end_session();
+  audio_output_flush();
+  ntp_clock_stop();
+
+  // A v1 SETUP stops PTP to free the two UDP sockets. A replacement can
+  // arrive during DACP grace, when the old task no longer owns the clock.
+  // Restore it before releasing the slot, even on an abrupt disconnect.
+  ptp_clock_clear();
+  esp_err_t ptp_err = ptp_clock_init();
+  if (ptp_err == ESP_OK) {
+    ESP_LOGI(TAG, "sid=%" PRIu32 " restored PTP after RAOP", sid);
+  } else if (ptp_err != ESP_ERR_INVALID_STATE) {
+    ESP_LOGE(TAG, "Failed to restart PTP: %s", esp_err_to_name(ptp_err));
+  }
+}
+
+// A replaced session that still holds the audio path, -1 if none. Not only
+// the latest: with A, B and C in a row, A may still be busy when B gives up.
+// Caller holds s_slot_mutex.
+static int find_retiring(int except) {
+  for (int i = 0; i < RTSP_MAX_CLIENTS; i++) {
+    if (i != except && clients[i].task && clients[i].claimed &&
+        clients[i].is_old && clients[i].hold <= AUDIO_CLEANING) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+// Wait until no replaced session can touch the audio path any more. False if
+// this connection was stopped meanwhile, or an old one hangs in its cleanup.
+static bool take_over_audio(client_slot_t *slot) {
+  const int idx = (int)(slot - clients);
+  int waited_ms = 0;
+  while (!slot->should_stop) {
+    xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
+    const int old = find_retiring(idx);
+    const bool stuck = old >= 0 && waited_ms >= HANDOVER_WAIT_MS &&
+                       clients[old].hold == AUDIO_HELD;
+    if (stuck) {
+      clients[old].hold = AUDIO_TAKEN;
+    }
+    xSemaphoreGive(s_slot_mutex);
+    if (old < 0) {
+      ESP_LOGI(TAG, "Hand-over: slot %d has the audio after %d ms", idx,
+               waited_ms);
+      return true;
+    }
+    if (stuck) {
+      ESP_LOGW(TAG, "Hand-over: slot %d still busy, stopping its audio", old);
+      // It may be in the middle of a request that starts audio. Let that one
+      // finish; rtsp_dispatch() refuses it any other.
+      SemaphoreHandle_t lock = rtsp_command_lock();
+      if (lock) {
+        xSemaphoreTakeRecursive(lock, portMAX_DELAY);
+      }
+      stop_session_audio(slot->conn->sid);
+      if (lock) {
+        xSemaphoreGiveRecursive(lock);
+      }
+      continue;
+    }
+    if (waited_ms >= HANDOVER_WAIT_MS + HANDOVER_CLEAN_MS) {
+      ESP_LOGE(TAG, "Hand-over: slot %d hangs in its cleanup", old);
+      slot->should_stop = true;
+      break;
+    }
+    vTaskDelay(pdMS_TO_TICKS(20));
+    waited_ms += 20;
+  }
+  return false;
+}
+
+// An ending session calls this before it stops the audio path. False if a
+// successor already did, because this task was stuck: by now it would stop the
+// successor's audio.
+static bool begin_audio_cleanup(client_slot_t *slot) {
+  xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
+  const bool mine = slot->hold != AUDIO_TAKEN;
+  if (mine) {
+    slot->hold = AUDIO_CLEANING;
+  }
+  xSemaphoreGive(s_slot_mutex);
+  return mine;
+}
+
 // Only the first request that needs audio takes the session (#236, #252).
 static bool claim_session(client_slot_t *slot) {
   if (slot->claimed) {
@@ -208,22 +312,9 @@ static bool claim_session(client_slot_t *slot) {
   // couple of seconds before their first request times out.  A v1 grace
   // period (DACP) can keep the old TASK alive much longer; only wait for the
   // audio release, not the task exit.
-  if (had_old) {
-    int waited_ms = 0;
-    while (clients[old_idx].task != NULL && clients[old_idx].is_old &&
-           !clients[old_idx].audio_released && waited_ms < HANDOVER_WAIT_MS) {
-      vTaskDelay(pdMS_TO_TICKS(20));
-      waited_ms += 20;
-    }
-    ESP_LOGI(TAG, "Hand-over: slot %d claimed, old session %s after %d ms", idx,
-             clients[old_idx].task == NULL     ? "exited"
-             : clients[old_idx].audio_released ? "released audio"
-                                               : "still busy",
-             waited_ms);
-  } else {
-    ESP_LOGI(TAG, "Slot %d claimed the session", idx);
-  }
-  if (slot->should_stop)
+  ESP_LOGI(TAG, "Slot %d claimed the session%s", idx,
+           had_old ? ", replacing another" : "");
+  if (!take_over_audio(slot))
     return false;
   mdns_airplay_set_relay(false, NULL, false);
   rtsp_conn_claim(slot->conn);
@@ -515,42 +606,30 @@ cleanup:
     rtsp_conn_free(conn);
     slot->should_stop = false;
     slot->is_old = false;
-    slot->audio_released = false;
+    slot->hold = AUDIO_HELD;
     slot->task = NULL;
     vTaskDelete(NULL);
     return;
   }
 
-  // Immediate: stop audio and NTP.  The output flush fades the block the
-  // render task holds, so even a dropped connection ends with a short ramp
-  // instead of a truncated waveform.
-  audio_output_resume();
-  audio_receiver_stop();
-  audio_receiver_end_session();
-  audio_output_flush();
-  ntp_clock_stop();
-
-  // A v1 SETUP stops PTP to free the two UDP sockets. A replacement can
-  // arrive during DACP grace, when the old task no longer owns the clock.
-  // Restore it before releasing the slot, even on an abrupt disconnect.
-  ptp_clock_clear();
-  esp_err_t ptp_err = ptp_clock_init();
-  if (ptp_err == ESP_OK) {
-    ESP_LOGI(TAG, "sid=%" PRIu32 " restored PTP after RAOP", conn->sid);
-  } else if (ptp_err != ESP_ERR_INVALID_STATE) {
-    ESP_LOGE(TAG, "Failed to restart PTP: %s", esp_err_to_name(ptp_err));
+  const bool mine = begin_audio_cleanup(slot);
+  if (mine) {
+    stop_session_audio(conn->sid);
+    // Flash writes must finish before the next client can start playback.
+    settings_persist_volume();
+    source_volume_store_persist();
+  } else {
+    ESP_LOGW(TAG, "sid=%" PRIu32 " audio already taken over", conn->sid);
   }
-
-  // Flash writes must finish before the next client can start playback.
-  settings_persist_volume();
-  source_volume_store_persist();
   xSemaphoreTake(s_slot_mutex, portMAX_DELAY);
   if (!slot->is_old) {
     close_remote_controls();
     mdns_airplay_set_relay(false, NULL, false);
   }
+  if (mine) {
+    slot->hold = AUDIO_RELEASED;
+  }
   xSemaphoreGive(s_slot_mutex);
-  slot->audio_released = true;
 
   bool has_dacp_remote = conn && conn->protocol_version == 1 &&
                          conn->dacp_id[0] != '\0' &&
@@ -559,7 +638,9 @@ cleanup:
   // iOS v1 pause handling needs DACP to distinguish pause from disconnect.
   // Third-party RAOP clients often have no DACP remote; disconnect them
   // immediately instead of delaying slot cleanup with an iOS-only grace path.
-  if (has_dacp_remote) {
+  if (!mine) {
+    // The DACP session and the "disconnected" event are the successor's too.
+  } else if (has_dacp_remote) {
     if (!slot->should_stop) {
       s_resume_requested = false;
       rtsp_events_emit(RTSP_EVENT_PAUSED, NULL);
@@ -653,7 +734,7 @@ cleanup:
   slot->socket = -1;
   slot->should_stop = false;
   slot->is_old = false;
-  slot->audio_released = false;
+  slot->hold = AUDIO_HELD;
   slot->claimed = false;
   slot->task = NULL;
 
@@ -670,6 +751,11 @@ static void signal_old_client_stop(int old_slot) {
   ESP_LOGI(TAG, "Signaling old client to stop");
   old->is_old = true;
   old->should_stop = true;
+  portENTER_CRITICAL(&s_slot_lock);
+  if (old->conn) {
+    old->conn->retired = true;
+  }
+  portEXIT_CRITICAL(&s_slot_lock);
 
   // Shutdown socket to unblock recv
   if (old->socket >= 0) {
@@ -787,7 +873,7 @@ static void server_task(void *pvParameters) {
     clients[new_slot].socket = new_socket;
     clients[new_slot].should_stop = false;
     clients[new_slot].is_old = false;
-    clients[new_slot].audio_released = false;
+    clients[new_slot].hold = AUDIO_HELD;
     clients[new_slot].claimed = false;
     clients[new_slot].remote_control = false;
 
@@ -825,6 +911,8 @@ static void server_task(void *pvParameters) {
   server_task_active = false;
 }
 
+#define LISTEN_TIMEOUT_MS 2000
+
 static bool rtsp_server_wait_for_task_stopped(int timeout_ticks) {
   while (server_task_active && timeout_ticks-- > 0) {
     vTaskDelay(pdMS_TO_TICKS(50));
@@ -859,7 +947,16 @@ esp_err_t rtsp_server_start(void) {
     return ESP_FAIL;
   }
 
-  return ESP_OK;
+  // The task opens the port itself. Without this wait a failure there left
+  // the caller believing that AirPlay was up.
+  for (int ms = 0; server_task_active && !server_running; ms += 10) {
+    if (ms >= LISTEN_TIMEOUT_MS) {
+      ESP_LOGE(TAG, "RTSP server is not listening after %d ms", ms);
+      return ESP_ERR_TIMEOUT;
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+  return server_running ? ESP_OK : ESP_FAIL;
 }
 
 void rtsp_server_stop(void) {

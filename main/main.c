@@ -59,6 +59,7 @@ static const char *TAG = "main";
 #define AP_IP_ADDR 0x0104A8C0
 
 static bool s_airplay_started = false;
+static volatile bool s_airplay_retry = false; // the port did not open
 static bool s_airplay_infrastructure_ready = false;
 static bool s_output_started = false;
 static bool s_audio_ready = false;
@@ -143,7 +144,13 @@ static void start_airplay_services(void) {
     s_output_started = true;
   }
 
-  ESP_ERROR_CHECK(rtsp_server_start());
+  const esp_err_t listening = rtsp_server_start();
+  s_airplay_retry = listening != ESP_OK && !rtsp_server_is_running();
+  if (s_airplay_retry) {
+    ESP_LOGE(TAG, "AirPlay server did not start: %s, trying again",
+             esp_err_to_name(listening));
+    return;
+  }
 
   s_airplay_started = true;
   playback_control_set_source(PLAYBACK_SOURCE_AIRPLAY);
@@ -155,6 +162,7 @@ static void start_airplay_services(void) {
 }
 #ifdef CONFIG_BT_A2DP_ENABLE
 static void stop_airplay_services(void) {
+  s_airplay_retry = false;
   if (!s_airplay_started) {
     return;
   }
@@ -209,6 +217,9 @@ static void network_monitor_task(void *pvParameters) {
     has_network = eth_up || wifi_is_connected();
 
     if (has_network == had_network) {
+      if (has_network && s_airplay_retry) {
+        start_airplay_services();
+      }
       continue;
     }
 
