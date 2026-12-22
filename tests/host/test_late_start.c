@@ -244,7 +244,8 @@ int main(void) {
                                      {6001, 6300, seek + 450U * 1024, 192},
                                      {6300, 14000, seek + 642U * 1024, 500}};
   now = RUN("lone, then far", true, seek, far_lone, 12000);
-  assert(now.first == seek + 450U * 1024 && now.start_ms < 10650 && now.silent_ms == 0);
+  assert(now.first == seek + 450U * 1024 && now.start_ms < 10650 &&
+         now.silent_ms == 0);
 
   puts("Late and realtime start tests passed");
   return 0;

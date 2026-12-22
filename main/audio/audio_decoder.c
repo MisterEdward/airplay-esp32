@@ -315,8 +315,14 @@ int audio_decoder_decode(audio_decoder_t *decoder, const uint8_t *input,
 }
 
 bool audio_decoder_restart(audio_decoder_t *decoder) {
-  return decoder && decoder->aac_decoder &&
-         esp_aac_dec_reset(decoder->aac_decoder) == ESP_AUDIO_ERR_OK;
+  if (!decoder || !decoder->aac_decoder) {
+    return false;
+  }
+  const esp_audio_err_t err = esp_aac_dec_reset(decoder->aac_decoder);
+  if (err != ESP_AUDIO_ERR_OK) {
+    ESP_LOGW(TAG, "AAC decoder restart failed: %d", err);
+  }
+  return err == ESP_AUDIO_ERR_OK;
 }
 
 bool audio_decoder_is_aac(const audio_decoder_t *decoder) {
