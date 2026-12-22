@@ -573,6 +573,7 @@ bool settings_has_eq(void) {
 static volatile uint8_t g_channel_mode;
 static volatile bool g_channel_mode_dirty;
 static volatile TickType_t g_channel_changed;
+static uint8_t g_channel_fails; // persist task only
 
 // Nothing is being timed: no AirPlay stream, no fade in progress.
 static bool output_quiet(void) {
@@ -610,14 +611,21 @@ static esp_err_t channel_mode_write(uint8_t mode) {
 static void channel_save_check(void) {
   if (!g_channel_mode_dirty ||
       xTaskGetTickCount() - g_channel_changed <
-          pdMS_TO_TICKS(CHANNEL_SAVE_DELAY_MS) ||
+          pdMS_TO_TICKS(
+              persist_retry_ms(CHANNEL_SAVE_DELAY_MS, g_channel_fails)) ||
       !output_quiet()) {
     return;
   }
   // Clear before reading: a change that lands after the read sets it again
   // for another save.
   g_channel_mode_dirty = false;
-  channel_mode_write(g_channel_mode);
+  if (channel_mode_write(g_channel_mode) == ESP_OK) {
+    g_channel_fails = 0;
+  } else {
+    g_channel_fails += g_channel_fails < 10;
+    g_channel_changed = xTaskGetTickCount();
+    g_channel_mode_dirty = true;
+  }
 }
 
 esp_err_t settings_get_channel_mode(uint8_t *mode) {

@@ -40,6 +40,7 @@ unsigned audio_peq_tone(void) {
 #endif
 static TickType_t s_changed; // last change, starts PERSIST_DELAY_MS
 static bool s_can_save;
+static uint8_t s_fails; // failed saves in a row
 
 uint32_t audio_peq_store_rate(void) {
   return PEQ_RATE;
@@ -103,12 +104,16 @@ static bool output_quiet(void) {
 static void persist_check(void) {
   xSemaphoreTake(s_mutex, portMAX_DELAY);
   if (s_dirty &&
-      xTaskGetTickCount() - s_changed >= pdMS_TO_TICKS(PERSIST_DELAY_MS) &&
+      xTaskGetTickCount() - s_changed >=
+          pdMS_TO_TICKS(persist_retry_ms(PERSIST_DELAY_MS, s_fails)) &&
       output_quiet()) {
-    // A failed write waits for the next change, as before.
-    s_dirty = false;
     if (save_locked() == ESP_OK) {
+      s_dirty = false;
+      s_fails = 0;
       ESP_LOGI(TAG, "EQ saved");
+    } else {
+      s_fails += s_fails < 10;
+      s_changed = xTaskGetTickCount();
     }
   }
   xSemaphoreGive(s_mutex);
