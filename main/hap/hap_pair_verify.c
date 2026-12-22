@@ -267,6 +267,8 @@ esp_err_t hap_pair_verify_m3_raw(hap_session_t *session, const uint8_t *input,
                                  size_t input_len, uint8_t *output,
                                  size_t output_capacity, size_t *output_len) {
   (void)output_capacity;
+  // This path does not check the signature, so it identifies nobody.
+  session->controller = (hap_controller_t){0};
 
   const uint8_t *encrypted_sig;
 

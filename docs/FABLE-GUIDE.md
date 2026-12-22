@@ -375,6 +375,10 @@ accepts `kb` for the next SETUP and the following volatile switches.
   Add Accessory with `home=1` (model `Fable1,1`): use that to add it, then
   go back to 2 for the HomePod icon.  `home=0` is the old identity, hidden
   from Home.
+- `pairauth=1` (default) lets only a verified, still paired admin change the
+  Home pairings or access level once one exists. Set `verify=1` before removing
+  the speaker or changing access in Home, otherwise Home may use a transient
+  session and be refused. `pairauth=0` restores the old behaviour.
 - MediaRemote relay (airplay-esp32 PR #252, protocol from Shairport Sync).
   Home matches the new uppercase `psi` case-sensitively (Shairport Sync
   55cd3832). If the tile stays stale during AirPlay, remove Bedroom

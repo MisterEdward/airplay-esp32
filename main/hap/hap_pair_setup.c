@@ -43,6 +43,7 @@ esp_err_t hap_pair_setup_m1(hap_session_t *session, const uint8_t *input,
     transient = (flags[0] & 0x10) != 0;
   }
   session->pair_setup_transient = transient;
+  session->controller = (hap_controller_t){0};
 
   int64_t t0 = esp_timer_get_time();
   if (session->srp) {

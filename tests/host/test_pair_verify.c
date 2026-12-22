@@ -105,5 +105,11 @@ int main(void) {
   assert(sodium_init() >= 0);
   for (int i = OK; i <= REMOVED; i++)
     trial(i);
+  // The raw exchange skips the signature and must not keep an identity.
+  hap_session_t raw = {.controller = {.id = "Controller"}};
+  uint8_t in[68] = {0}, out[64];
+  size_t n;
+  hap_pair_verify_m3_raw(&raw, in, sizeof(in), out, sizeof(out), &n);
+  assert(!raw.controller.id[0]);
   puts("HAP pair-verify passed (8 trials, real libsodium)");
 }
