@@ -61,3 +61,15 @@ static inline int64_t audio_align_frames_to_us(size_t frames,
   }
   return (int64_t)(((uint64_t)frames * 1000000ULL) / sample_rate);
 }
+
+/** How far a new anchor is from where we expect to be, in samples.  After a
+ * late start we run `behind` samples behind what the sender believes, so a
+ * position anywhere between the two is no jump. */
+static inline int32_t audio_align_anchor_jump(uint32_t rtp, uint32_t expected,
+                                              uint32_t behind) {
+  const int32_t delta = (int32_t)(rtp - expected);
+  if (delta <= 0) {
+    return delta;
+  }
+  return (uint32_t)delta > behind ? delta - (int32_t)behind : 0;
+}

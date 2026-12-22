@@ -368,6 +368,9 @@ accepts `kb` for the next SETUP and the following volatile switches.
   old one until they rediscover the speaker); 1-4 are the discovery steps.
 - `lead=<ms>` (20-1000) and `preroll=<ms>` tune the `strt` start.  Below
   ~150 ms lead the first audio was sometimes cut.
+- `late=1` (default) holds a `strt` start whose audio is over 250 ms overdue
+  until the audio is in, instead of skipping what arrived late. The log says
+  `late start: anchor=… moved by … ms`. `late=0` restores the old behaviour.
 - `home=2` (default) makes Fable usable from Apple Home and Siri: a pairing
   identity (`pi`) derived from the MAC, the HomePod mini model, and answers
   to the Home app's `/pair-add`, `/pair-list`, `/pair-remove` and

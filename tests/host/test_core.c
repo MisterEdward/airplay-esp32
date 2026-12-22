@@ -150,6 +150,13 @@ static void test_envelope_volume_slew(void) {
 }
 
 static void test_align(void) {
+  // Resume after a start held for 5.4 s: the phone is that far ahead of us.
+  assert(audio_align_anchor_jump(1000, 900, 0) == 100);
+  assert(audio_align_anchor_jump(900, 1000, 238140) == -100);
+  assert(audio_align_anchor_jump(238140, 0, 238140) == 0);
+  assert(audio_align_anchor_jump(120000, 0, 238140) == 0);
+  assert(audio_align_anchor_jump(538140, 0, 238140) == 300000);
+  assert(audio_align_anchor_jump(99, UINT32_MAX - 100, 50) == 150);
   assert(audio_align_silence_frames(0, 44100, 352) == 0);
   assert(audio_align_silence_frames(-100, 44100, 352) == 0);
   assert(audio_align_silence_frames(1, 44100, 352) == 1);

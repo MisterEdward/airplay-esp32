@@ -9,6 +9,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "audio_align.h"
 #include "audio_trace.h"
 #include "esp_timer.h"
 
@@ -678,7 +679,12 @@ void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
                                     audio_epoch_get(&engine->epoch),
                                     reference_rtp, rtp_time, have_snapshot);
     }
-    int32_t delta = (int32_t)(rtp_time - reference_rtp);
+    // The previous anchor is still the one in force here.
+    int64_t shift_ns = 0;
+    (void)audio_receiver_anchor_shift(&shift_ns);
+    int32_t delta = audio_align_anchor_jump(
+        rtp_time, reference_rtp,
+        (uint32_t)(shift_ns / 1000LL * sample_rate / 1000000LL));
     int32_t abs_delta = delta < 0 ? -delta : delta;
     if (abs_delta > seek_threshold) {
       ESP_LOGI(TAG,
