@@ -138,6 +138,12 @@ void srp_pool_start(void);
 void srp_pool_flush(void);
 
 /**
+ * A fresh X25519 key pair for one connection's pair-verify, from the same
+ * task and just as single-use. Computed on the spot if none is ready.
+ */
+void srp_pool_take_box(uint8_t public_key[32], uint8_t secret_key[32]);
+
+/**
  * Test knob: force the rare encodings on purpose.  Bit 0: the salt starts
  * with a zero byte.  Bit 1: B does.  0 = normal.  Not persisted.
  */

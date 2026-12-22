@@ -48,6 +48,49 @@ static size_t s_head, s_count;
 static unsigned s_generation;
 static srp_session_t s_work;
 
+// Pair-verify keys. They take 11 to 17 ms, spent before a sender's first
+// answer.
+typedef struct {
+  uint8_t public_key[crypto_box_PUBLICKEYBYTES];
+  uint8_t secret_key[crypto_box_SECRETKEYBYTES];
+} box_keys_t;
+static box_keys_t s_box[SRP_POOL_DEPTH];
+static size_t s_box_count;
+
+// Before the SRP sets, which take ten times as long.
+static bool refill_box(void) {
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  bool full = s_box_count == SRP_POOL_DEPTH;
+  xSemaphoreGive(s_lock);
+  if (full)
+    return false;
+  box_keys_t fresh;
+  crypto_box_keypair(fresh.public_key, fresh.secret_key);
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  s_box[s_box_count++] = fresh; // only this task adds
+  xSemaphoreGive(s_lock);
+  sodium_memzero(&fresh, sizeof(fresh));
+  return true;
+}
+
+void srp_pool_take_box(uint8_t public_key[32], uint8_t secret_key[32]) {
+  bool took = false;
+  if (s_task) {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_box_count) {
+      box_keys_t *keys = &s_box[--s_box_count];
+      memcpy(public_key, keys->public_key, sizeof(keys->public_key));
+      memcpy(secret_key, keys->secret_key, sizeof(keys->secret_key));
+      sodium_memzero(keys, sizeof(*keys));
+      took = true;
+    }
+    xSemaphoreGive(s_lock);
+    xTaskNotifyGive(s_task);
+  }
+  if (!took)
+    crypto_box_keypair(public_key, secret_key);
+}
+
 static bool refill_one(void) {
   xSemaphoreTake(s_lock, portMAX_DELAY);
   bool full = s_count == SRP_POOL_DEPTH;
@@ -85,7 +128,7 @@ static void pool_task(void *arg) {
   (void)arg;
   ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   for (;;) {
-    bool more = refill_one();
+    bool more = refill_box() || refill_one();
     if (!ulTaskNotifyTake(pdTRUE, more ? 0 : portMAX_DELAY))
       continue;
     // Start the delay again on each take so a burst of pairings gets

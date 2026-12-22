@@ -495,11 +495,12 @@ static void control_receiver_task(void *pvParameters) {
   vTaskDelete(NULL);
 }
 
-static bool realtime_wait_for_tasks_stopped(audio_receiver_state_t *state,
-                                            int timeout_ticks) {
+// Polls every tick: the tasks end within a few ms, and a sender's SETUP waits.
+static bool realtime_wait_for_tasks_stopped(audio_receiver_state_t *state) {
+  const TickType_t start = xTaskGetTickCount();
   while ((state->task_handle || state->control_task_handle) &&
-         timeout_ticks-- > 0) {
-    vTaskDelay(pdMS_TO_TICKS(50));
+         xTaskGetTickCount() - start < pdMS_TO_TICKS(1000)) {
+    vTaskDelay(1);
   }
   return state->task_handle == NULL && state->control_task_handle == NULL;
 }
@@ -513,7 +514,7 @@ static esp_err_t realtime_start(audio_stream_t *stream, uint16_t port) {
   }
   if (state->task_handle || state->control_task_handle) {
     ESP_LOGW(TAG, "Audio receiver task still stopping, waiting");
-    if (!realtime_wait_for_tasks_stopped(state, 20)) {
+    if (!realtime_wait_for_tasks_stopped(state)) {
       ESP_LOGW(TAG, "Audio receiver task still active");
       return ESP_ERR_INVALID_STATE;
     }
@@ -577,7 +578,7 @@ static esp_err_t realtime_start(audio_stream_t *stream, uint16_t port) {
       stream->running = false;
       close(state->data_socket);
       state->data_socket = 0;
-      realtime_wait_for_tasks_stopped(state, 20);
+      realtime_wait_for_tasks_stopped(state);
       return ESP_FAIL;
     }
   }
@@ -602,7 +603,7 @@ static void realtime_stop(audio_stream_t *stream) {
     state->control_socket = 0;
   }
 
-  if (!realtime_wait_for_tasks_stopped(state, 20)) {
+  if (!realtime_wait_for_tasks_stopped(state)) {
     ESP_LOGW(TAG, "Audio receiver task did not exit within timeout");
   }
 }

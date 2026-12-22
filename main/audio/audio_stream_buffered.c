@@ -355,10 +355,12 @@ static void buffered_audio_task(void *pvParameters) {
   vTaskDelete(NULL);
 }
 
-static bool buffered_wait_for_task_stopped(audio_receiver_state_t *state,
-                                           int timeout_ticks) {
-  while (state->buffered_task_handle && timeout_ticks-- > 0) {
-    vTaskDelay(pdMS_TO_TICKS(50));
+// Polls every tick: the task ends within a few ms, and a sender's SETUP waits.
+static bool buffered_wait_for_task_stopped(audio_receiver_state_t *state) {
+  const TickType_t start = xTaskGetTickCount();
+  while (state->buffered_task_handle &&
+         xTaskGetTickCount() - start < pdMS_TO_TICKS(1000)) {
+    vTaskDelay(1);
   }
   return state->buffered_task_handle == NULL;
 }
@@ -371,7 +373,7 @@ static esp_err_t buffered_start(audio_stream_t *stream, uint16_t port) {
   }
   if (state->buffered_task_handle) {
     ESP_LOGW(TAG, "Buffered audio task still stopping, waiting");
-    if (!buffered_wait_for_task_stopped(state, 20)) {
+    if (!buffered_wait_for_task_stopped(state)) {
       ESP_LOGW(TAG, "Buffered audio task still active");
       return ESP_ERR_INVALID_STATE;
     }
@@ -438,7 +440,7 @@ static void buffered_stop(audio_stream_t *stream) {
     state->buffered_listen_socket = -1;
   }
 
-  if (!buffered_wait_for_task_stopped(state, 20)) {
+  if (!buffered_wait_for_task_stopped(state)) {
     ESP_LOGW(TAG, "Buffered audio task did not exit within timeout");
     return;
   }

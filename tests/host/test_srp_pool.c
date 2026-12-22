@@ -18,7 +18,15 @@ typedef void *SemaphoreHandle_t;
 #define ulTaskNotifyTake(clear, ticks) ((void)(ticks), 0)
 
 static bool locked, flush_during_fill, fail;
-static int serial;
+static int serial, box_serial;
+#define crypto_box_PUBLICKEYBYTES 32
+#define crypto_box_SECRETKEYBYTES 32
+static int crypto_box_keypair(uint8_t *pk, uint8_t *sk) {
+  assert(!locked);
+  memset(pk, ++box_serial, 32);
+  memset(sk, 100 + box_serial, 32);
+  return 0;
+}
 
 #include "../../main/hap/srp_pool.c"
 
@@ -36,8 +44,31 @@ static void check_clear(const void *p, size_t n) {
     assert(b[i] == 0);
 }
 
+static void test_box(void) {
+  uint8_t pk[32], sk[32];
+  bool seen[16] = {0};
+  srp_pool_take_box(pk, sk); // no pool yet
+  assert(box_serial == 1 && pk[0] == 1 && sk[31] == 101);
+  srp_pool_start();
+  while (refill_box()) {
+  }
+  assert(box_serial == 1 + SRP_POOL_DEPTH);
+  for (int i = 0; i < SRP_POOL_DEPTH; ++i) {
+    srp_pool_take_box(pk, sk);
+    assert(pk[0] > 1 && pk[0] == pk[31] && sk[0] == 100 + pk[0]);
+    assert(!seen[pk[0]]); // never twice
+    seen[pk[0]] = true;
+  }
+  assert(box_serial == 1 + SRP_POOL_DEPTH);
+  check_clear(s_box, sizeof(s_box));
+  srp_pool_take_box(pk, sk); // empty: computed here
+  assert(pk[0] == 2 + SRP_POOL_DEPTH && !locked);
+  s_task = NULL;
+}
+
 int main(void) {
   srp_session_t out;
+  test_box();
   assert(!srp_pool_take(&out, POOL_USER, POOL_PASS));
   srp_pool_start();
   while (refill_one()) {

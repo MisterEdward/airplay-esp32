@@ -95,7 +95,7 @@ hap_session_t *hap_session_create(void) {
   memcpy(session->device_secret_key, g_device_secret_key,
          HAP_ED25519_SECRET_KEY_SIZE);
 
-  crypto_box_keypair(session->session_public_key, session->session_secret_key);
+  srp_pool_take_box(session->session_public_key, session->session_secret_key);
 
   session->pair_verify_state = 0;
   session->session_established = false;
