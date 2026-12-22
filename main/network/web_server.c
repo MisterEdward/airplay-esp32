@@ -1573,6 +1573,14 @@ static esp_err_t stall_handler(httpd_req_t *req) {
                                "ms must be 0..60000");
   }
   unsigned ms = (unsigned)strtoul(value, NULL, 10);
+  // ptp=<ms> drops the clock messages instead, or as well.
+  if (httpd_query_key_value(query, "ptp", value, sizeof(value)) == ESP_OK) {
+    if (!value[0] || strspn(value, "0123456789") != strlen(value) ||
+        strtoul(value, NULL, 10) > 60000)
+      return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                 "ptp must be 0..60000");
+    ptp_clock_debug_mute((uint32_t)strtoul(value, NULL, 10));
+  }
   esp_err_t found =
       httpd_query_key_value(query, "keep_open", value, sizeof(value));
   if (found != ESP_ERR_NOT_FOUND) {

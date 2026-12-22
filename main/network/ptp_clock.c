@@ -65,6 +65,15 @@ static const char *TAG = "ptp_clock";
 #define STEP_AGREE_NS    30000000LL   // run members within 30 ms of the first
 #define STEP_MIN_SAMPLES 12           // ~1.5 s of Sync at 8 Hz
 #define STEP_MIN_MS      1500
+// A smaller step back, 50 ms to 1 s, looks like a queue: every Sync is late
+// by as much. No rejected sample ever ends that, so the filter stayed where
+// it was for good. A queue varies, though, and none stays the same for a
+// minute. No such step is on record, so be slow. Follow only if over
+// FALL_MIN_MS nothing came near our estimate and at least half the samples lie
+// within STEP_AGREE_NS of the earliest. Late ones (15 to 25 % on a good link)
+// must not start the count again.
+#define FALL_MIN_MS      60000
+#define FALL_MIN_SAMPLES 240 // half of what 8 Hz gives
 // Asymmetric filter parameters (modeled after nqptp):
 // Network delays only ADD positive bias to the measured offset, so
 //   offset_measured = true_offset - one_way_delay
@@ -103,6 +112,11 @@ static bool settle_enabled = true;
 // local projection must expire even if the new GM never sends a Sync.
 #define HOLDOVER_FRESH_MS 375
 #define HOLDOVER_LIMIT_MS 1250
+// Playback that is running when Sync stops for LOCK_TIMEOUT_MS goes on with
+// the last offset this long after the last sample. The crystals drift about
+// 1.2 ms apart in 30 s at 40 ppm. Muting instead lost 4.2 s with a full ring
+// (sid 44, Dec 2026). Starts still wait for the clock.
+#define COAST_LIMIT_MS 30000
 // A start may use the new grandmaster before the full lock once the last
 // this many accepted samples agree within this spread, the filter has come
 // to them and the last one is recent. Only the latest ones count: the first
@@ -173,6 +187,11 @@ static struct {
   int64_t step_best_ns;      // largest offset in the run (shortest delay)
   uint32_t step_run;         // consecutive agreeing outliers
   uint32_t step_start_ms;
+  // The same for a step back of less than STEP_MIN_NS.
+  int64_t fall_best_ns;
+  uint32_t fall_near; // samples close to fall_best_ns
+  uint32_t fall_seen; // all samples since fall_start_ms
+  uint32_t fall_start_ms;
 
   // Master clock filter (0 = accept any master)
   uint64_t expected_clock_id;
@@ -213,7 +232,8 @@ static struct {
   uint64_t relate_to_gm;
   int64_t relate_from_offset_ns;
   uint32_t holdover_sample_ms;
-  uint32_t prov_samples; // accepted samples since the filter was reset
+  uint32_t coast_sample_ms; // last Sync before the lock timed out, 0 = none
+  uint32_t prov_samples;    // accepted samples since the filter was reset
   int64_t prov_window[PROVISIONAL_SAMPLES]; // the latest ones, circular
 } ptp = {0};
 
@@ -307,6 +327,8 @@ static void reset_filter(void) {
   ptp.previous_offset_time_ms = 0;
   ptp.awaiting_followup = false;
   ptp.step_run = 0;
+  ptp.fall_seen = 0;
+  ptp.coast_sample_ms = 0;
   ptp.last_jump_ms = 0;
   ptp.prov_samples = 0;
   ptp.lift_ms = 0;
@@ -426,6 +448,43 @@ static bool lift_agrees(int64_t offset_ns, uint32_t now_ms, int64_t *lifted) {
   return false;
 }
 
+// The master's timescale moved: take the new offset over whole.
+static void follow_step(int64_t offset_ns, uint32_t now_ms) {
+  ptp.step_count++;
+  log_jump(offset_ns, now_ms);
+  portENTER_CRITICAL(&playout_mux);
+  ptp.filtered_offset_ns = offset_ns;
+  portEXIT_CRITICAL(&playout_mux);
+  ptp.previous_offset = offset_ns;
+  ptp.previous_offset_time_ms = now_ms;
+  // Aggressive positive tracking again, as after a fresh start.
+  ptp.mastership_start_ms = now_ms;
+  ptp.step_run = 0;
+  ptp.fall_seen = 0;
+}
+
+// One more sample 50 ms to 1 s below the estimate, with none near it since
+// the first. Is it the master rather than a queue?
+static bool fell_back(int64_t offset_ns, uint32_t now_ms) {
+  if (ptp.fall_seen == 0 || offset_ns - ptp.fall_best_ns > STEP_AGREE_NS) {
+    ptp.fall_best_ns = offset_ns;
+    ptp.fall_near = 1;
+    ptp.fall_seen = 1;
+    ptp.fall_start_ms = now_ms;
+    return false;
+  }
+  ptp.fall_seen++;
+  if (offset_ns > ptp.fall_best_ns) {
+    ptp.fall_best_ns = offset_ns;
+  }
+  if (ptp.fall_best_ns - offset_ns <= STEP_AGREE_NS) {
+    ptp.fall_near++;
+  }
+  return now_ms - ptp.fall_start_ms >= FALL_MIN_MS &&
+         ptp.fall_near >= FALL_MIN_SAMPLES &&
+         ptp.fall_near * 2U >= ptp.fall_seen;
+}
+
 // Update offset with new sample using asymmetric smoothing (nqptp-style).
 //
 // The key insight from nqptp: since we are a passive PTP listener (no
@@ -488,22 +547,18 @@ static void update_offset(int64_t new_offset_ns) {
         }
         if (ptp.step_run >= STEP_MIN_SAMPLES &&
             now_ms - ptp.step_start_ms >= STEP_MIN_MS) {
-          ptp.step_count++;
-          log_jump(ptp.step_best_ns, now_ms);
-          portENTER_CRITICAL(&playout_mux);
-          ptp.filtered_offset_ns = ptp.step_best_ns;
-          portEXIT_CRITICAL(&playout_mux);
-          ptp.previous_offset = ptp.step_best_ns;
-          ptp.previous_offset_time_ms = now_ms;
-          // Aggressive positive tracking again, as after a fresh start.
-          ptp.mastership_start_ms = now_ms;
-          ptp.step_run = 0;
+          follow_step(ptp.step_best_ns, now_ms);
         }
+      }
+      if (new_offset_ns < ptp.filtered_offset_ns && diff < STEP_MIN_NS &&
+          fell_back(new_offset_ns, now_ms)) {
+        follow_step(ptp.fall_best_ns, now_ms);
       }
       trace_sample(new_offset_ns, ptp.filtered_offset_ns);
       return;
     }
     ptp.step_run = 0;
+    ptp.fall_seen = 0;
 
     int64_t jitter = new_offset_ns - ptp.previous_offset;
     uint32_t mastership_time_ms = now_ms - ptp.mastership_start_ms;
@@ -577,6 +632,7 @@ static void update_offset(int64_t new_offset_ns) {
           const uint64_t from = ptp.relate_from_gm, to = ptp.relate_to_gm;
           const int64_t delta = changed ? relate_timescales() : 0;
           ptp.locked = true;
+          ptp.coast_sample_ms = 0;
           ptp.lock_start_ms = now_ms;
           ptp.lock_candidate_start_ms = 0;
           portEXIT_CRITICAL(&playout_mux);
@@ -599,14 +655,6 @@ static void update_offset(int64_t new_offset_ns) {
       }
     } else {
       ptp.lock_candidate_start_ms = 0;
-      if (ptp.locked && dev > LOCK_THRESHOLD_NS * 4) {
-        portENTER_CRITICAL(&playout_mux);
-        ptp.locked = false;
-        ptp.lock_start_ms = 0;
-        portEXIT_CRITICAL(&playout_mux);
-        ESP_LOGW(TAG, "LOST LOCK: dev=%lldns (threshold=%lldns)",
-                 (long long)dev, (long long)(LOCK_THRESHOLD_NS * 4));
-      }
     }
   }
 }
@@ -679,10 +727,25 @@ static void process_followup(const uint8_t *data, size_t len, uint16_t seq) {
   }
 }
 
+static uint32_t debug_mute_until_ms;
+
+void ptp_clock_debug_mute(uint32_t ms) {
+  const uint32_t now_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+  __atomic_store_n(&debug_mute_until_ms, ms ? now_ms + ms : 0,
+                   __ATOMIC_RELAXED);
+}
+
+static bool debug_muted(uint32_t now_ms) {
+  const uint32_t until =
+      __atomic_load_n(&debug_mute_until_ms, __ATOMIC_RELAXED);
+  return until && (int32_t)(until - now_ms) > 0;
+}
+
 // Process received PTP message
 static void process_ptp_message(const uint8_t *data, size_t len,
                                 bool is_event_port) {
-  if (len < PTP_HEADER_SIZE) {
+  if (len < PTP_HEADER_SIZE ||
+      debug_muted(xTaskGetTickCount() * portTICK_PERIOD_MS)) {
     return;
   }
 
@@ -1006,6 +1069,8 @@ void ptp_clock_clear(void) {
   ptp.outlier_count = 0;
   ptp.raw_offset_ns = 0;
   ptp.step_run = 0;
+  ptp.fall_seen = 0;
+  ptp.coast_sample_ms = 0;
   ptp.lift_ms = 0;
 
   // Drop the master filter so the next session can lock to whatever master
@@ -1043,6 +1108,7 @@ static bool locked_at(uint32_t now_ms) {
   if (ptp.locked && ptp.last_sync_ms > 0) {
     if ((now_ms - ptp.last_sync_ms) > LOCK_TIMEOUT_MS) {
       ptp.locked = false;
+      ptp.coast_sample_ms = ptp.last_sync_ms;
       ptp.lock_start_ms = 0;
       ptp.lock_candidate_start_ms = 0;
     }
@@ -1145,7 +1211,8 @@ static bool provisional_at(uint32_t now_ms) {
 // Locked, else holdover on the grandmaster just left, else a provisional
 // offset of the new one. Callers say which bridges they may use.
 static ptp_playout_t playout(uint64_t timeline_id, bool holdover_ok,
-                             bool provisional_ok, int64_t *offset_ns) {
+                             bool provisional_ok, bool coast_ok,
+                             int64_t *offset_ns) {
   ptp_playout_t result = PTP_UNAVAILABLE;
   int64_t offset = 0;
   portENTER_CRITICAL(&playout_mux);
@@ -1163,6 +1230,12 @@ static ptp_playout_t playout(uint64_t timeline_id, bool holdover_ok,
       offset = held;
       result = PTP_HOLDOVER;
     }
+  } else if (coast_ok && holdover_enabled && ptp.coast_sample_ms &&
+             now_ms - ptp.coast_sample_ms < COAST_LIMIT_MS) {
+    // Same clock, just silent, and then until it locks again.
+    offset = ptp.filtered_offset_ns;
+    translate(timeline_id, &offset);
+    result = PTP_HOLDOVER;
   }
   if (result == PTP_UNAVAILABLE && provisional_ok && provisional_at(now_ms)) {
     // The filter already follows the new grandmaster. Before the relation
@@ -1182,7 +1255,7 @@ static ptp_playout_t playout(uint64_t timeline_id, bool holdover_ok,
 
 ptp_playout_t ptp_clock_playout(uint64_t timeline_id, bool continuing,
                                 int64_t *offset_ns) {
-  return playout(timeline_id, continuing, continuing, offset_ns);
+  return playout(timeline_id, continuing, continuing, continuing, offset_ns);
 }
 
 ptp_playout_t ptp_clock_start_playout(uint64_t timeline_id,
@@ -1191,7 +1264,7 @@ ptp_playout_t ptp_clock_start_playout(uint64_t timeline_id,
   portENTER_CRITICAL(&playout_mux);
   fast = fast_start_enabled;
   portEXIT_CRITICAL(&playout_mux);
-  return playout(timeline_id, fast, fast, offset_ns);
+  return playout(timeline_id, fast, fast, false, offset_ns);
 }
 
 void ptp_clock_set_master_clock_id(uint64_t clock_id) {

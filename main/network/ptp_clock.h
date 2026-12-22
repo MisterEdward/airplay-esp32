@@ -20,6 +20,9 @@ esp_err_t ptp_clock_init(void);
  */
 void ptp_clock_stop(void);
 
+// Test knob: drop every PTP message for this long, as when multicast is lost.
+void ptp_clock_debug_mute(uint32_t ms);
+
 // Nonblocking request. Only the PTP task touches multicast sockets.
 void ptp_clock_request_rejoin(void);
 
@@ -78,7 +81,7 @@ void ptp_clock_notify_resume(uint32_t pause_duration_ms);
 // as lock for an anchor, a restart or any other PTP user.
 typedef enum {
   PTP_UNAVAILABLE,
-  PTP_HOLDOVER,    // last locked offset of the grandmaster just left
+  PTP_HOLDOVER,    // last locked offset: grandmaster just left, or silent
   PTP_PROVISIONAL, // a few consistent samples of the new one, before lock
   PTP_LOCKED,
 } ptp_playout_t;

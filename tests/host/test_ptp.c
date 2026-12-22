@@ -185,9 +185,10 @@ static void test_holdover(void) {
     feed(6, TRUE_OFFSET, wifi_delay);
     assert(ptp_clock_playout(MAC, true, &offset) == PTP_LOCKED);
     assert(offset == ptp.filtered_offset_ns);
-    // An ordinary Wi-Fi timeout must still hold, then recover.
+    // An ordinary Wi-Fi timeout goes on with the last offset, then recovers.
     fake_now_us += 5100000;
-    assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
+    assert(ptp_clock_playout(MAC, true, &offset) ==
+           (enabled ? PTP_HOLDOVER : PTP_UNAVAILABLE));
     feed(4, TRUE_OFFSET, wifi_delay);
     assert(ptp_clock_playout(MAC, true, &offset) == PTP_LOCKED);
   }
@@ -280,7 +281,93 @@ static void test_settle(void) {
   puts("late first Sync: corrected by the next two, before the lock");
 }
 
+static int64_t few_late(int i) {
+  return 2000000LL + (i % 5 == 0 ? 60000000LL : (i % 3) * 1000000LL);
+}
+
+// A step back of 50 ms to 1 s: every sample is "late" from then on.
+static void test_step_back(void) {
+  for (int64_t step = 60000000LL; step <= 900000000LL; step += 120000000LL) {
+    reset();
+    feed(40, TRUE_OFFSET, tight);
+    assert(ptp.locked && ptp.step_count == 0);
+    feed(476, TRUE_OFFSET - step, few_late); // 59.5 s: not yet
+    assert(ptp.step_count == 0);
+    feed(16, TRUE_OFFSET - step, few_late);
+    assert(ptp.step_count == 1 && ptp.locked);
+    assert(llabs(ptp.filtered_offset_ns - (TRUE_OFFSET - step - 2000000LL)) <
+           5000000LL);
+  }
+  // Ten minutes behind a queue that varies: stay.
+  reset();
+  feed(40, TRUE_OFFSET, tight);
+  const int64_t before = ptp.filtered_offset_ns;
+  feed(4800, TRUE_OFFSET, congested);
+  assert(ptp.step_count == 0 && ptp.filtered_offset_ns == before);
+  assert(ptp.locked); // rejected samples still show that the master is there
+  printf("step back of 60 to 900 ms followed after 60 s, a queue is not\n");
+}
+
+// Sync stops while music plays (sid 44): go on with the last offset.
+static void test_coast(void) {
+  int64_t offset;
+  start_group(true);
+  const int64_t held = ptp_clock_get_offset_for_ns(MAC);
+  fake_now_us += 4900000;
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_LOCKED);
+  fake_now_us += 200000; // over the 5 s timeout
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_HOLDOVER);
+  assert(offset == held && !ptp_clock_is_locked());
+  assert(ptp_clock_playout(MAC, false, &offset) == PTP_UNAVAILABLE);
+  assert(ptp_clock_start_playout(MAC, &offset) == PTP_UNAVAILABLE);
+  fake_now_us += 24800000; // 29.9 s
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_HOLDOVER);
+  fake_now_us += 200000;
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
+
+  // Sync returns after 10 s: no gap up to the new lock, which ends it.
+  start_group(true);
+  fake_now_us += 10000000;
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_HOLDOVER);
+  for (int i = 0; i < 8; i++) {
+    feed(1, TRUE_OFFSET, wifi_delay);
+    const ptp_playout_t now = ptp_clock_playout(MAC, true, &offset);
+    assert(now == PTP_HOLDOVER || now == PTP_LOCKED);
+    assert(llabs(offset - held) < 5000000LL);
+  }
+  assert(ptp.locked && ptp.coast_sample_ms == 0);
+
+  // Off, after a clear, and after a grandmaster change there is no coasting.
+  start_group(false);
+  fake_now_us += 6000000;
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
+  start_group(true);
+  fake_now_us += 6000000;
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_HOLDOVER);
+  announce(PHONE, PHONE);
+  assert(ptp_clock_playout(PHONE, true, &offset) == PTP_UNAVAILABLE);
+  start_group(true);
+  fake_now_us += 6000000;
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_HOLDOVER);
+  ptp_clock_clear();
+  assert(ptp_clock_playout(MAC, true, &offset) == PTP_UNAVAILABLE);
+  printf("Sync lost: playback goes on for 30 s\n");
+}
+
+static void test_debug_mute(void) {
+  reset();
+  memset(ptp.announced, 0, sizeof(ptp.announced));
+  ptp_clock_debug_mute(1000);
+  announce(PHONE, MAC);
+  assert(ptp.announce_count == 0);
+  fake_now_us += 1001000;
+  announce(PHONE, MAC);
+  assert(ptp.announce_count == 1);
+  ptp_clock_debug_mute(0); // the other tests turn the clock back
+}
+
 int main(void) {
+  test_debug_mute();
   reset();
   assert(!rejoin_due(10000, false));
   assert(rejoin_due(10000, true)); // no master yet, but strt is waiting
@@ -445,6 +532,8 @@ int main(void) {
   test_settle();
   test_holdover();
   test_fast_start();
+  test_step_back();
+  test_coast();
   printf("host ptp tests passed\n");
   return 0;
 }
