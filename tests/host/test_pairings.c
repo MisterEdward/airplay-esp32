@@ -32,10 +32,17 @@ static void strangers(void) {
   memcpy(guest.pk, pk, 32);
   hap_pairings_clear();
 
-  // The first controller comes in over a transient session, as Home does it.
-  assert(hap_pairings_may_change(NULL));
+  // The first controller comes in over a transient session, and Home sends
+  // /configure right after it on that session (22 Dec, sid 5: refusing that
+  // made Home report "Unable to Add Accessory").
+  hap_controller_t adder = {0}, late = {0};
+  assert(hap_pairings_may_change(&adder));
   len = request(req, sizeof(req), 3, "home", home_pk);
-  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), &adder) == 3);
+  assert(hap_pairings_may_change(&adder));
+  // Repeating the add with the key from /pair-list grants nothing.
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), &late) == 3);
+  assert(!late.id[0] && !hap_pairings_may_change(&late));
   assert(!hap_pairings_may_change(NULL) && hap_pairings_may_change(&home));
 
   // Home was recorded repeating these over transient sessions.
@@ -46,8 +53,8 @@ static void strangers(void) {
   uint8_t before[HAP_BLOB_CAP], after[HAP_BLOB_CAP];
   uint32_t rev, rev2;
   const size_t size = hap_pairings_snapshot(before, sizeof(before), &rev);
-  const hap_controller_t wrong_key = {.id = "home"}, nobody = {0};
-  const hap_controller_t *who[] = {NULL, &nobody, &guest, &wrong_key};
+  hap_controller_t wrong_key = {.id = "home"}, nobody = {0};
+  hap_controller_t *who[] = {NULL, &nobody, &guest, &wrong_key};
   for (int i = 0; i < 4; i++) {
     len = request(req, sizeof(req), 4, "home", NULL);
     assert(hap_pairings_add_remove(req, len, out, sizeof(out), who[i]) == 6 &&

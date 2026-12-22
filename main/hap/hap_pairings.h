@@ -25,9 +25,10 @@ typedef struct {
 // admin is paired, only a session verified as a current admin (`by`) may
 // change the table. Requests that would change nothing still succeed for
 // everybody: Home repeats known adds and removes unknown ids over transient
-// sessions. Without an admin any encrypted session may add the first one.
+// sessions. Without an admin any encrypted session may add the first one, and
+// `by` then becomes that admin: Home sends /configure on the same session.
 size_t hap_pairings_add_remove(const uint8_t *req, size_t req_len, uint8_t *out,
-                               size_t cap, const hap_controller_t *by);
+                               size_t cap, hap_controller_t *by);
 // The same rule for the access settings of /configure.
 bool hap_pairings_may_change(const hap_controller_t *by);
 // seek_mode?pairauth. Off lets every encrypted session make changes.

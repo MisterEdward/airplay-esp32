@@ -72,14 +72,15 @@ bool hap_pairings_get_guard(void) {
   return __atomic_load_n(&s_guard, __ATOMIC_RELAXED);
 }
 
-static bool may_change_locked(const hap_controller_t *by) {
-  if (!hap_pairings_get_guard())
-    return true;
-  bool have_admin = false;
+static bool have_admin_locked(void) {
   for (int i = 0; i < HAP_PAIRINGS_MAX; i++)
-    have_admin |=
-        s_pairings[i].used && (s_pairings[i].permissions & PERMISSION_ADMIN);
-  if (!have_admin)
+    if (s_pairings[i].used && (s_pairings[i].permissions & PERMISSION_ADMIN))
+      return true;
+  return false;
+}
+
+static bool may_change_locked(const hap_controller_t *by) {
+  if (!hap_pairings_get_guard() || !have_admin_locked())
     return true;
   // The session may have outlived its pairing.
   const pairing_t *p = by && by->id[0] ? find(by->id) : NULL;
@@ -104,7 +105,7 @@ static size_t state2(uint8_t *out, size_t cap, uint8_t error) {
 }
 
 static size_t change_locked(const uint8_t *req, size_t req_len, uint8_t *out,
-                            size_t cap, const hap_controller_t *by) {
+                            size_t cap, hap_controller_t *by) {
   if (!tlv8_valid_single(req, req_len))
     return 0;
   size_t id_len = 0, pk_len = 0, m_len = 0, perm_len = 0;
@@ -155,6 +156,13 @@ static size_t change_locked(const uint8_t *req, size_t req_len, uint8_t *out,
       return state2(out, cap, TLV_ERROR_MAX_PEERS);
     }
   }
+  // Only the session that really adds the first admin takes its identity. The
+  // no-op reply above must not, since anybody can read the keys with
+  // /pair-list.
+  if (by && (permissions & PERMISSION_ADMIN) && !have_admin_locked()) {
+    memcpy(by->id, key, id_len + 1);
+    memcpy(by->pk, pk, 32);
+  }
   memcpy(p->id, key, id_len + 1);
   memcpy(p->pk, pk, 32);
   p->permissions = permissions;
@@ -164,7 +172,7 @@ static size_t change_locked(const uint8_t *req, size_t req_len, uint8_t *out,
 }
 
 size_t hap_pairings_add_remove(const uint8_t *req, size_t len, uint8_t *out,
-                               size_t cap, const hap_controller_t *by) {
+                               size_t cap, hap_controller_t *by) {
   pthread_mutex_lock(&s_lock);
   size_t n = change_locked(req, len, out, cap, by);
   pthread_mutex_unlock(&s_lock);

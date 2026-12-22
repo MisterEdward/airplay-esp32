@@ -1217,9 +1217,8 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
   }
 }
 
-static const hap_controller_t *verified_controller(const rtsp_conn_t *conn) {
-  return conn->encrypted_mode && conn->hap_session &&
-                 conn->hap_session->controller.id[0]
+static hap_controller_t *session_controller(const rtsp_conn_t *conn) {
+  return conn->encrypted_mode && conn->hap_session
              ? &conn->hap_session->controller
              : NULL;
 }
@@ -1443,18 +1442,18 @@ static void handle_post(int socket, rtsp_conn_t *conn,
                          NULL, 0);
       return;
     }
+    const bool admin = hap_pairings_may_change(session_controller(conn));
     size_t n =
         strstr(req->path, "/pair-list")
             ? hap_pairings_list(reply, HAP_LIST_CAP)
             : hap_pairings_add_remove(body, body_len, reply, HAP_LIST_CAP,
-                                      verified_controller(conn));
+                                      session_controller(conn));
     size_t error_len = 0;
     const uint8_t *error = tlv8_find(reply, n, TLV_TYPE_ERROR, &error_len);
     ESP_LOGW(TAG,
              "sid=%" PRIu32 " %s: %zu-byte request, %zu-byte reply, %zu "
-             "pairing(s) verified=%d error=%d",
-             conn->sid, req->path, body_len, n, hap_pairings_count(),
-             verified_controller(conn) != NULL,
+             "pairing(s) allowed=%d error=%d",
+             conn->sid, req->path, body_len, n, hap_pairings_count(), admin,
              error && error_len == 1 ? error[0] : 0);
     if (n == 0) {
       free(reply);
@@ -1473,7 +1472,7 @@ static void handle_post(int socket, rtsp_conn_t *conn,
     bplist_home_t fields = {.enabled = -1, .level = -1, .password_set = -1};
     bool parsed = bplist_home_configuration(body, body_len, &fields);
     const bool allowed = conn->encrypted_mode &&
-                         hap_pairings_may_change(verified_controller(conn));
+                         hap_pairings_may_change(session_controller(conn));
     bool changed =
         parsed && allowed && hap_access_update(fields.enabled, fields.level);
     hap_access_t access = hap_access_get();
