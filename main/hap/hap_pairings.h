@@ -21,8 +21,18 @@ typedef struct {
   uint8_t pk[32];
 } hap_controller_t;
 
+// Transient pair-setup encrypts a session for anybody on the network. Once an
+// admin is paired, only a session verified as a current admin (`by`) may
+// change the table. Requests that would change nothing still succeed for
+// everybody: Home repeats known adds and removes unknown ids over transient
+// sessions. Without an admin any encrypted session may add the first one.
 size_t hap_pairings_add_remove(const uint8_t *req, size_t req_len, uint8_t *out,
-                               size_t cap);
+                               size_t cap, const hap_controller_t *by);
+// The same rule for the access settings of /configure.
+bool hap_pairings_may_change(const hap_controller_t *by);
+// seek_mode?pairauth. Off lets every encrypted session make changes.
+void hap_pairings_set_guard(bool enabled);
+bool hap_pairings_get_guard(void);
 size_t hap_pairings_list(uint8_t *out, size_t cap);
 size_t hap_pairings_count(void);
 // Forget controllers and restore the boot access defaults. Save on idle.

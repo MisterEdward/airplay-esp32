@@ -11,6 +11,7 @@
 #define TLV_TYPE_SEPARATOR   0xFF
 #define METHOD_ADD           3
 #define METHOD_REMOVE        4
+#define PERMISSION_ADMIN     0x01
 
 typedef struct {
   char id[HAP_PAIRING_ID_MAX + 1];
@@ -61,6 +62,37 @@ static pairing_t *find(const char *id) {
   return NULL;
 }
 
+static bool s_guard = true;
+
+void hap_pairings_set_guard(bool enabled) {
+  __atomic_store_n(&s_guard, enabled, __ATOMIC_RELAXED);
+}
+
+bool hap_pairings_get_guard(void) {
+  return __atomic_load_n(&s_guard, __ATOMIC_RELAXED);
+}
+
+static bool may_change_locked(const hap_controller_t *by) {
+  if (!hap_pairings_get_guard())
+    return true;
+  bool have_admin = false;
+  for (int i = 0; i < HAP_PAIRINGS_MAX; i++)
+    have_admin |=
+        s_pairings[i].used && (s_pairings[i].permissions & PERMISSION_ADMIN);
+  if (!have_admin)
+    return true;
+  // The session may have outlived its pairing.
+  const pairing_t *p = by && by->id[0] ? find(by->id) : NULL;
+  return p && (p->permissions & PERMISSION_ADMIN) && !memcmp(p->pk, by->pk, 32);
+}
+
+bool hap_pairings_may_change(const hap_controller_t *by) {
+  pthread_mutex_lock(&s_lock);
+  bool allowed = may_change_locked(by);
+  pthread_mutex_unlock(&s_lock);
+  return allowed;
+}
+
 static size_t state2(uint8_t *out, size_t cap, uint8_t error) {
   tlv8_encoder_t enc;
   tlv8_encoder_init(&enc, out, cap);
@@ -72,7 +104,7 @@ static size_t state2(uint8_t *out, size_t cap, uint8_t error) {
 }
 
 static size_t change_locked(const uint8_t *req, size_t req_len, uint8_t *out,
-                            size_t cap) {
+                            size_t cap, const hap_controller_t *by) {
   if (!tlv8_valid_single(req, req_len))
     return 0;
   size_t id_len = 0, pk_len = 0, m_len = 0, perm_len = 0;
@@ -91,6 +123,8 @@ static size_t change_locked(const uint8_t *req, size_t req_len, uint8_t *out,
   pairing_t *p = find(key);
   if (m[0] == METHOD_REMOVE) {
     if (p) {
+      if (!may_change_locked(by))
+        return state2(out, cap, TLV_ERROR_AUTHENTICATION);
       memset(p, 0, sizeof(*p));
       s_revision++;
     }
@@ -109,6 +143,8 @@ static size_t change_locked(const uint8_t *req, size_t req_len, uint8_t *out,
       return state2(out, cap, 0);
     }
   }
+  if (!may_change_locked(by))
+    return state2(out, cap, TLV_ERROR_AUTHENTICATION);
   if (!p) {
     for (int i = 0; i < HAP_PAIRINGS_MAX && !p; i++) {
       if (!s_pairings[i].used) {
@@ -128,9 +164,9 @@ static size_t change_locked(const uint8_t *req, size_t req_len, uint8_t *out,
 }
 
 size_t hap_pairings_add_remove(const uint8_t *req, size_t len, uint8_t *out,
-                               size_t cap) {
+                               size_t cap, const hap_controller_t *by) {
   pthread_mutex_lock(&s_lock);
-  size_t n = change_locked(req, len, out, cap);
+  size_t n = change_locked(req, len, out, cap, by);
   pthread_mutex_unlock(&s_lock);
   return n;
 }

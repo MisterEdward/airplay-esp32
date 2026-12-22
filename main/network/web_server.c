@@ -1604,9 +1604,9 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
   }
   if (parsed == ESP_OK) {
     const char *names[] = {
-        "guard",      "seq",    "fade",  "history", "cut",   "ramp",
-        "holdover",   "blend",  "fast",  "mrp",     "prime", "drop_aac",
-        "send_limit", "settle", "watch", "auth",    "splice"};
+        "guard",      "seq",    "fade",  "history", "cut",    "ramp",
+        "holdover",   "blend",  "fast",  "mrp",     "prime",  "drop_aac",
+        "send_limit", "settle", "watch", "auth",    "splice", "pairauth"};
     int switches[sizeof(names) / sizeof(names[0])];
     memset(switches, -1, sizeof(switches));
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
@@ -1620,8 +1620,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
             req, HTTPD_400_BAD_REQUEST,
             "guard, seq, fade, history, cut, ramp, "
             "holdover, blend, fast, mrp, prime, "
-            "drop_aac, send_limit, settle, watch, auth and splice "
-            "must be 0 or 1");
+            "drop_aac, send_limit, settle, watch, auth, splice "
+            "and pairauth must be 0 or 1");
       }
       switches[i] = value[0] == '1';
     }
@@ -1735,6 +1735,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
       rtsp_server_set_claim_auth(switches[15]);
     if (switches[16] >= 0)
       audio_splice_set_enabled(switches[16]);
+    if (switches[17] >= 0)
+      hap_pairings_set_guard(switches[17]);
     if (httpd_query_key_value(query, "step", value, sizeof(value)) == ESP_OK &&
         !audio_receiver_debug_step_aac(atoi(value)))
       return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
@@ -1748,7 +1750,7 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            "\"fast\":%s,\"apap\":%d,\"lead\":%u,\"preroll\":%u,\"mdclog\":%s,"
            "\"home\":%d,\"pod\":%d,\"mrp\":%s,\"prime\":%s,\"send_limit\":%s,"
            "\"raop\":%s,\"settle\":%s,\"watch\":%s,\"auth\":%s,"
-           "\"splice\":%s}",
+           "\"splice\":%s,\"pairauth\":%s}",
            mdns_fast_verify() ? "true" : "false",
            (unsigned)(audio_receiver_get_advertised_buffer_bytes() / 1024U),
            audio_receiver_get_anchor_guard() ? "true" : "false",
@@ -1771,7 +1773,8 @@ static esp_err_t seek_mode_handler(httpd_req_t *req) {
            ptp_clock_get_settle() ? "true" : "false",
            socket_utils_get_watch_peers() ? "true" : "false",
            rtsp_server_get_claim_auth() ? "true" : "false",
-           audio_splice_get_enabled() ? "true" : "false");
+           audio_splice_get_enabled() ? "true" : "false",
+           hap_pairings_get_guard() ? "true" : "false");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);

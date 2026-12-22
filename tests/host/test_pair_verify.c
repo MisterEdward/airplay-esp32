@@ -35,7 +35,7 @@ static void trial(enum trial mode) {
   assert(tlv8_encode_byte(&e, 0, 3) && tlv8_encode(&e, 1, id, sizeof(id) - 1) &&
          tlv8_encode(&e, 3, pk, 32));
   if (mode != UNKNOWN)
-    assert(hap_pairings_add_remove(req, e.size, resp, sizeof(resp)) == 3);
+    assert(hap_pairings_add_remove(req, e.size, resp, sizeof(resp), NULL) == 3);
   tlv8_encoder_init(&e, req, sizeof(req));
   assert(tlv8_encode_byte(&e, 6, 1) && tlv8_encode(&e, 3, cp, 32));
   assert(hap_pair_verify_m1(&s, pi, req, e.size, resp, sizeof(resp), &n) ==

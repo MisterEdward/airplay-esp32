@@ -20,7 +20,75 @@ static size_t request(uint8_t *buf, size_t cap, int method, const char *id,
   return tlv8_encoder_size(&e);
 }
 
+// A device on the network that only did a transient pair-setup, against a
+// speaker already paired with a Home.
+static void strangers(void) {
+  uint8_t req[256], out[256], home_pk[32], pk[32];
+  hap_controller_t home = {.id = "home"}, guest = {.id = "guest"};
+  size_t len;
+  memset(home_pk, 0x11, 32);
+  memset(pk, 0x22, 32);
+  memcpy(home.pk, home_pk, 32);
+  memcpy(guest.pk, pk, 32);
+  hap_pairings_clear();
+
+  // The first controller comes in over a transient session, as Home does it.
+  assert(hap_pairings_may_change(NULL));
+  len = request(req, sizeof(req), 3, "home", home_pk);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3);
+  assert(!hap_pairings_may_change(NULL) && hap_pairings_may_change(&home));
+
+  // Home was recorded repeating these over transient sessions.
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3);
+  len = request(req, sizeof(req), 4, "unknown", NULL);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3);
+
+  uint8_t before[HAP_BLOB_CAP], after[HAP_BLOB_CAP];
+  uint32_t rev, rev2;
+  const size_t size = hap_pairings_snapshot(before, sizeof(before), &rev);
+  const hap_controller_t wrong_key = {.id = "home"}, nobody = {0};
+  const hap_controller_t *who[] = {NULL, &nobody, &guest, &wrong_key};
+  for (int i = 0; i < 4; i++) {
+    len = request(req, sizeof(req), 4, "home", NULL);
+    assert(hap_pairings_add_remove(req, len, out, sizeof(out), who[i]) == 6 &&
+           out[3] == TLV_TYPE_ERROR && out[5] == TLV_ERROR_AUTHENTICATION);
+    len = request(req, sizeof(req), 3, "guest", pk);
+    assert(hap_pairings_add_remove(req, len, out, sizeof(out), who[i]) == 6 &&
+           out[5] == TLV_ERROR_AUTHENTICATION);
+    assert(!hap_pairings_may_change(who[i]));
+  }
+  assert(hap_pairings_snapshot(after, sizeof(after), &rev2) == size &&
+         !memcmp(before, after, size) && rev == rev2);
+
+  // The admin adds a member without admin rights, who cannot promote itself.
+  len = request(req, sizeof(req), 3, "guest", pk);
+  req[len - 1] = 0;
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), &home) == 3 &&
+         hap_pairings_count() == 2 && !hap_pairings_may_change(&guest));
+  req[len - 1] = 1;
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), &guest) == 6);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), &home) == 3 &&
+         hap_pairings_may_change(&guest));
+
+  // A removed admin loses its rights on a session that is still open.
+  len = request(req, sizeof(req), 4, "guest", NULL);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), &home) == 3 &&
+         !hap_pairings_may_change(&guest));
+  len = request(req, sizeof(req), 4, "home", NULL);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), &home) == 3 &&
+         hap_pairings_count() == 0 && hap_pairings_may_change(NULL));
+
+  // A table with no admin left must not lock everybody out.
+  len = request(req, sizeof(req), 3, "guest", pk);
+  req[len - 1] = 0;
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3 &&
+         hap_pairings_may_change(NULL));
+}
+
 int main(void) {
+  strangers();
+  // The table itself, without the rule about who may change it.
+  hap_pairings_set_guard(false);
   uint8_t req[256], out[1536], pk[32];
   size_t n, len;
   memset(pk, 0xAB, sizeof(pk));
@@ -28,14 +96,14 @@ int main(void) {
   n = hap_pairings_list(out, sizeof(out));
   assert(n == 3 && out[0] == TLV_TYPE_STATE && out[2] == 2);
   // add two, re-add one (update), remove one
-  n = hap_pairings_add_remove(out, 0, out, sizeof(out));
+  n = hap_pairings_add_remove(out, 0, out, sizeof(out), NULL);
   assert(n == 0); // no identifier
   len = request(req, sizeof(req), 3, "A1B2-controller", pk);
-  n = hap_pairings_add_remove(req, len, out, sizeof(out));
+  n = hap_pairings_add_remove(req, len, out, sizeof(out), NULL);
   assert(n == 3 && out[2] == 2 && hap_pairings_count() == 1);
   len = request(req, sizeof(req), 3, "second", pk);
-  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
-  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3);
   assert(hap_pairings_count() == 2);
   n = hap_pairings_list(out, sizeof(out));
   // state + 2 x (id + pk + perm) + 1 separator
@@ -44,14 +112,14 @@ int main(void) {
   const uint8_t *v = tlv8_find(out, n, 0xFF, &l);
   assert(v && l == 0);
   len = request(req, sizeof(req), 4, "A1B2-controller", NULL);
-  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3);
   assert(hap_pairings_count() == 1);
   // full table answers MaxPeers
   for (int i = 0; i < HAP_PAIRINGS_MAX + 2; i++) {
     char id[16];
     snprintf(id, sizeof(id), "c%d", i);
     len = request(req, sizeof(req), 3, id, pk);
-    n = hap_pairings_add_remove(req, len, out, sizeof(out));
+    n = hap_pairings_add_remove(req, len, out, sizeof(out), NULL);
     assert(n == 3 || (n == 6 && out[3] == TLV_TYPE_ERROR &&
                       out[5] == TLV_ERROR_MAX_PEERS));
   }
@@ -66,7 +134,7 @@ int main(void) {
   for (int i = 0; i < 16; i++) {
     id[0] = 'A' + i;
     len = request(req, sizeof(req), 3, id, pk);
-    assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+    assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3);
   }
   assert(hap_pairings_list(list, sizeof(list)) == sizeof(list) - 2);
   assert(hap_pairings_dirty());
@@ -83,18 +151,18 @@ int main(void) {
   blob[7 + 98] = blob[7];
   assert(!hap_pairings_restore(blob, sizeof(blob)));
   assert(hap_pairings_count() == 16 && !hap_pairings_dirty());
-  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3 &&
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3 &&
          !hap_pairings_dirty());
   pk[1]++;
   len = request(req, sizeof(req), 3, id, pk);
-  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 6 &&
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 6 &&
          out[5] == TLV_ERROR_AUTHENTICATION);
   assert(!hap_pairings_dirty());
   len = request(req, sizeof(req), 4, id, NULL);
   req[len] = 1;
-  assert(!hap_pairings_add_remove(req, len + 1, out, sizeof(out)));
+  assert(!hap_pairings_add_remove(req, len + 1, out, sizeof(out), NULL));
   assert(hap_pairings_snapshot(blob, sizeof(blob), &rev));
-  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3);
   hap_pairings_saved(rev);
   assert(hap_pairings_dirty());
   n = hap_pairings_snapshot(blob, sizeof(blob), &rev);
@@ -135,7 +203,7 @@ int main(void) {
   assert(!hap_pairings_dirty() && hap_pairings_restore(blob, n));
   assert(!hap_pairings_count() && hap_access_flags(hap_access_get()) == 4);
   len = request(req, sizeof(req), 3, "second", pk);
-  assert(hap_pairings_add_remove(req, len, out, sizeof(out)) == 3);
+  assert(hap_pairings_add_remove(req, len, out, sizeof(out), NULL) == 3);
   assert(hap_pairings_count() == 1 && hap_pairings_dirty());
   puts("HAP pairings passed");
   return 0;

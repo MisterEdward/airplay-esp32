@@ -1217,6 +1217,13 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
   }
 }
 
+static const hap_controller_t *verified_controller(const rtsp_conn_t *conn) {
+  return conn->encrypted_mode && conn->hap_session &&
+                 conn->hap_session->controller.id[0]
+             ? &conn->hap_session->controller
+             : NULL;
+}
+
 static void handle_post(int socket, rtsp_conn_t *conn,
                         const rtsp_request_t *req, const uint8_t *raw,
                         size_t raw_len) {
@@ -1439,11 +1446,16 @@ static void handle_post(int socket, rtsp_conn_t *conn,
     size_t n =
         strstr(req->path, "/pair-list")
             ? hap_pairings_list(reply, HAP_LIST_CAP)
-            : hap_pairings_add_remove(body, body_len, reply, HAP_LIST_CAP);
+            : hap_pairings_add_remove(body, body_len, reply, HAP_LIST_CAP,
+                                      verified_controller(conn));
+    size_t error_len = 0;
+    const uint8_t *error = tlv8_find(reply, n, TLV_TYPE_ERROR, &error_len);
     ESP_LOGW(TAG,
              "sid=%" PRIu32 " %s: %zu-byte request, %zu-byte reply, %zu "
-             "pairing(s)",
-             conn->sid, req->path, body_len, n, hap_pairings_count());
+             "pairing(s) verified=%d error=%d",
+             conn->sid, req->path, body_len, n, hap_pairings_count(),
+             verified_controller(conn) != NULL,
+             error && error_len == 1 ? error[0] : 0);
     if (n == 0) {
       free(reply);
       rtsp_send_response(socket, conn, 451, "Unavailable", req->cseq, NULL,
@@ -1460,8 +1472,10 @@ static void handle_post(int socket, rtsp_conn_t *conn,
     settings_get_device_name(name, sizeof(name));
     bplist_home_t fields = {.enabled = -1, .level = -1, .password_set = -1};
     bool parsed = bplist_home_configuration(body, body_len, &fields);
-    bool changed = parsed && conn->encrypted_mode &&
-                   hap_access_update(fields.enabled, fields.level);
+    const bool allowed = conn->encrypted_mode &&
+                         hap_pairings_may_change(verified_controller(conn));
+    bool changed =
+        parsed && allowed && hap_access_update(fields.enabled, fields.level);
     hap_access_t access = hap_access_get();
     if (changed && mdns_airplay_publish_access() != ESP_OK)
       ESP_LOGW(TAG, "Home TXT update failed");
@@ -1472,9 +1486,10 @@ static void handle_post(int socket, rtsp_conn_t *conn,
     ESP_LOGW(TAG,
              "sid=%" PRIu32
              " /configure: %zu-byte request, %zu-byte reply parsed=%d "
-             "requested=%d enabled=%d level=%d flags=0x%x changed=%d%s",
+             "requested=%d enabled=%d level=%d flags=0x%x allowed=%d "
+             "changed=%d%s",
              conn->sid, body_len, n, parsed, fields.level, access.enabled,
-             access.level, hap_access_flags(access), changed,
+             access.level, hap_access_flags(access), allowed, changed,
              fields.password_set < 0 ? ""
              : fields.password_set   ? " password=set"
                                      : " password=empty");
