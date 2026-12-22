@@ -377,9 +377,12 @@ static void note_announce(const uint8_t *data, size_t len) {
   if (previous != 0 && source == ptp.tracked_clock_id) {
     ESP_LOGW(TAG, "Tracked source changed grandmaster: re-locking");
     // Remember where the old timescale was, to relate it to the new one at
-    // the next lock (an unlocked filter has nothing trustworthy to keep).
+    // the next lock (a filter that never locked has nothing trustworthy to
+    // keep). A lock that expired in silence still does: it drifts 40 us per
+    // second, while an anchor left unrelated is off by the whole difference
+    // between the two clocks, seconds or days.
     portENTER_CRITICAL(&playout_mux);
-    ptp.relate_pending = ptp.locked;
+    ptp.relate_pending = ptp.locked || ptp.coast_sample_ms != 0;
     const uint32_t accepted = ptp.previous_offset_time_ms;
     ptp.holdover_sample_ms = holdover_enabled && gm && accepted &&
                                      now_ms - accepted <= HOLDOVER_FRESH_MS
@@ -1199,7 +1202,8 @@ int64_t ptp_clock_get_offset_for_ns(uint64_t timeline_id) {
 
 static bool provisional_at(uint32_t now_ms) {
   if (!fast_start_enabled || ptp.prov_samples < PROVISIONAL_SAMPLES ||
-      !ptp.last_sync_ms || now_ms - ptp.last_sync_ms > PROVISIONAL_AGE_MS) {
+      !ptp.previous_offset_time_ms ||
+      now_ms - ptp.previous_offset_time_ms > PROVISIONAL_AGE_MS) {
     return false;
   }
   int64_t lo = ptp.prov_window[0], hi = lo;

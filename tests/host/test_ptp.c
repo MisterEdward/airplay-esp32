@@ -366,6 +366,44 @@ static void test_debug_mute(void) {
   ptp_clock_debug_mute(0); // the other tests turn the clock back
 }
 
+// The clock goes silent for longer than the lock lasts, and only then does
+// the group get a new grandmaster 10 s away from the old one.
+static void test_change_after_silence(void) {
+  const int64_t away = 10000000000LL;
+  for (int silent_ms = 4000; silent_ms <= 40000; silent_ms += 2000) {
+    for (int polled = 0; polled < 2; polled++) {
+      int64_t offset;
+      start_group(true);
+      const int64_t old = ptp.filtered_offset_ns;
+      fake_now_us += silent_ms * 1000LL;
+      if (polled) // the render task asks every 8 ms, but be sure either way
+        (void)ptp_clock_playout(MAC, true, &offset);
+      announce(PHONE, PHONE);
+      bool locked = false;
+      for (int i = 0; i < 24; i++) {
+        feed(1, TRUE_OFFSET + away, wifi_delay);
+        const ptp_playout_t how = ptp_clock_playout(MAC, true, &offset);
+        assert(how == PTP_UNAVAILABLE || llabs(offset - old) < 5000000LL);
+        locked |= how == PTP_LOCKED;
+      }
+      assert(locked);
+    }
+  }
+  puts("grandmaster change after a silence: old anchors stay in place");
+}
+
+// Rejected samples say nothing about the offset a start would use.
+static void test_rejected_is_not_fresh(void) {
+  int64_t offset;
+  start_group(true);
+  fake_now_us += 6000000;
+  assert(ptp_clock_start_playout(MAC, &offset) == PTP_UNAVAILABLE);
+  update_offset(TRUE_OFFSET - 600000000LL);
+  assert(ptp_clock_start_playout(MAC, &offset) == PTP_UNAVAILABLE);
+  feed(3, TRUE_OFFSET, wifi_delay);
+  assert(ptp_clock_start_playout(MAC, &offset) != PTP_UNAVAILABLE);
+}
+
 int main(void) {
   test_debug_mute();
   reset();
@@ -535,5 +573,7 @@ int main(void) {
   test_step_back();
   test_coast();
   printf("host ptp tests passed\n");
+  test_change_after_silence();
+  test_rejected_is_not_fresh();
   return 0;
 }
