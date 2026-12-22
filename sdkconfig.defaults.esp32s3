@@ -4,6 +4,10 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
 CONFIG_SPIRAM_MODE_OCT=y
 
+# Run code and constants from PSRAM (copied there at boot, about 1.8 MB).
+# Flash writes then leave the cache on, so NVS and OTA do not stall audio.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+
 # USB speaker source (PC -> DAC) + HID wake.  Composite mode: the app owns
 # tusb_config.h / descriptors.  Speaker only: the microphone direction is
 # the upstream AUDIO_OUTPUT_USB feature and is not built here.  48 kHz is
