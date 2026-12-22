@@ -46,6 +46,7 @@
 #include "audio_receiver.h"
 #include "audio_splice.h"
 #include "audio_trace.h"
+#include "net_loss.h"
 #include "ptp_clock.h"
 #include "socket_utils.h"
 #include "esp_app_desc.h"
@@ -1563,6 +1564,28 @@ static esp_err_t homekit_reset_handler(httpd_req_t *req) {
   return httpd_resp_sendstr(req, "{\"accepted\":true}");
 }
 
+static esp_err_t net_loss_handler(httpd_req_t *req) {
+  char query[24], value[8], body[64];
+  // Without n it only reports.
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    if (httpd_query_key_value(query, "n", value, sizeof(value)) != ESP_OK ||
+        !value[0] || strspn(value, "0123456789") != strlen(value) ||
+        (strcmp(value, "0") && strtoul(value, NULL, 10) < 5)) {
+      return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                 "n must be 0 or at least 5");
+    }
+    if (!net_loss_set((uint32_t)strtoul(value, NULL, 10))) {
+      return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                 "no Wi-Fi interface");
+    }
+  }
+  snprintf(body, sizeof(body), "{\"dropped\":%u}",
+           (unsigned)net_loss_dropped());
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  return httpd_resp_sendstr(req, body);
+}
+
 static esp_err_t stall_handler(httpd_req_t *req) {
   char query[32], value[8];
   if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
@@ -2389,7 +2412,7 @@ esp_err_t web_server_start(uint16_t port) {
 #endif
   config.lru_purge_enable = true; // Reclaim stale sockets when all are in use
   config.max_uri_handlers =
-      44; // captive portal + EQ + speedtest + logs API + status/wake API
+      45; // captive portal + EQ + speedtest + logs API + status/wake API
 #ifdef DAC_HAS_SUB_OFFSET
   config.max_uri_handlers += 2; // sub level get/post
 #endif
@@ -2529,6 +2552,10 @@ esp_err_t web_server_start(uint16_t port) {
   httpd_uri_t stall_uri = {
       .uri = "/api/debug/stall", .method = HTTP_GET, .handler = stall_handler};
   httpd_register_uri_handler(s_server, &stall_uri);
+  httpd_uri_t net_loss_uri = {.uri = "/api/debug/netloss",
+                              .method = HTTP_GET,
+                              .handler = net_loss_handler};
+  httpd_register_uri_handler(s_server, &net_loss_uri);
 
   httpd_uri_t homekit_reset_uri = {.uri = "/api/homekit/reset",
                                    .method = HTTP_POST,

@@ -63,6 +63,7 @@ set( SRC_FILES
     "network/mdns_airplay.c"
     "network/airplay_profile.c"
     "network/ptp_clock.c"
+    "network/net_loss.c"
     "network/ntp_clock.c"
     "network/socket_utils.c"
     "network/web_server.c"
