@@ -253,6 +253,27 @@ static const char *envelope_name(int state) {
   }
 }
 
+// Only device_status_ota_mark_valid_if_pending() changes the state of the
+// running image, so read the flash once and not on every poll.
+#define OTA_STATE_UNREAD INT32_MIN
+static int s_ota_state = OTA_STATE_UNREAD;
+
+static esp_err_t running_ota_state(const esp_partition_t *running,
+                                   esp_ota_img_states_t *state) {
+  int known = __atomic_load_n(&s_ota_state, __ATOMIC_RELAXED);
+  if (known == OTA_STATE_UNREAD) {
+    esp_err_t err = esp_ota_get_state_partition(running, state);
+    if (err != ESP_OK)
+      return err;
+    // Not over a state that was just marked valid.
+    if (__atomic_compare_exchange_n(&s_ota_state, &known, (int)*state, false,
+                                    __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+      return ESP_OK;
+  }
+  *state = (esp_ota_img_states_t)known;
+  return ESP_OK;
+}
+
 cJSON *device_status_build_json(void) {
   // Read before the reply itself takes memory.
   const unsigned ram = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
@@ -406,7 +427,8 @@ cJSON *device_status_build_json(void) {
   cJSON_AddNumberToObject(timing, "ready_ms", trace.ready_ms);
   cJSON_AddNumberToObject(timing, "data_ms", trace.data_ms);
   cJSON_AddNumberToObject(timing, "anchor_ms", trace.anchor_ms);
-  cJSON_AddNumberToObject(timing, "ready_to_sample_ms", trace.ready_to_sample_ms);
+  cJSON_AddNumberToObject(timing, "ready_to_sample_ms",
+                          trace.ready_to_sample_ms);
   cJSON_AddNumberToObject(timing, "seek_ms", trace.seek_ms);
   const audio_history_stats_t *h = &diag.history;
   cJSON *history = cJSON_AddObjectToObject(timing, "history");
@@ -520,7 +542,7 @@ cJSON *device_status_build_json(void) {
   cJSON_AddStringToObject(fw, "build_time", FABLE_BUILD_TIME);
   const esp_partition_t *running = esp_ota_get_running_partition();
   esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
-  if (running && esp_ota_get_state_partition(running, &state) == ESP_OK) {
+  if (running && running_ota_state(running, &state) == ESP_OK) {
     cJSON_AddStringToObject(fw, "ota_state",
                             state == ESP_OTA_IMG_PENDING_VERIFY
                                 ? "pending_verify"
@@ -549,6 +571,8 @@ void device_status_ota_mark_valid_if_pending(const char *reason) {
   }
   if (state == ESP_OTA_IMG_PENDING_VERIFY) {
     esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+    if (err == ESP_OK)
+      __atomic_store_n(&s_ota_state, (int)ESP_OTA_IMG_VALID, __ATOMIC_RELAXED);
     ESP_LOGI(TAG, "OTA image on %s marked valid (%s): %s", running->label,
              reason, esp_err_to_name(err));
   }

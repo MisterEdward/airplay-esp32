@@ -44,6 +44,11 @@ static const char *TAG = "settings";
 static float g_volume_db = -15.0f;
 static bool g_volume_loaded = false;
 
+// Every /api/status poll asks for this. A flash read stalls both cores.
+static portMUX_TYPE g_wol_mux = portMUX_INITIALIZER_UNLOCKED;
+static char g_wol_mac[24];
+static bool g_wol_loaded; // read, whether or not one is stored
+
 #ifdef CONFIG_BT_A2DP_ENABLE
 static uint8_t g_bt_volume = 64; /* default: 50 % */
 static bool g_bt_volume_loaded = false;
@@ -332,15 +337,38 @@ esp_err_t settings_get_wol_mac(char *mac, size_t len) {
   if (!mac || len < 18) {
     return ESP_ERR_INVALID_ARG;
   }
-  nvs_handle_t nvs;
-  esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs);
-  if (err != ESP_OK) {
+  char copy[sizeof(g_wol_mac)] = "";
+  portENTER_CRITICAL(&g_wol_mux);
+  const bool loaded = g_wol_loaded;
+  memcpy(copy, g_wol_mac, sizeof(copy));
+  portEXIT_CRITICAL(&g_wol_mux);
+  if (!loaded) {
+    nvs_handle_t nvs;
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) != ESP_OK) {
+      return ESP_ERR_NOT_FOUND;
+    }
+    size_t required = sizeof(copy);
+    esp_err_t err = nvs_get_str(nvs, NVS_KEY_WOL_MAC, copy, &required);
+    nvs_close(nvs);
+    if (err != ESP_OK) {
+      copy[0] = '\0';
+    }
+    if (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) {
+      portENTER_CRITICAL(&g_wol_mux);
+      if (g_wol_loaded) { // saved meanwhile: that one counts
+        memcpy(copy, g_wol_mac, sizeof(copy));
+      } else {
+        memcpy(g_wol_mac, copy, sizeof(copy));
+        g_wol_loaded = true;
+      }
+      portEXIT_CRITICAL(&g_wol_mux);
+    }
+  }
+  if (!copy[0] || strlen(copy) >= len) {
     return ESP_ERR_NOT_FOUND;
   }
-  size_t required = len;
-  err = nvs_get_str(nvs, NVS_KEY_WOL_MAC, mac, &required);
-  nvs_close(nvs);
-  return err == ESP_OK ? ESP_OK : ESP_ERR_NOT_FOUND;
+  memcpy(mac, copy, strlen(copy) + 1);
+  return ESP_OK;
 }
 
 esp_err_t settings_set_wol_mac(const char *mac) {
@@ -358,6 +386,12 @@ esp_err_t settings_set_wol_mac(const char *mac) {
   }
   nvs_close(nvs);
   if (err == ESP_OK) {
+    char copy[sizeof(g_wol_mac)] = "";
+    memcpy(copy, mac, strlen(mac)); // at most 23, checked above
+    portENTER_CRITICAL(&g_wol_mux);
+    memcpy(g_wol_mac, copy, sizeof(copy));
+    g_wol_loaded = true;
+    portEXIT_CRITICAL(&g_wol_mux);
     ESP_LOGI(TAG, "Saved WoL MAC: %s", mac);
   }
   return err;
