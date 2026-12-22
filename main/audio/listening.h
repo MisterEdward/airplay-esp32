@@ -18,7 +18,8 @@ static inline int32_t listening_gain(int32_t q, unsigned flags) {
 
 // Two complementary one-pole shelves at 130 Hz and 5 kHz for 48 kHz PCM.
 // Max boost +4.6/+2.3 dB through the lowest volume step (Q15 128), taper to
-// flat at 35% of the shared sender bar (Q15 2298, playback_gain(0.35)).
+// flat at Q15 2298: 35% of the shared sender bar (playback_gain(0.35)), or
+// about 48% with Fine on. The boost follows how loud it plays, not the bar.
 // Keep both channels on the same smoothing trajectory across UI changes.
 static inline void listening_process(listening_t *state, float *pcm,
                                      size_t frames, int32_t q, unsigned flags) {

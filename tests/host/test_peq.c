@@ -348,7 +348,24 @@ static void test_switch_does_not_ring(void) {
   CHECK(!rt.switching && rt.cur.active);
 }
 
+// A bell close to half the sample rate is narrower than the search grid.
+static void test_narrow_peak(void) {
+  for (float fc = 15000.f; fc <= 21600.f; fc += 7.f) {
+    peq_config_t c;
+    peq_config_default(&c);
+    for (int ch = 0; ch < PEQ_CHANNELS; ch++) {
+      c.ch[ch].count = 1;
+      c.ch[ch].band[0] =
+          (peq_band_t){.type = PEQ_PK, .fc_hz = fc, .gain_db = 12.f, .q = 20.f};
+    }
+    peq_design_t d;
+    peq_design(&c, 48000, &d);
+    assert(peq_design_response_db(&d, 0, fc, 48000) <= 0.f);
+  }
+}
+
 int main(void) {
+  test_narrow_peak();
   test_parse();
   test_shapes();
   test_sanitize();

@@ -177,6 +177,15 @@ void peq_design(const peq_config_t *cfg, uint32_t sample_rate,
           peak2 = m2;
         }
       }
+      // Close to half the sample rate a high-Q bell is narrower than the grid
+      // step, so look at the centres too.
+      for (int i = 0; i < n; i++) {
+        double f = c.ch[ch].band[i].fc_hz;
+        double m2 = cascade_mag2(d, n, 2.0 * M_PI * f / fs);
+        if (m2 > peak2) {
+          peak2 = m2;
+        }
+      }
     }
     float peak_db = (float)(10.0 * log10(peak2));
     float pre = c.ch[ch].preamp_db;
