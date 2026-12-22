@@ -372,6 +372,8 @@ accepts `kb` for the next SETUP and the following volatile switches.
 - `late=1` (default) holds a `strt` start whose audio is over 250 ms overdue
   until the audio is in, instead of skipping what arrived late. The log says
   `late start: anchor=… moved by … ms`. `late=0` restores the old behaviour.
+- `gapfade=1` (default) fades the audio out over 128 frames (~3 ms) before a
+  missing block and back in after it. `gapfade=0` restores the hard cuts.
 - `home=2` (default) makes Fable usable from Apple Home and Siri: a pairing
   identity (`pi`) derived from the MAC, the HomePod mini model, and answers
   to the Home app's `/pair-add`, `/pair-list`, `/pair-remove` and

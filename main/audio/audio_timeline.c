@@ -796,6 +796,45 @@ static size_t conceal_span_locked(audio_timeline_t *t, uint32_t epoch,
   return limit;
 }
 
+static bool s_gap_fade = true;
+
+void audio_timeline_set_gap_fade(bool enabled) {
+  __atomic_store_n(&s_gap_fade, enabled, __ATOMIC_RELAXED);
+}
+
+bool audio_timeline_get_gap_fade(void) {
+  return __atomic_load_n(&s_gap_fade, __ATOMIC_RELAXED);
+}
+
+/* Ramp `n` frames just read.  `left` is how many frames of audio remain before
+ * the hole ahead, counted from the first of them, or 0 with none in sight.
+ * `gap_cut` carries the gain across reads: 0 is unity, AUDIO_GAP_FADE_FRAMES
+ * is silence.  Only the renderer calls this. */
+static void gap_ramp(audio_timeline_t *t, int16_t *pcm, size_t n,
+                     uint8_t channels, size_t left) {
+  const int32_t len = AUDIO_GAP_FADE_FRAMES;
+  if (t->gap_cut == 0U && (left == 0U || left - n >= (size_t)len)) {
+    return;
+  }
+  int32_t gain = len - (int32_t)t->gap_cut;
+  for (size_t k = 0; k < n; k++) {
+    if (gain < len) {
+      gain++;
+    }
+    if (left != 0U && left - k < (size_t)gain) {
+      gain = (int32_t)(left - k);
+    }
+    if (gain == len) {
+      continue;
+    }
+    for (uint8_t ch = 0; ch < channels; ch++) {
+      int16_t *v = &pcm[k * channels + ch];
+      *v = (int16_t)((int32_t)*v * gain / (len + 1));
+    }
+  }
+  t->gap_cut = (uint16_t)(len - gain);
+}
+
 size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
                            int16_t *out, size_t requested, uint8_t channels,
                            bool conceal, size_t *concealed) {
@@ -810,6 +849,11 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
   size_t produced = 0U;
   uint32_t cursor = start;
   bool released_slot = false;
+  const bool fade = conceal && audio_timeline_get_gap_fade();
+  if (!fade || t->gap_epoch != epoch) {
+    t->gap_epoch = epoch;
+    t->gap_cut = 0U;
+  }
 
   while (produced < requested) {
     uint16_t index = UINT16_MAX;
@@ -859,6 +903,9 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
         produced += n;
         break;
       }
+      if (fade) {
+        gap_ramp(t, out + produced * channels, n, channels, 0U);
+      }
       cursor += (uint32_t)n;
       produced += n;
       continue;
@@ -889,6 +936,9 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
       }
       portEXIT_CRITICAL(&t->lock);
 
+      if (fade) {
+        t->gap_cut = AUDIO_GAP_FADE_FRAMES;
+      }
       memset(&out[produced * channels], 0, n * channels * sizeof(int16_t));
       produced += n;
       cursor += (uint32_t)n;
@@ -909,6 +959,9 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
       n = avail;
     }
     t->desc[index].reading = true;
+    const bool hole_ahead =
+        ready_index_for_start(t, epoch, block_start + t->frame_samples) ==
+        UINT16_MAX;
     int16_t *history = channels == AUDIO_V2_MAX_CHANNELS &&
                                t->frame_samples == AUDIO_TIMELINE_FRAME_SAMPLES
                            ? h->pcm
@@ -976,6 +1029,11 @@ size_t audio_timeline_read(audio_timeline_t *t, uint32_t epoch, uint32_t start,
       break;
     }
 
+    // After the history copy, which must keep the PCM as it was decoded.
+    if (fade) {
+      gap_ramp(t, &out[produced * channels], n, channels,
+               hole_ahead ? avail : 0U);
+    }
     produced += n;
     cursor += (uint32_t)n;
   }

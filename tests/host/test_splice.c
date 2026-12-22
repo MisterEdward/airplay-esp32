@@ -212,7 +212,10 @@ static void edges(void) {
   // Lost audio stays silent for exactly its own length.
   fill_ring(first);
   assert(push(end + 3000, 2) && push(end + 4024, 2) && push(end + 5048, 2));
+  // The fades around it would round these tiny markers to zero.
+  audio_timeline_set_gap_fade(false);
   h = drain((20 * 1024 + 5000) / READ);
+  audio_timeline_set_gap_fade(true);
   assert(h.silent == 3000 && !h.wrong && h.change == end + 3000);
   stop();
 

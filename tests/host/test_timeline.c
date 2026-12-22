@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <assert.h>
+#include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -130,7 +132,84 @@ static void late_commit(void) {
   assert(audio_timeline_slot_reusable(&ring, epoch, next + 1));
 }
 
+// A tone with blocks missing, read in uneven pieces across an RTP wrap.
+static void gap_fade(uint32_t frame, bool enabled) {
+  enum { blocks = 24, amp = 20000 };
+  static int16_t in[blocks * 1024], out[2 * blocks * 1024];
+  static const uint8_t lost_at[] = {3, 9, 10, 15, 17};
+  audio_timeline_t t;
+  assert(audio_timeline_init(&t, 192, frame) == ESP_OK);
+  audio_timeline_set_gap_fade(enabled);
+  const uint32_t first = 0U - 9U * frame;
+  const size_t total = (size_t)blocks * frame;
+  bool gone[blocks + 1] = {[blocks] = true};
+  for (size_t i = 0; i < sizeof(lost_at); i++)
+    gone[lost_at[i]] = true;
+  for (size_t i = 0; i < total; i++)
+    in[i] = (int16_t)lrint(amp * cos(2 * 3.14159265358979 * 440 * i / 44100));
+  for (size_t b = 0; b < blocks; b++) {
+    if (gone[b])
+      continue;
+    audio_timeline_reservation_t slot;
+    int16_t *pcm;
+    assert(audio_timeline_reserve(&t, epoch, first + b * frame, &slot, &pcm));
+    for (size_t i = 0; i < frame; i++)
+      pcm[2 * i] = pcm[2 * i + 1] = in[b * frame + i];
+    assert(audio_timeline_commit(&t, &slot));
+  }
+  static const uint16_t sizes[] = {353, 1, 352, 7, 512};
+  size_t missing = 0;
+  for (size_t at = 0, i = 0; at < total; i++) {
+    size_t n = sizes[i % 5], lost;
+    if (n > total - at)
+      n = total - at;
+    assert(audio_timeline_read(&t, epoch, first + at, out + 2 * at, n, 2, true,
+                               &lost) == n);
+    missing += lost;
+    at += n;
+  }
+  assert(missing == sizeof(lost_at) * frame);
+  int worst = 0;
+  for (size_t i = 0; i < total; i++) {
+    const size_t b = i / frame, off = i % frame;
+    assert(out[2 * i] == out[2 * i + 1]);
+    if (gone[b]) {
+      assert(out[2 * i] == 0);
+    } else if (!enabled ||
+               ((off >= AUDIO_GAP_FADE_FRAMES || b == 0 || !gone[b - 1]) &&
+                (frame - off > AUDIO_GAP_FADE_FRAMES || !gone[b + 1]))) {
+      assert(out[2 * i] == in[i]); // Away from a hole nothing changes.
+    }
+    if (i) {
+      const int step = abs(out[2 * i] - out[2 * i - 2]);
+      worst = step > worst ? step : worst;
+    }
+  }
+  fprintf(stderr, "gap fade %d, %u-frame blocks: largest step %d\n", enabled,
+          (unsigned)frame, worst);
+  // The tone itself moves up to 1,254 a sample.
+  assert(enabled ? worst < 1254 + amp / 128 + 2 : worst > 5000);
+
+  // A new epoch starts at full level even right after a hole.
+  audio_timeline_clear(&t);
+  audio_timeline_reservation_t slot;
+  int16_t *pcm;
+  for (uint32_t b = 0; b < 2; b++) {
+    assert(audio_timeline_reserve(&t, epoch + 1, b * frame, &slot, &pcm));
+    pcm[0] = pcm[1] = amp;
+    assert(audio_timeline_commit(&t, &slot));
+  }
+  assert(audio_timeline_read(&t, epoch + 1, 0, out, 1, 2, true, NULL) == 1);
+  assert(out[0] == amp);
+  audio_timeline_set_gap_fade(true);
+  audio_timeline_deinit(&t);
+}
+
 int main(void) {
+  gap_fade(1024, false);
+  gap_fade(1024, true);
+  gap_fade(352, false);
+  gap_fade(352, true);
   missing_block(10, 0);
   missing_block(2, UINT32_MAX - 8123);
   assert(audio_timeline_init(&ring, 192, 1024) == ESP_OK);

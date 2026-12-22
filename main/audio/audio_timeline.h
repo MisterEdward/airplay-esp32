@@ -32,6 +32,10 @@
 // Separate from the 192 live slots. Only the renderer touches these samples.
 #define AUDIO_HISTORY_FRAMES (44U * AUDIO_TIMELINE_FRAME_SAMPLES)
 
+/* A missing block is silence; the audio fades out before it and back in after
+ * it over this many frames (~3 ms), so its edges do not click. */
+#define AUDIO_GAP_FADE_FRAMES 128U
+
 typedef struct {
   int16_t *pcm; // Optional stereo PSRAM storage owned by the receiver.
   uint32_t generation;
@@ -117,6 +121,10 @@ typedef struct {
   uint32_t seek_span;
 
   audio_history_t history;
+
+  /* Gain around a hole, kept across reads.  Only the renderer touches it. */
+  uint32_t gap_epoch;
+  uint16_t gap_cut;
 
   /* Signalled by the consumer whenever a slot is released, so producers can
    * block instead of polling for space. */
@@ -231,6 +239,10 @@ bool audio_timeline_find_contiguous_from(audio_timeline_t *timeline,
                                          uint32_t *start_rtp);
 bool audio_timeline_has_playable_from(audio_timeline_t *timeline,
                                       uint32_t epoch, uint32_t target_rtp);
+/* With `conceal_missing`, silence stands in for missing blocks and the audio
+ * around them fades (see AUDIO_GAP_FADE_FRAMES). */
+void audio_timeline_set_gap_fade(bool enabled);
+bool audio_timeline_get_gap_fade(void);
 size_t audio_timeline_read(audio_timeline_t *timeline, uint32_t epoch,
                            uint32_t start_rtp, int16_t *out,
                            size_t requested_samples, uint8_t channels,
