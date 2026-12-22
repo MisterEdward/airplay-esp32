@@ -63,7 +63,8 @@ static bool device_status_copy_artwork_seq(uint8_t **p, size_t *len,
   return *p != NULL;
 }
 #define rtsp_server_get_session_info(p)         ((*(p) = test_session), true)
-#define rtsp_remote_send_command(c)             (++commands, true)
+#define rtsp_remote_send_command_to(s, c) \
+  (assert((s) == test_session.sid), ++commands, true)
 #define rtsp_server_set_controller_volume(a, b) true
 #define rtsp_relay_claim_silent(c, s)           (!native)
 #define mdns_airplay_relay_ids(g, o)            true

@@ -78,7 +78,6 @@ bool rtsp_remote_ready(void) {
          rtsp_event_client_connected();
 }
 
-
 // The socket has SO_RCVTIMEO (rtsp_handlers.c): a timeout ends the exchange.
 // A partial block cannot be resumed, the nonces would be out of step, so the
 // channel is given up until the next session.
@@ -316,6 +315,11 @@ static bool send_command(unsigned int command, const double *position,
 
 bool rtsp_remote_send_command(unsigned int command) {
   return command != RTSP_REMOTE_CMD_SEEK && send_command(command, NULL, 0);
+}
+
+bool rtsp_remote_send_command_to(uint32_t sid, unsigned int command) {
+  return sid && command != RTSP_REMOTE_CMD_SEEK &&
+         send_command(command, NULL, sid);
 }
 
 bool rtsp_remote_seek(uint32_t sid, double seconds) {

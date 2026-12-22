@@ -45,6 +45,8 @@ bool rtsp_remote_ready(void);
 // Send and wait for the sender's answer (at most ~1 s). true: 2xx response.
 // Blocking; calls from several tasks are serialised by the event socket lock.
 bool rtsp_remote_send_command(unsigned int command);
+// Only while that session still owns the event channel.
+bool rtsp_remote_send_command_to(uint32_t sid, unsigned int command);
 bool rtsp_remote_seek(uint32_t sid, double seconds);
 bool rtsp_remote_send_volume(double unit_volume); // 0.0-1.0
 

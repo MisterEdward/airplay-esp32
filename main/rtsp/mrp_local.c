@@ -457,7 +457,7 @@ static void process(rtsp_conn_t *conn, local_stream_t *slot,
   case MRP_COMMAND: {
     // MRP 1..6 (play through previous) maps to AirPlay commands 0..5.
     bool ok = r->command >= 1 && r->command <= 6 &&
-              rtsp_remote_send_command(r->command - 1);
+              rtsp_remote_send_command_to(l->owner, r->command - 1);
     if (r->command == MRP_SEEK_TO_POSITION && r->has_seek &&
         l->state.duration && r->seek_seconds <= l->state.duration) {
       // Only a new progress report from Music moves the published clock.
