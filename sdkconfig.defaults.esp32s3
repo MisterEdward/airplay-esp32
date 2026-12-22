@@ -8,6 +8,11 @@ CONFIG_SPIRAM_MODE_OCT=y
 # Flash writes then leave the cache on, so NVS and OTA do not stall audio.
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 
+# One lost segment on 2.4 GHz: keep up to 12 of those after it (4 before) out
+# of a window of 17, and tell the sender exactly which are missing.
+CONFIG_LWIP_TCP_SACK_OUT=y
+CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=12
+
 # USB speaker source (PC -> DAC) + HID wake.  Composite mode: the app owns
 # tusb_config.h / descriptors.  Speaker only: the microphone direction is
 # the upstream AUDIO_OUTPUT_USB feature and is not built here.  48 kHz is
