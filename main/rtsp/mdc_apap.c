@@ -38,6 +38,13 @@ static bool get_rate(const uint8_t *p, size_t n, bool *play) {
   return true;
 }
 
+void mdc_apap_shift(mdc_apap_t *s, int64_t shift_ns) {
+  if (!s->running)
+    return;
+  s->network_ns += (uint64_t)(shift_ns - s->shift_ns);
+  s->shift_ns = shift_ns;
+}
+
 apap_action_t mdc_apap_command(mdc_apap_t *s, uint32_t cmd, const uint8_t *p,
                                size_t n, uint64_t clock_id, uint64_t now,
                                uint32_t *sample) {
@@ -93,6 +100,7 @@ apap_action_t mdc_apap_command(mdc_apap_t *s, uint32_t cmd, const uint8_t *p,
   s->scale = (uint32_t)scale;
   s->clock_id = clock_id;
   s->network_ns = ns;
+  s->shift_ns = 0;
   s->running = true;
   return APAP_PLAY;
 }

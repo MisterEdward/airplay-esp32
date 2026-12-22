@@ -748,6 +748,10 @@ bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
     uint64_t clock = ptp_clock_get_tracked_clock_id();
     uint64_t now =
         clock && ptp_clock_get_offset_ns() ? ptp_clock_get_time_ns() : 0;
+    // The sender asks where we are, and a pause freezes the position.
+    int64_t shift_ns;
+    if (audio_receiver_anchor_shift(&shift_ns))
+      mdc_apap_shift(&conn->apap, shift_ns);
     apap_action_t action = mdc_apap_command(&conn->apap, command, plist,
                                             plist_len, clock, now, &sample);
     if (action == APAP_NEED_CLOCK &&
@@ -768,7 +772,8 @@ bool rtsp_mdc_apply(rtsp_conn_t *conn, uint32_t command, const uint8_t *plist,
                (unsigned long)sample, (unsigned long long)conn->apap.network_ns,
                ptp_clock_is_locked());
       audio_receiver_set_rate_anchor(conn->apap.clock_id, conn->apap.network_ns,
-                                     sample, conn->stream_paused);
+                                     sample, conn->stream_paused,
+                                     command == MDC_FOURCC('s', 't', 'r', 't'));
       conn->stream_paused = false;
       audio_output_resume();
       audio_receiver_set_playing(true);
@@ -3000,7 +3005,7 @@ static void apply_setrateanchortime(rtsp_conn_t *conn, const uint8_t *body,
       uint64_t network_time_ns = network_time_secs * 1000000000ULL + frac;
       audio_receiver_set_rate_anchor(clock_id, network_time_ns,
                                      (uint32_t)rtp_time,
-                                     rate > 0 && conn->stream_paused);
+                                     rate > 0 && conn->stream_paused, false);
     }
   }
   t_anchor_us = esp_timer_get_time();

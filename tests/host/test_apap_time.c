@@ -60,8 +60,21 @@ int main(void) {
     assert(bplist_find_int(reply, n, keys[i], &v) && v == expected[i]);
   assert(bplist_find_int(reply, n, "networkTimeFlags", &v) && v == 0);
   assert(!bplist_find_int(reply, n, "rtpTime", &v));
+  // The audio came 5 s late, then the sender left out 2 s of it. A pause
+  // 1 s after that is 1 s into the audio, and later news changes nothing.
+  mdc_apap_t late = state;
+  mdc_apap_shift(&late, 5000000000LL);
+  mdc_apap_shift(&late, 5000000000LL);
+  assert(late.network_ns == 12500000000ULL);
+  mdc_apap_shift(&late, 3000000000LL);
+  assert(late.network_ns == 10500000000ULL);
   values[0] = 0;
   len = bplist_build_int_dict(buf, sizeof(buf), keys, values, 1);
+  assert(mdc_apap_command(&late, strt, buf, len, 5, 11500000000ULL, &sample) ==
+         APAP_PAUSE);
+  assert(late.value == values[1] + 1000000000LL);
+  mdc_apap_shift(&late, 9000000000LL);
+  assert(late.network_ns == 11500000000ULL);
   assert(mdc_apap_command(&state, strt, buf, len, 5, 8500000000ULL, &sample) ==
          APAP_PAUSE);
   assert(!state.running && state.value == values[1] + 1000000000LL);

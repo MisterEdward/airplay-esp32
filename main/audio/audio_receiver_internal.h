@@ -82,6 +82,7 @@ typedef struct audio_receiver_state {
   audio_handover_t handover;
   uint32_t engine_v2_anchor_rtp;
   uint64_t engine_v2_anchor_network_ns;
+  bool engine_v2_anchor_local; // Chosen here (strt), not by the sender.
   int64_t engine_v2_playout_offset_ns;
 
   audio_stats_t stats;

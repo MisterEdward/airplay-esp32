@@ -37,6 +37,12 @@ uint32_t audio_engine_v2_get_preroll_ms(void) {
 /* Startup watchdog: first report, then the interval between repeats. */
 #define START_STALL_REPEAT_US 10000000LL
 
+/* The latest ordinary solo starts on record play 80 ms after their anchor.
+ * Only an anchor overdue by clearly more than that is moved. */
+#define LATE_START_GRACE_MS 250
+
+static bool s_late_start = true;
+
 esp_err_t audio_engine_v2_init(audio_engine_v2_t *engine,
                                const audio_format_t *format,
                                uint32_t frame_samples, uint16_t capacity) {
@@ -215,15 +221,133 @@ static void start_watchdog_check(audio_engine_v2_t *engine, int64_t now_us) {
            __atomic_load_n(&engine->diag_pcm_inserted, __ATOMIC_RELAXED));
 }
 
+void audio_engine_v2_set_late_start(bool enabled) {
+  __atomic_store_n(&s_late_start, enabled, __ATOMIC_RELAXED);
+}
+
+bool audio_engine_v2_get_late_start(void) {
+  return __atomic_load_n(&s_late_start, __ATOMIC_RELAXED);
+}
+
+void audio_engine_v2_allow_late_start(audio_engine_v2_t *engine) {
+  if (!engine || !engine->initialized) {
+    return;
+  }
+  portENTER_CRITICAL(&engine->publish_lock);
+  engine->late_waiting = true;
+  engine->late_hold_rtp = engine->clock_map.anchor_rtp;
+  engine->late_start = engine->clock_map.valid;
+  portEXIT_CRITICAL(&engine->publish_lock);
+}
+
+bool audio_engine_v2_anchor_shift(audio_engine_v2_t *engine,
+                                  int64_t *shift_ns) {
+  if (!engine || !engine->initialized) {
+    return false;
+  }
+  portENTER_CRITICAL(&engine->publish_lock);
+  const bool valid = engine->clock_map.valid;
+  *shift_ns = valid ? (int64_t)(engine->clock_map.anchor_network_ns -
+                                engine->late_original_ns)
+                    : 0;
+  portEXIT_CRITICAL(&engine->publish_lock);
+  return valid;
+}
+
+/* Rounded up, so that the clock map gives back the very same sample. */
+static int64_t samples_to_ns(uint32_t samples, uint32_t rate) {
+  return ((int64_t)samples * 1000000000LL + rate - 1) / rate;
+}
+
+/* Render task, before the scheduler looks at the schedule.
+ *
+ * Silent: once the anchor is LATE_START_GRACE_MS overdue, keep the schedule on
+ * the first audio there is from the anchor on, or on the anchor itself while
+ * there is none.  The start then happens as soon as the preroll is in, and
+ * nothing that arrives is thrown away.  A start less late than that keeps its
+ * schedule and skips a few samples, as before, so it stays in step with a
+ * picture on the sender.  A link that slow can run dry again right after the
+ * start.  With the schedule already moved, wait in the same way.
+ *
+ * Playing: the sender does not know we are behind.  It can leave out audio it
+ * believes overdue.  Close such a hole and catch up by as much. */
+static void late_start_update(audio_engine_v2_t *engine, int64_t output_ns) {
+  audio_scheduler_t *s = &engine->scheduler;
+  audio_clock_map_t *map = &engine->clock_map;
+  bool started = false;
+  portENTER_CRITICAL(&engine->publish_lock);
+  if (!engine->late_start || !map->valid || map->sample_rate == 0U ||
+      !audio_engine_v2_get_late_start()) {
+    portEXIT_CRITICAL(&engine->publish_lock);
+    return;
+  }
+  const uint32_t rate = map->sample_rate;
+  const int64_t shift_ns =
+      (int64_t)(map->anchor_network_ns - engine->late_original_ns);
+  uint32_t next = 0;
+  if (s->state == AUDIO_SCHED_PLAYING) {
+    started = engine->late_waiting && shift_ns > 0;
+    engine->late_waiting = false;
+    engine->late_hold_rtp = s->cursor_rtp;
+    if (shift_ns > 0 &&
+        audio_timeline_find_contiguous_from(
+            &engine->timeline, s->epoch, s->cursor_rtp, 1U,
+            (uint32_t)(shift_ns * rate / 1000000000LL), &next) &&
+        next - s->cursor_rtp >= engine->timeline.frame_samples) {
+      map->anchor_network_ns -=
+          (uint64_t)samples_to_ns(next - s->cursor_rtp, rate);
+      audio_scheduler_realign(s, next);
+    }
+  } else if (engine->late_waiting || shift_ns > 0) {
+    const uint32_t hold = engine->late_hold_rtp;
+    const int64_t late_ns = output_ns - (int64_t)engine->late_original_ns -
+                            map->playout_offset_ns -
+                            samples_to_ns(hold - map->anchor_rtp, rate);
+    if (shift_ns > 0 || late_ns > LATE_START_GRACE_MS * 1000000LL) {
+      const bool found = audio_timeline_find_contiguous_from(
+          &engine->timeline, s->epoch, hold, 1U, INT32_MAX, &next);
+      const int64_t ahead_ns = found ? samples_to_ns(next - hold, rate) : 0;
+      map->anchor_network_ns =
+          engine->late_original_ns +
+          (uint64_t)(late_ns > ahead_ns ? late_ns - ahead_ns : 0);
+      /* The clock is not running away, so the shorter fallback preroll has
+       * no use while more can come: it would play a blip and run dry. */
+      s->preroll_started_us = esp_timer_get_time();
+      audio_timeline_diag_t run;
+      if (found &&
+          audio_timeline_get_diag(&engine->timeline, s->epoch, next, &run) &&
+          run.target_covered && run.contiguous_samples < s->preroll_samples &&
+          (int32_t)(run.newest_end_rtp - next) >
+              (int32_t)run.contiguous_samples) {
+        /* The sender has moved on: this piece will not grow into a preroll.
+         * Play it now, or pass over one too short even for the fallback. */
+        s->preroll_started_us -= s->fallback_after_us;
+        if (run.contiguous_samples < s->preroll_samples / 4U) {
+          engine->late_hold_rtp = next + run.contiguous_samples;
+        }
+      }
+    }
+  }
+  portEXIT_CRITICAL(&engine->publish_lock);
+  if (started) {
+    ESP_LOGI(TAG, "late start: anchor=%" PRIu32 " moved by %" PRId64 " ms",
+             map->anchor_rtp, shift_ns / 1000000LL);
+  }
+}
+
 bool audio_engine_v2_set_anchor(audio_engine_v2_t *engine, uint32_t anchor_rtp,
                                 uint64_t anchor_network_ns,
                                 int64_t playout_offset_ns) {
   if (!engine || !engine->initialized) {
     return false;
   }
+  portENTER_CRITICAL(&engine->publish_lock);
+  engine->late_start = false;
   bool ok = audio_clock_map_set(
       &engine->clock_map, (uint32_t)engine->format.sample_rate, anchor_rtp,
       anchor_network_ns, playout_offset_ns);
+  engine->late_original_ns = anchor_network_ns;
+  portEXIT_CRITICAL(&engine->publish_lock);
   if (ok) {
     if (engine->scheduler.state == AUDIO_SCHED_WAIT_ANCHOR) {
       engine->scheduler.state = AUDIO_SCHED_PREROLL;
@@ -524,6 +648,7 @@ size_t audio_engine_v2_render(audio_engine_v2_t *engine,
     return samples;
   }
 
+  late_start_update(engine, output_network_ns);
   const audio_scheduler_state_t state_before = engine->scheduler.state;
   const uint32_t cursor_before = engine->scheduler.cursor_rtp;
   size_t concealed = 0;

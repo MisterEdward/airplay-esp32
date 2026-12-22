@@ -275,6 +275,18 @@ static int64_t audio_receiver_network_offset_ns(bool *locked, bool *bridged,
 // lock the offset is 0, which would place the anchor days away from local time
 // and wrap the int32 RTP delta into a meaningless position.
 // Retried from the playback task; re-arming with identical values is a no-op.
+bool audio_receiver_anchor_shift(int64_t *shift_ns) {
+  return receiver.engine_v2_ready && !receiver.engine_v2_anchor_pending &&
+         audio_engine_v2_anchor_shift(&receiver.engine_v2, shift_ns);
+}
+
+// Local time of the anchor's arrival, moved along with the anchor.
+static int64_t anchor_local_us(void) {
+  int64_t shift_ns = 0;
+  (void)audio_receiver_anchor_shift(&shift_ns);
+  return (receiver.timing.anchor_local_time_ns + shift_ns) / 1000LL;
+}
+
 static void audio_receiver_arm_engine_v2_anchor(void) {
   if (!receiver.engine_v2_anchor_pending) {
     return;
@@ -298,6 +310,10 @@ static void audio_receiver_arm_engine_v2_anchor(void) {
                                  receiver.engine_v2_anchor_rtp,
                                  receiver.engine_v2_anchor_network_ns,
                                  receiver.engine_v2_playout_offset_ns)) {
+    if (receiver.engine_v2_anchor_local &&
+        receiver.stream == receiver.buffered_stream) {
+      audio_engine_v2_allow_late_start(&receiver.engine_v2);
+    }
     receiver.engine_v2_anchor_pending = false;
   }
 }
@@ -517,11 +533,13 @@ void audio_receiver_set_anchor_guard(bool enable) {
 
 void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
                                     uint32_t rtp_time) {
-  audio_receiver_set_rate_anchor(clock_id, network_time_ns, rtp_time, false);
+  audio_receiver_set_rate_anchor(clock_id, network_time_ns, rtp_time, false,
+                                 false);
 }
 
 void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
-                                    uint32_t rtp_time, bool resuming) {
+                                    uint32_t rtp_time, bool resuming,
+                                    bool local) {
   invalidate_overlap();
   if (!receiver.stream) {
     return;
@@ -629,16 +647,15 @@ void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
       // adding the played-sample offset gives the µs when play paused.
       int32_t played =
           (int32_t)(reference_rtp - receiver.timing.anchor_rtp_time);
-      int64_t pause_time_us = receiver.timing.anchor_local_time_ns / 1000LL +
-                              (int64_t)played * 1000000LL / sample_rate;
+      int64_t pause_time_us =
+          anchor_local_us() + (int64_t)played * 1000000LL / sample_rate;
       int64_t pause_us = esp_timer_get_time() - pause_time_us;
       ptp_clock_notify_resume((pause_us > 0) ? (uint32_t)(pause_us / 1000LL)
                                              : 0);
       ESP_LOGD(TAG, "Path B: pause snapshot rtp=%lu pause=%.1f s",
                (unsigned long)reference_rtp, (float)pause_us / 1e6f);
     } else {
-      int64_t elapsed_us = esp_timer_get_time() -
-                           (receiver.timing.anchor_local_time_ns / 1000LL);
+      int64_t elapsed_us = esp_timer_get_time() - anchor_local_us();
       if (elapsed_us < 0) {
         elapsed_us = 0;
       }
@@ -714,6 +731,7 @@ void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
     // offset, so the anchor would sit days in the future and never be reached.
     receiver.engine_v2_anchor_rtp = rtp_time;
     receiver.engine_v2_anchor_network_ns = network_time_ns;
+    receiver.engine_v2_anchor_local = local;
     // A timeline ID is only present on the AirPlay 2 (PTP) anchors; the
     // AirPlay 1 sync packet path passes 0.
     receiver.engine_v2_anchor_uses_ptp = (clock_id != 0);
@@ -760,8 +778,7 @@ static void snapshot_pause_position(void) {
     if (sample_rate <= 0) {
       sample_rate = 44100;
     }
-    int64_t elapsed_us =
-        esp_timer_get_time() - (receiver.timing.anchor_local_time_ns / 1000LL);
+    int64_t elapsed_us = esp_timer_get_time() - anchor_local_us();
     if (elapsed_us < 0) {
       elapsed_us = 0;
     }

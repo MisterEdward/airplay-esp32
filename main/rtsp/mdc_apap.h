@@ -11,6 +11,7 @@ typedef struct {
   int64_t value;
   uint64_t clock_id;
   uint64_t network_ns;
+  int64_t shift_ns; // Part of network_ns added by mdc_apap_shift().
   bool running;
 } mdc_apap_t;
 
@@ -29,6 +30,8 @@ apap_action_t mdc_apap_command(mdc_apap_t *state, uint32_t cmd,
                                const uint8_t *body, size_t len,
                                uint64_t clock_id, uint64_t now_ns,
                                uint32_t *sample);
+// A local anchor waited for its audio: `shift_ns` in all since it was set.
+void mdc_apap_shift(mdc_apap_t *state, int64_t shift_ns);
 size_t mdc_apap_reply(const mdc_apap_t *state, uint8_t *out, size_t cap);
 
 // Lead between a strt and the receiver-chosen first sample (volatile probe

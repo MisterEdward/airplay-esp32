@@ -64,6 +64,13 @@ typedef struct {
   uint32_t start_watchdog_epoch;
   uint32_t start_watchdog_anchor_rtp;
 
+  /* A receiver-chosen anchor may wait for its audio.  Guarded, like the
+   * clock map it moves, by publish_lock. */
+  bool late_start;           // This anchor may still be moved.
+  bool late_waiting;         // Nothing has played from it yet.
+  uint64_t late_original_ns; // Where the anchor was set.
+  uint32_t late_hold_rtp;    // The first sample still to be heard.
+
   /* Short publication gate shared by epoch changes and PCM insertion. */
   portMUX_TYPE publish_lock;
 } audio_engine_v2_t;
@@ -85,6 +92,15 @@ bool audio_engine_v2_set_frame_samples(audio_engine_v2_t *engine,
 bool audio_engine_v2_set_anchor(audio_engine_v2_t *engine, uint32_t anchor_rtp,
                                 uint64_t anchor_network_ns,
                                 int64_t playout_offset_ns);
+// The anchor just set is our own choice, not the sender's: no other speaker
+// plays by it. If its audio is overdue, hold the start until it arrives
+// instead of letting the schedule run away from it. Never for a group.
+void audio_engine_v2_allow_late_start(audio_engine_v2_t *engine);
+// How far the current anchor has been moved. False without an anchor.
+bool audio_engine_v2_anchor_shift(audio_engine_v2_t *engine, int64_t *shift_ns);
+// seek_mode?late. Applies from the next render.
+void audio_engine_v2_set_late_start(bool enabled);
+bool audio_engine_v2_get_late_start(void);
 // Invalidate the current clock map without discarding buffered PCM. Used when
 // an anchor is known but the matching network clock has not locked yet.
 void audio_engine_v2_wait_for_anchor(audio_engine_v2_t *engine, int64_t now_us);

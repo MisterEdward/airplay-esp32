@@ -239,8 +239,14 @@ uint32_t audio_receiver_get_advertised_latency_us(void);
  */
 void audio_receiver_set_anchor_time(uint64_t clock_id, uint64_t network_time_ns,
                                     uint32_t rtp_time);
+// `local` marks an anchor chosen here for a solo start (strt). Only such an
+// anchor may wait for audio that is overdue.
 void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
-                                    uint32_t rtp_time, bool resuming);
+                                    uint32_t rtp_time, bool resuming,
+                                    bool local);
+// How far the current anchor was moved for overdue audio, 0 for a sender's.
+// False while no anchor is in force.
+bool audio_receiver_anchor_shift(int64_t *shift_ns);
 
 /**
  * Enable or pause playout scheduling.
