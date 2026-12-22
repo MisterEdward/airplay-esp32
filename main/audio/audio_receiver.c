@@ -288,6 +288,9 @@ static int64_t anchor_local_us(void) {
   return (receiver.timing.anchor_local_time_ns + shift_ns) / 1000LL;
 }
 
+// Keeps the pending anchor's fields together.
+static portMUX_TYPE anchor_mux = portMUX_INITIALIZER_UNLOCKED;
+
 static void audio_receiver_arm_engine_v2_anchor(void) {
   if (!receiver.engine_v2_anchor_pending) {
     return;
@@ -307,12 +310,17 @@ static void audio_receiver_arm_engine_v2_anchor(void) {
   if (!usable) {
     return;
   }
-  if (audio_engine_v2_set_anchor(&receiver.engine_v2,
-                                 receiver.engine_v2_anchor_rtp,
-                                 receiver.engine_v2_anchor_network_ns,
-                                 receiver.engine_v2_playout_offset_ns)) {
-    if (receiver.engine_v2_anchor_local &&
-        receiver.stream == receiver.buffered_stream) {
+  // The RTSP task may be writing a newer anchor right now.
+  portENTER_CRITICAL(&anchor_mux);
+  const bool pending = receiver.engine_v2_anchor_pending;
+  const uint32_t rtp = receiver.engine_v2_anchor_rtp;
+  const uint64_t network_ns = receiver.engine_v2_anchor_network_ns;
+  const int64_t playout_offset_ns = receiver.engine_v2_playout_offset_ns;
+  const bool anchor_local = receiver.engine_v2_anchor_local;
+  portEXIT_CRITICAL(&anchor_mux);
+  if (pending && audio_engine_v2_set_anchor(&receiver.engine_v2, rtp,
+                                            network_ns, playout_offset_ns)) {
+    if (anchor_local && receiver.stream == receiver.buffered_stream) {
       audio_engine_v2_allow_late_start(&receiver.engine_v2);
     }
     receiver.engine_v2_anchor_pending = false;
@@ -735,6 +743,10 @@ void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
     // every frame.  Baking the offset into the anchor here instead strands the
     // stream whenever the anchor lands before a lock: SETPEERS zeroes the
     // offset, so the anchor would sit days in the future and never be reached.
+    const int64_t playout_offset_ns =
+        ((int64_t)receiver.timing.playout_latency_samples * 1000000000LL) /
+        sample_rate;
+    portENTER_CRITICAL(&anchor_mux);
     receiver.engine_v2_anchor_rtp = rtp_time;
     receiver.engine_v2_anchor_network_ns = network_time_ns;
     receiver.engine_v2_anchor_local = local;
@@ -742,10 +754,9 @@ void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
     // AirPlay 1 sync packet path passes 0.
     receiver.engine_v2_anchor_uses_ptp = (clock_id != 0);
     receiver.engine_v2_anchor_clock_id = clock_id;
-    receiver.engine_v2_playout_offset_ns =
-        ((int64_t)receiver.timing.playout_latency_samples * 1000000000LL) /
-        sample_rate;
+    receiver.engine_v2_playout_offset_ns = playout_offset_ns;
     receiver.engine_v2_anchor_pending = true;
+    portEXIT_CRITICAL(&anchor_mux);
     audio_receiver_arm_engine_v2_anchor();
     if (receiver.engine_v2_anchor_pending) {
       // No usable clock yet.  Keep the buffered PCM and wait rather than
@@ -1111,8 +1122,9 @@ static size_t read_pcm(int16_t *buffer, size_t samples, int16_t *old) {
     int residual_us = 0;
     int64_t error_us = 0;
     if (locked && (h->played || h->muted)) {
+      const audio_clock_map_t map = audio_engine_v2_clock_map(e);
       bool reacquire = audio_handover_reacquire(
-          h, &e->clock_map, e->scheduler.cursor_rtp, network_ns, &error_us);
+          h, &map, e->scheduler.cursor_rtp, network_ns, &error_us);
       if (reacquire && old && audio_receiver_get_blend() &&
           receiver.engine_v2_anchor_uses_ptp &&
           receiver.stream == receiver.buffered_stream &&
@@ -1120,8 +1132,8 @@ static size_t read_pcm(int16_t *buffer, size_t samples, int16_t *old) {
           !receiver.timing.deferred_flush_pending && e->playing &&
           e->format.channels == 2 && e->scheduler.epoch == epoch) {
         blend = audio_handover_prepare(h, control_version(), &e->scheduler,
-                                       &e->timeline, &e->clock_map, network_ns,
-                                       old, buffer, &residual_us);
+                                       &e->timeline, &map, network_ns, old,
+                                       buffer, &residual_us);
       }
       if (!blend) {
         audio_trace_handover(epoch, local_ns, h->played, h->muted, error_us,

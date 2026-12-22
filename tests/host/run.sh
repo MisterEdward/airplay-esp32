@@ -106,6 +106,14 @@ $CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio \
   tests/host/test_late_start.c main/audio/audio_engine_v2.c main/audio/audio_epoch.c \
   main/audio/audio_scheduler.c main/audio/audio_clock_map.c -lm -o "$out/test_late_start"
 "$out/test_late_start"
+# A seek that clears the clock map during a render.
+$CC $FLAGS -I "$out" -I tests/host/fakes_ptp -I main/audio \
+  -include stdio.h -include tests/host/fakes_timeline.h \
+  -D'ESP_LOGE(tag,...)=((void)(tag),(void)sizeof(printf(__VA_ARGS__)))' \
+  tests/host/test_clock_snapshot.c main/audio/audio_epoch.c \
+  main/audio/audio_scheduler.c main/audio/audio_clock_map.c -lm \
+  -o "$out/test_clock_snapshot"
+"$out/test_clock_snapshot"
 "$out/test_timeline"
 # The actual I2S renderer and EQ against a memory sink. No device I/O.
 mkdir "$out/driver"

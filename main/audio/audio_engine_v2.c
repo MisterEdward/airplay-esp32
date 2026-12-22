@@ -85,6 +85,19 @@ void audio_engine_v2_deinit(audio_engine_v2_t *engine) {
   memset(engine, 0, sizeof(*engine));
 }
 
+static void reset_clock_map(audio_engine_v2_t *engine) {
+  portENTER_CRITICAL(&engine->publish_lock);
+  audio_clock_map_reset(&engine->clock_map);
+  portEXIT_CRITICAL(&engine->publish_lock);
+}
+
+audio_clock_map_t audio_engine_v2_clock_map(audio_engine_v2_t *engine) {
+  portENTER_CRITICAL(&engine->publish_lock);
+  const audio_clock_map_t map = engine->clock_map;
+  portEXIT_CRITICAL(&engine->publish_lock);
+  return map;
+}
+
 uint32_t audio_engine_v2_begin_epoch(audio_engine_v2_t *engine,
                                      int64_t now_us) {
   if (!engine || !engine->initialized) {
@@ -98,7 +111,7 @@ uint32_t audio_engine_v2_begin_epoch(audio_engine_v2_t *engine,
   /* Outside the critical section: waking a producer blocked on a full
    * timeline has to happen with interrupts enabled. */
   audio_timeline_signal_space(&engine->timeline);
-  audio_clock_map_reset(&engine->clock_map);
+  reset_clock_map(engine);
   audio_scheduler_begin_epoch(&engine->scheduler, next, now_us);
   engine->concealed_samples = 0;
   engine->blocks_inserted = 0;
@@ -376,7 +389,7 @@ void audio_engine_v2_wait_for_anchor(audio_engine_v2_t *engine,
     return;
   }
 
-  audio_clock_map_reset(&engine->clock_map);
+  reset_clock_map(engine);
   engine->scheduler.state =
       engine->playing ? AUDIO_SCHED_WAIT_ANCHOR : AUDIO_SCHED_PAUSED;
   engine->scheduler.cursor_rtp = 0;
@@ -649,13 +662,15 @@ size_t audio_engine_v2_render(audio_engine_v2_t *engine,
   }
 
   late_start_update(engine, output_network_ns);
+  /* The RTSP task can replace or clear the map at any moment.  Cleared halfway
+   * through a render, its sample rate of 0 would be a divisor. */
+  const audio_clock_map_t map = audio_engine_v2_clock_map(engine);
   const audio_scheduler_state_t state_before = engine->scheduler.state;
   const uint32_t cursor_before = engine->scheduler.cursor_rtp;
   size_t concealed = 0;
   size_t produced = audio_scheduler_render(
-      &engine->scheduler, &engine->timeline, &engine->clock_map,
-      output_network_ns, out, samples, (uint8_t)engine->format.channels,
-      &concealed);
+      &engine->scheduler, &engine->timeline, &map, output_network_ns, out,
+      samples, (uint8_t)engine->format.channels, &concealed);
   if (engine->scheduler.state == AUDIO_SCHED_PLAYING) {
     engine->start_watchdog_armed = false;
   }

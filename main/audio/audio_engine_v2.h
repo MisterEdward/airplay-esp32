@@ -75,6 +75,9 @@ typedef struct {
   portMUX_TYPE publish_lock;
 } audio_engine_v2_t;
 
+/* A consistent copy. Other tasks change the map while audio plays. */
+audio_clock_map_t audio_engine_v2_clock_map(audio_engine_v2_t *engine);
+
 esp_err_t audio_engine_v2_init(audio_engine_v2_t *engine,
                                const audio_format_t *format,
                                uint32_t frame_samples, uint16_t capacity);

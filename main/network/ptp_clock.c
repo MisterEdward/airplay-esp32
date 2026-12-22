@@ -1164,12 +1164,16 @@ bool ptp_clock_get_settle(void) {
 }
 
 uint64_t ptp_clock_get_time_ns(void) {
-  int64_t local_ns = get_local_time_ns();
-  return (uint64_t)(local_ns + ptp.filtered_offset_ns);
+  const int64_t offset = ptp_clock_get_offset_ns();
+  return (uint64_t)(get_local_time_ns() + offset);
 }
 
+// 64 bits are two reads on the S3.
 int64_t ptp_clock_get_offset_ns(void) {
-  return ptp.filtered_offset_ns;
+  portENTER_CRITICAL(&playout_mux);
+  const int64_t offset = ptp.filtered_offset_ns;
+  portEXIT_CRITICAL(&playout_mux);
+  return offset;
 }
 
 // Read the offset and its relation together on the 32-bit S3.
