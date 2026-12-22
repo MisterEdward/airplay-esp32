@@ -96,7 +96,7 @@ static void track_cut(uint32_t rtp, int32_t step) {
     pcm[2 * i] = (int16_t)lrint(left(rtp + i) * w * w);
     pcm[2 * i + 1] = (int16_t)lrint(1000 * w * w);
   }
-  audio_splice_track_cut(&s, &e, id, rtp, pcm, 1024, 2);
+  audio_splice_track_cut(&s, &e, id, rtp, pcm, 1024, 2, false);
   for (int i = 0; audio_splice_get_enabled() && i < 1024 - step && i < 1024;
        i++)
     assert(abs(pcm[2 * i] - left(rtp + (uint32_t)i)) <= 1);
@@ -123,8 +123,11 @@ static heard_t run(uint32_t first, int32_t step, bool flush, unsigned rate) {
         assert(!audio_splice_track_start(&s, &e, last, next));
         audio_splice_set_track_cut(true);
         e.scheduler.cursor_rtp = next - 4095;
-        assert(audio_splice_track_start(&s, &e, last, next) ==
-               (step > 0 && audio_splice_get_enabled()));
+        // Too close to go back, but a forward step is always in time.
+        if (audio_splice_get_enabled())
+          assert(audio_splice_track_cut_at(&s, &e, id, next, true, step > 0) ==
+                 (step > 0 ? AUDIO_SPLICE_CUT_START : AUDIO_SPLICE_CUT_SKIP));
+        s.late = false;
         e.scheduler.cursor_rtp = read_rtp;
         assert(audio_splice_track_start(&s, &e, last, next) ==
                audio_splice_get_enabled());
@@ -327,7 +330,66 @@ static void lost_frame(void) {
   stop();
 }
 
+// The Mac on 2026-12-22, after a seek to 9 s before the end: the next track
+// arrives when its start has played already, 176185 samples back.
+static void late_track(unsigned frames_per_read, bool wrap) {
+  const uint32_t first = wrap ? UINT32_MAX - 30000U : 210242754U;
+  start(first);
+  for (unsigned i = 0; i < 188; i++)
+    assert(push(first + i * 1024, 1));
+  const uint32_t end = first + 188 * 1024;
+  const uint32_t track = end - 177209;
+  heard_t h = {0};
+  unsigned silent_run = 0;
+  while ((int32_t)(read_rtp - track) < 4720)
+    play(&h, &silent_run);
+  assert(!h.change);
+  uint32_t last = end - 1024, next = track;
+  const uint32_t due = read_rtp;
+  while ((int32_t)(read_rtp - end) < 20 * 1024) {
+    for (unsigned k = 0; k < frames_per_read; k++) {
+      if (audio_timeline_free_slots(&e.timeline) < 2)
+        break;
+      e.scheduler.cursor_rtp = read_rtp;
+      const bool begins = audio_splice_track_start(&s, &e, last, next);
+      assert(begins == (next == track));
+      const audio_splice_cut_t cut = audio_splice_track_cut_at(
+          &s, &e, id, next, begins, (int32_t)(next - last) > 0);
+      last = next;
+      next += 1024;
+      if (cut == AUDIO_SPLICE_CUT_SKIP)
+        continue;
+      int16_t pcm[2048];
+      for (unsigned i = 0; i < 1024; i++) {
+        pcm[2 * i] = left(last + i);
+        pcm[2 * i + 1] = 2;
+      }
+      if (cut != AUDIO_SPLICE_CUT_NONE) {
+        assert(cut == AUDIO_SPLICE_CUT_INSIDE);
+        audio_splice_track_cut(&s, &e, id, last, pcm, 1024, 2, true);
+        for (unsigned i = 0; i < 1024; i++) {
+          // Both tracks carry the same samples here: the mix keeps them whole.
+          assert(abs(pcm[2 * i] - left(last + i)) <= 1);
+          pcm[2 * i] = left(last + i), pcm[2 * i + 1] = 2;
+        }
+      }
+      assert(audio_splice_push(&s, &e, id, last, pcm, 1024, 2, 0));
+    }
+    play(&h, &silent_run);
+  }
+  const int32_t kept = (int32_t)(h.change - due);
+  fprintf(stderr, "late track, %u frames a read: old one kept %.0f ms\n",
+          frames_per_read, kept / 44.1);
+  assert(!h.silent && !h.wrong && h.change);
+  assert(kept < (frames_per_read > 1 ? 11025 : 22050));
+  assert(!s.late);
+  stop();
+}
+
 int main(void) {
+  late_track(3, false);
+  late_track(3, true);
+  late_track(1, false);
   lost_frame();
   recorded_steps();
   edges();

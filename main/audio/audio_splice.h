@@ -23,6 +23,9 @@ typedef struct {
   uint32_t start; // RTP of the block being filled, always on the ring's grid.
   uint32_t fill;
   uint32_t count; // Splices since boot.
+  bool late;      // Skipping a track that came after its start had played.
+  uint32_t late_epoch;
+  uint32_t late_rtp;
 } audio_splice_t;
 
 // Without storage the ring behaves as before, so a failure is not fatal.
@@ -56,11 +59,28 @@ bool audio_splice_track_start(const audio_splice_t *splice,
                               const audio_engine_v2_t *engine,
                               uint32_t last_rtp, uint32_t rtp);
 
+// What to do with each decoded frame, `track_start` being the answer above for
+// it. A track sent after its start has played, as after a seek just before a
+// track change, is decoded unheard up to the first frame that can still be cut
+// in. Playing the old track to its end instead kept it for up to 4 s while the
+// other speakers had moved on.
+typedef enum {
+  AUDIO_SPLICE_CUT_NONE,   // Push it.
+  AUDIO_SPLICE_CUT_START,  // Cut, then push: the track's first frame.
+  AUDIO_SPLICE_CUT_SKIP,   // Drop it.
+  AUDIO_SPLICE_CUT_INSIDE, // Cut, then push: a later frame.
+} audio_splice_cut_t;
+audio_splice_cut_t audio_splice_track_cut_at(audio_splice_t *splice,
+                                             audio_engine_v2_t *engine,
+                                             uint32_t epoch, uint32_t rtp,
+                                             bool track_start, bool forward);
+
 // Drop the old track from `rtp` on. A decoder that starts afresh fades its
-// first frame in, so mix the old track into it, fading out the same way.
+// first frame in, so mix the old track into it, fading out the same way. A
+// frame from `inside` the track is faded in here first.
 void audio_splice_track_cut(audio_splice_t *splice, audio_engine_v2_t *engine,
                             uint32_t epoch, uint32_t rtp, int16_t *pcm,
-                            size_t samples, uint8_t channels);
+                            size_t samples, uint8_t channels, bool inside);
 
 // seek_mode?trackcut. Applies at the next track.
 void audio_splice_set_track_cut(bool enabled);

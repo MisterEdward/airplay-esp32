@@ -73,10 +73,50 @@ bool audio_splice_track_start(const audio_splice_t *s,
       !audio_splice_get_track_cut() || !audio_splice_ready(s, e)) {
     return false;
   }
-  // Too late to go back: let the old track play out, as join does.
+  return true;
+}
+
+audio_splice_cut_t audio_splice_track_cut_at(audio_splice_t *s,
+                                             audio_engine_v2_t *e,
+                                             uint32_t epoch, uint32_t rtp,
+                                             bool track_start, bool forward) {
+  const bool late = s->late && s->late_epoch == epoch;
+  if (!late && (!track_start || forward)) {
+    s->late = false;
+    return track_start ? AUDIO_SPLICE_CUT_START : AUDIO_SPLICE_CUT_NONE;
+  }
+  if (!audio_splice_ready(s, e)) {
+    s->late = false;
+    return AUDIO_SPLICE_CUT_NONE;
+  }
   const uint32_t cursor =
       __atomic_load_n(&e->scheduler.cursor_rtp, __ATOMIC_RELAXED);
-  return step > 0 || (int32_t)(rtp - cursor) >= CUT_LEAD;
+  audio_timeline_diag_t diag;
+  bool due = (int32_t)(rtp - cursor) >= CUT_LEAD;
+  if (!due && s->active && s->epoch == epoch) {
+    due = (int32_t)(rtp - (s->start + s->fill)) >= 0;
+  } else if (!due) {
+    // Nothing of the old track is left to cut.
+    due = !audio_timeline_get_diag(&e->timeline, epoch, rtp, &diag) ||
+          !diag.has_newest || (int32_t)(rtp - diag.newest_end_rtp) >= 0;
+  }
+  if (!late) {
+    if (due) {
+      return AUDIO_SPLICE_CUT_START;
+    }
+    s->late = true;
+    s->late_epoch = epoch;
+    s->late_rtp = rtp;
+    return AUDIO_SPLICE_CUT_SKIP;
+  }
+  if (!due) {
+    return AUDIO_SPLICE_CUT_SKIP;
+  }
+  s->late = false;
+  ESP_LOGI(TAG,
+           "track at rtp=%" PRIu32 " came late, joined %" PRId32 " samples in",
+           s->late_rtp, (int32_t)(rtp - s->late_rtp));
+  return AUDIO_SPLICE_CUT_INSIDE;
 }
 
 static void begin(audio_splice_t *s, uint32_t epoch, uint8_t channels,
@@ -119,7 +159,14 @@ size_t audio_splice_flush(audio_splice_t *s, audio_engine_v2_t *e,
 
 void audio_splice_track_cut(audio_splice_t *s, audio_engine_v2_t *e,
                             uint32_t epoch, uint32_t rtp, int16_t *pcm,
-                            size_t samples, uint8_t channels) {
+                            size_t samples, uint8_t channels, bool inside) {
+  for (size_t i = 0; inside && i < samples; i++) {
+    const float w = sinf(((float)i + 0.5f) * (float)M_PI_2 / (float)samples);
+    for (uint8_t ch = 0; ch < channels; ch++) {
+      int16_t *v = &pcm[i * channels + ch];
+      *v = (int16_t)lrintf((float)*v * w * w);
+    }
+  }
   size_t done = 0;
   while (s->old && channels == e->format.channels && done < samples) {
     const uint32_t at = rtp + (uint32_t)done;

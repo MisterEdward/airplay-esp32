@@ -285,6 +285,8 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
       state->aac_diag_rtp_valid && state->aac_diag_epoch == packet->epoch &&
       audio_splice_track_start(&state->splice, &state->engine_v2,
                                state->aac_diag_last_rtp, rtp);
+  const bool forward =
+      track_start && (int32_t)(rtp - state->aac_diag_last_rtp) > 0;
   const bool clean_start = track_start && audio_decoder_restart(state->decoder);
 
   audio_decode_info_t info = {0};
@@ -341,10 +343,17 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
   }
 
   // The old track ends here, inside audio already queued.
-  if (track_start) {
+  const audio_splice_cut_t cut =
+      audio_splice_track_cut_at(&state->splice, &state->engine_v2,
+                                packet->epoch, rtp, track_start, forward);
+  if (cut == AUDIO_SPLICE_CUT_SKIP) {
+    state->stats.packets_decoded++;
+    return true;
+  }
+  if (cut != AUDIO_SPLICE_CUT_NONE) {
     audio_splice_track_cut(&state->splice, &state->engine_v2, packet->epoch,
                            rtp, decode_buffer, (size_t)decoded_samples,
-                           (uint8_t)channels);
+                           (uint8_t)channels, cut == AUDIO_SPLICE_CUT_INSIDE);
   }
 
   // Record actual grid conflicts in either direction after both gates. Only a
