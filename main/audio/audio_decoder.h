@@ -26,5 +26,9 @@ int audio_decoder_decode(audio_decoder_t *decoder, const uint8_t *input,
                          size_t output_capacity_samples,
                          audio_decode_info_t *info);
 
+// Forget the previous frame, whose second half an AAC decoder adds to the
+// next one. For a new track, which the old one must not leak into.
+bool audio_decoder_restart(audio_decoder_t *decoder);
+
 bool audio_decoder_is_aac(const audio_decoder_t *decoder);
 bool audio_decoder_is_alac(const audio_decoder_t *decoder);

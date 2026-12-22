@@ -96,6 +96,19 @@ static heard_t run(uint32_t first, int32_t step, bool flush, unsigned rate) {
   for (unsigned i = 0; i < 1800; i++) {
     for (unsigned k = 0; k < rate; k++) {
       if (due) {
+        // As the decoder does it: only the announced end is a cut.
+        const uint32_t last = next - (uint32_t)step;
+        audio_splice_note_track_end(next + 1);
+        assert(!audio_splice_track_start(&s, &e, last, next));
+        audio_splice_note_track_end(next);
+        assert(!audio_splice_track_start(&s, &e, last - 1024, next));
+        assert(!audio_splice_track_start(&s, &e, next, next));
+        audio_splice_set_track_cut(false);
+        assert(!audio_splice_track_start(&s, &e, last, next));
+        audio_splice_set_track_cut(true);
+        if (audio_splice_get_enabled())
+          assert(audio_splice_track_start(&s, &e, last, next));
+        assert(!audio_splice_track_start(&s, &e, last, next)); // once
         audio_splice_flush(&s, &e, id, next);
         due = false;
       }
@@ -127,6 +140,8 @@ static void recorded_steps(void) {
       {396455899U, 261, true},      {408443765U, 581, true},
       {480210290U, 509, true},      {3228508643U, 923, true},
       {3000U, 261, true},           {3000U, -4664, false},
+      {3451416983U, 121, true},     {2183922324U, 222, true},
+      {4191360637U, 778, true},     {2541288960U, 298, true},
   };
   for (unsigned i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
     const uint32_t first =

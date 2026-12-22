@@ -701,7 +701,6 @@ void audio_receiver_set_rate_anchor(uint64_t clock_id, uint64_t network_time_ns,
                (unsigned long)reference_rtp, (unsigned long)rtp_time,
                (long)delta, (float)delta / sample_rate);
       audio_receiver_reset_engine_v2();
-      receiver.timing.deferred_flush_pending = false;
       receiver.blocks_read_in_sequence = 0;
       receiver.discard_before_rtp = rtp_time;
       receiver.discard_before_rtp_valid = true;
@@ -1128,8 +1127,7 @@ static size_t read_pcm(int16_t *buffer, size_t samples, int16_t *old) {
       if (reacquire && old && audio_receiver_get_blend() &&
           receiver.engine_v2_anchor_uses_ptp &&
           receiver.stream == receiver.buffered_stream &&
-          !receiver.engine_v2_anchor_pending &&
-          !receiver.timing.deferred_flush_pending && e->playing &&
+          !receiver.engine_v2_anchor_pending && e->playing &&
           e->format.channels == 2 && e->scheduler.epoch == epoch) {
         blend = audio_handover_prepare(h, control_version(), &e->scheduler,
                                        &e->timeline, &map, network_ns, old,
@@ -1251,19 +1249,6 @@ void audio_receiver_realtime_flush(bool until_valid, uint32_t until_rtp) {
   // An old NTP sync packet can be queued behind a FLUSH. Its 10 s
   // window must not override an explicit realtime RTP lower bound.
   receiver.arm_gate_on_next_anchor = !(until_valid && ntp_clock_is_locked());
-}
-
-void audio_receiver_set_deferred_flush(uint32_t flush_until_ts) {
-  invalidate_overlap();
-  if (!receiver.stream) {
-    return;
-  }
-  // Write flush_until_ts before arming the flag so no reader ever sees
-  // deferred_flush_pending=true with a stale timestamp.
-  receiver.timing.flush_until_ts = flush_until_ts;
-  receiver.timing.deferred_flush_pending = true;
-  ESP_LOGI(TAG, "Deferred flush armed: flush_until_ts=%" PRIu32,
-           flush_until_ts);
 }
 
 void audio_receiver_finish_pause(uint32_t seen) {

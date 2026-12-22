@@ -27,6 +27,7 @@
 #include "audio_output.h"
 #include "apap_time.h"
 #include "audio_receiver.h"
+#include "audio_splice.h"
 #include "audio_stream.h"
 #ifdef CONFIG_BT_A2DP_ENABLE
 #include "dac.h"
@@ -2800,8 +2801,7 @@ static bool apply_flushbuffered(rtsp_conn_t *conn, const uint8_t *body,
   // If flushFromSeq is absent → immediate flush (stop and discard everything).
   // If flushFromSeq is present → deferred flush: drop exactly the packets
   //   with sequence numbers in [flushFromSeq, flushUntilSeq) and keep
-  //   playing everything else on the current anchor (see
-  //   audio_receiver_set_deferred_flush()).
+  //   playing everything else on the current anchor.
   bool has_deferred = false;
   bool has_until = false;
   uint32_t immediate_until_seq = 0;
@@ -2844,12 +2844,12 @@ static bool apply_flushbuffered(rtsp_conn_t *conn, const uint8_t *body,
                "FLUSHBUFFERED deferred: fromSeq=%" PRId64 " fromTS=%" PRId64
                " untilSeq=%" PRId64 " untilTS=%" PRId64,
                flush_from_seq, flush_from_ts, flush_until_seq, flush_until_ts);
-      // Nothing is armed for it.  Measured on the iPhone (docs/FABLE-GUIDE.md
-      // section 3): the range [fromSeq, untilSeq) names packets the sender
-      // never sends, and the next track arrives at flushFromTS, contiguous.
-      // Upstream's engine arms a cut at flushUntilTS instead
-      // (audio_receiver_set_deferred_flush), which would land seconds into
-      // the next track. Only the gap diagnostics record this boundary.
+      // Measured on the iPhone (docs/FABLE-GUIDE.md section 3): the range
+      // [fromSeq, untilSeq) names packets the sender never sends, and the
+      // next track arrives at flushFromTS, inside the old track's last frame.
+      // The decode task cuts there when that very frame comes. Upstream's
+      // engine cuts at flushUntilTS, seconds into the next track.
+      audio_splice_note_track_end((uint32_t)flush_from_ts);
     } else {
       has_until = !got_from_seq && got_until_seq;
       immediate_until_seq = (uint32_t)flush_until_seq;

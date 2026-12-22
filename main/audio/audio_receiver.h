@@ -171,17 +171,6 @@ bool audio_receiver_get_blend(void);
 void audio_receiver_realtime_flush(bool until_valid, uint32_t until_rtp);
 
 /**
- * Arm a deferred flush for AirPlay 2 FLUSHBUFFERED with flushFromSeq.
- *
- * Instead of discarding the buffer immediately, the decode task keeps queueing
- * normally until it sees a frame whose rtp_timestamp >= flush_until_ts, at
- * which point it drops what is held and starts a fresh epoch.
- *
- * @param flush_until_ts  RTP timestamp boundary from flushUntilTS plist key.
- */
-void audio_receiver_set_deferred_flush(uint32_t flush_until_ts);
-
-/**
  * Pause playback while preserving the timing anchor.
  * Flushes the audio buffer and resets playback-start state, but does NOT
  * call audio_timing_reset() so the anchor remains valid.  The pause start

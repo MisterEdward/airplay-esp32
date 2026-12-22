@@ -34,13 +34,6 @@ typedef struct {
   // survives audio_timing_reset() because it is stream configuration, not
   // playback state.
   uint32_t playout_latency_samples;
-  // Deferred flush (AirPlay 2 FLUSHBUFFERED with flushFromSeq present):
-  // keep playing until a frame with rtp_timestamp >= flush_until_ts arrives,
-  // then bulk-flush and start fresh.  Written by the RTSP task, read by the
-  // DMA callback task.  Aligned 32-bit + bool — atomic on Xtensa without a
-  // mutex (write flush_until_ts first, arm bool second; read bool first).
-  bool deferred_flush_pending;
-  uint32_t flush_until_ts;
 } audio_timing_t;
 
 void audio_timing_init(audio_timing_t *timing);
@@ -71,10 +64,3 @@ void audio_timing_set_anchor(audio_timing_t *timing,
                              uint64_t network_time_ns, uint32_t rtp_time,
                              bool realtime);
 void audio_timing_set_playing(audio_timing_t *timing, bool playing);
-
-// Consume a pending deferred flush if `timestamp` has reached the boundary.
-// Returns true exactly once per armed flush and stores the boundary in
-// *flush_until_ts.  Applied by the decode task as the frames go past.
-bool audio_timing_take_deferred_flush(audio_timing_t *timing,
-                                      uint32_t timestamp,
-                                      uint32_t *flush_until_ts);

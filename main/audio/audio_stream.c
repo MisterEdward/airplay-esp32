@@ -213,18 +213,6 @@ bool audio_stream_process_accepted_frame(audio_receiver_state_t *state,
     return false;
   }
 
-  // Deferred FLUSHBUFFERED boundary, as the buffered decode path applies it.
-  // audio_timing_read() used to own this for the realtime stream; the check
-  // has to live wherever the PCM is queued now.
-  uint32_t flush_until_ts = 0;
-  if (audio_timing_take_deferred_flush(&state->timing, timestamp,
-                                       &flush_until_ts)) {
-    (void)audio_engine_v2_deferred_flush(
-        &state->engine_v2, audio_epoch_get(&state->engine_v2.epoch),
-        flush_until_ts);
-    state->blocks_read_in_sequence = 0;
-  }
-
   state->stats.packets_decoded++;
   return audio_stream_push_timeline_pcm(state, timestamp, decode_buffer,
                                         (size_t)decoded_samples, channels);
@@ -274,6 +262,15 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
     return false;
   }
 
+  // The first frame of the next track, where the sender said the old one ends.
+  // A restarted decoder plays it without the old track's tail mixed in, so
+  // there is nothing to silence.
+  const bool track_start =
+      state->aac_diag_rtp_valid && state->aac_diag_epoch == packet->epoch &&
+      audio_splice_track_start(&state->splice, &state->engine_v2,
+                               state->aac_diag_last_rtp, rtp);
+  const bool clean_start = track_start && audio_decoder_restart(state->decoder);
+
   audio_decode_info_t info = {0};
   const int decoded_samples =
       audio_decoder_decode(state->decoder, packet->payload, packet->payload_len,
@@ -308,7 +305,7 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
       ESP_LOGW(TAG,
                "RTP step %" PRId32 " at rtp=%" PRIu32 " (expected %" PRIu32 ")",
                delta, rtp, frame_samples);
-      state->aac_prime_left = AAC_PRIME_FRAMES;
+      state->aac_prime_left = clean_start ? 0U : AAC_PRIME_FRAMES;
     }
   }
   state->aac_diag_epoch = packet->epoch;
@@ -327,20 +324,16 @@ bool audio_stream_decode_encoded_packet(audio_receiver_state_t *state,
   (void)__atomic_add_fetch(&state->engine_v2.diag_decode_ok, 1U,
                            __ATOMIC_RELAXED);
 
-  // Deferred FLUSHBUFFERED boundary: cut the timeline here so this packet and
-  // its successors replace the tail of the outgoing track.  Applied before the
-  // push so the freed slots are immediately reusable.
-  uint32_t flush_until_ts = 0;
-  if (audio_timing_take_deferred_flush(&state->timing, rtp, &flush_until_ts)) {
-    (void)audio_splice_flush(&state->splice, &state->engine_v2, packet->epoch,
-                             flush_until_ts);
-    state->blocks_read_in_sequence = 0;
-  }
-
   // Re-check the gates: a concurrent seek can have armed them while this
   // frame was in the decoder.
   if (timestamp_is_gated(state, rtp)) {
     return false;
+  }
+
+  // The old track ends here, inside a block already queued.
+  if (track_start) {
+    (void)audio_splice_flush(&state->splice, &state->engine_v2, packet->epoch,
+                             rtp);
   }
 
   // Record actual grid conflicts in either direction after both gates. Only a

@@ -314,6 +314,11 @@ int audio_decoder_decode(audio_decoder_t *decoder, const uint8_t *input,
   return -1;
 }
 
+bool audio_decoder_restart(audio_decoder_t *decoder) {
+  return decoder && decoder->aac_decoder &&
+         esp_aac_dec_reset(decoder->aac_decoder) == ESP_AUDIO_ERR_OK;
+}
+
 bool audio_decoder_is_aac(const audio_decoder_t *decoder) {
   return decoder && decoder->kind == AUDIO_DECODER_AAC;
 }
